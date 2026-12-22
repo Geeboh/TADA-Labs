@@ -1,9 +1,9 @@
 # TADA Labs — Project Registry
 
-| Lab ID | Source ID | Project | Status |
-| --- | --- | --- | --- |
-| LAB-001 | TADA IDEA-034 (including approved IDEA-034A–P) | [Universal Numerical Data Storage & Adaptive Terrain Compression](../projects/LAB-001/CHARTER.md) | Founding project / incubation approved; implementation not yet verified |
+| Lab ID | Source ID | Programme | Approval | Evidence status |
+| --- | --- | --- | --- | --- |
+| LAB-001 | TADA IDEA-034 (A–P) | [Universal Numerical Data Storage & Adaptive Terrain Compression](../projects/LAB-001/CHARTER.md) | All sixteen roadmap items approved | Experimental implementation and performance unverified |
 
-## ID policy
+The immutable TADA source IDs (IDEA-034A–P) are preserved verbatim in the [approved roadmap](../projects/LAB-001/ROADMAP.md), including owner-approved titles and priorities. LAB-001 is the independent incubation identifier.
 
-LAB IDs identify independent Lab work. Original TADA IDEA IDs remain stable for provenance. Subproject mapping must preserve original IDEA-034A–P definitions verbatim when the authoritative source registry is available. Do not invent them from a high-level recollection.
+Approved research does not mean the selected codec, data format, software implementation, TADA admission, RC1 scope change or production deployment has been approved.
