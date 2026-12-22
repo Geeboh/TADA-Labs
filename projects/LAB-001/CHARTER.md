@@ -1,7 +1,7 @@
 # LAB-001 — Universal Numerical Data Storage & Adaptive Terrain Compression
 
 **Origin:** TADA IDEA-034  
-**Status:** Owner-approved architectural direction and IDEA-034A–P roadmap; no verified implementation or benchmark outcome yet.  
+**Status:** Owner-approved architectural direction and IDEA-034A–P roadmap; one exploratory, source-aligned codec trial recorded; full benchmark qualification pending.
 **Roadmap:** [Exact approved item register](ROADMAP.md)
 
 ## Thesis
@@ -15,6 +15,9 @@ GeoTIFF already stores numerical terrain, but is a general-purpose raster contai
 - **Universal Numerical Data Store:** Manifests; coordinate and vertical references; grid and unit semantics; provenance; spatial/multidimensional index; source resolution and masks; self-describing, independently decodable numerical blocks; adaptive lossless encoding; content identity and integrity; bounded multiresolution and recovery metadata; optional derived-product caches.
 - **Numerical Terrain Store:** The first specialist use, shared among hillshade, slope, contours, flood/hydrology, radio coverage, solar exposure, 3D, routing and export.
 - **Interfaces:** NEXUS and RESILIENCE architecture; **SENTINEL and CURRENT** integration as explicitly approved in IDEA-034P.
+
+## Shared-data boundary
+Keep parent TADA datasets read-only. Keep machine-specific source paths outside tracked configuration. Store inventories, fixtures, benchmarks, caches and outputs only under lab-owned TADA-Labs paths, never beside shared sources. Do not alter source files, metadata, permissions, indexes, sidecars or caches. Do not disrupt parent processes. Before and after inventories and benchmark runs, record source path, size, and hash where feasible. Stop on unexpected source changes. Never repair shared data.
 
 ## Candidate research
 
@@ -33,8 +36,8 @@ None is preselected. Source-format independence, optimized GeoTIFF compatibility
 
 ## Approval context and evidence state
 
-The owner formally approved IDEA-034A–P and supplied the authoritative capability titles and priorities in the TADA Labs conversation on 22 December 2026. At approval, 66 foundational standards plus 15 UI standards were recorded (81 total), with STD-51–66 covering this architecture. Current TADA standards text must be independently checked before asserting implementation conformance.
+Approval record: IDEA-034A–P and capability titles and priorities supplied in TADA Labs on 22 December 2026. Standards record: 66 foundational and 15 UI standards (81 total); STD-51–66 cover this architecture. Verify current TADA standards text before claiming implementation conformance.
 
 Previous source links: [discussion one](https://chatgpt.com/s/t_6b29eb2952908191b07db7dce74f2964) and [discussion two](https://chatgpt.com/s/t_6b29eaf353a88191abc0d7f97e4120bf).
 
-No actual raster inspection, precision validation, codec benchmark or TADA integration test is claimed in this charter.
+Full raster inventory, full precision audit, benchmark qualification, and TADA integration testing remain incomplete. Five-window codec trial remains exploratory.

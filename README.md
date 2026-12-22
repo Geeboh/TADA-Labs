@@ -14,9 +14,29 @@ The original idea and IDEA-034A–P roadmap are approved for incubation. Impleme
 
 - [Lab Charter](CHARTER.md) — boundaries, authority, and graduation.
 - [Project Registry](docs/PROJECT-REGISTRY.md) — project IDs and status.
+
 - [LAB-001 Charter](projects/LAB-001/CHARTER.md) — first project.
 - [LAB-001 Roadmap](projects/LAB-001/ROADMAP.md) — phased, verification-driven execution.
 - [OMP Kickoff](prompts/00-OMP-KICKOFF.md) — inspect, reconcile, plan and build.
+## Development
+Prerequisites: Python 3 and OSGeo GDAL Python bindings. The current host uses GDAL 3.13.3 and needs no extra package install. Portable bootstrap for a clean host is not yet specified. Optional local-source configuration uses `LAB001_SOURCE_ROOT`; the current benchmark uses the documented remote DEM URL.
+
+Verify GDAL:
+```sh
+python3 -c 'from osgeo import gdal; print(gdal.VersionInfo("--version"))'
+```
+
+Run source tests:
+```sh
+(cd projects/LAB-001 && python3 -m unittest -v)
+```
+
+Run bounded benchmark:
+```sh
+python3 projects/LAB-001/benchmark.py
+```
+
+The benchmark reads small remote windows and uses Lab-temporary outputs. `completed_unqualified` returns exit code 2 (trial completed, qualification incomplete); exit 0 means this run's checks passed; it does not establish full benchmark qualification. Exit 1 means failure.
 
 ## Working principles
 

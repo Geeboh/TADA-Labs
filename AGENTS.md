@@ -3,9 +3,13 @@
 Read README.md, CHARTER.md, docs/PROJECT-REGISTRY.md, the active project's charter and roadmap before work.
 
 - Work only in TADA-Labs unless a separately approved cross-repository change exists.
-- Read TADA source as needed for compatibility; do not write to it.
+- Treat parent TADA datasets and shared data as strictly read-only. Do not modify, rename, delete, move, lock, or change permissions, metadata, indexes, caches, sidecars, or configuration beside or inside shared sources. Do not interfere with parent processes or operations.
+- Keep machine-specific source paths outside tracked configuration. Write inventories, fixtures, benchmarks, caches, and other outputs only under lab-owned paths in TADA-Labs; never beside shared data.
+- Before and after each read-only inventory or benchmark, detect source changes and record integrity evidence (path, size, and hash where feasible). Stop if a source changes unexpectedly; never repair or restore shared data.
 - Preserve original IDEA IDs and approved scope; never invent IDEA-034A–P content.
 - Keep one canonical persistent checkout per project; bounded temporary worktrees allowed, with GitGuard enabled.
+- Use OMP Bash GitGuard. Before branch, commit, push, or PR actions, verify `NO_COLOR=1 omp config get bash.enabled` and `NO_COLOR=1 omp config get bash.gitGuard` both return `true`.
+- Agents may commit and push owner-created topic branches and open scoped PRs; protected-branch transitions and merges are owner-only.
 - Inspect existing source, repository state and tests before architecture or implementation.
 - Use tests, benchmarks, reviewable PRs and evidence gates; record failure modes.
 - Prefer conservative, reversible operations; seek owner approval for destructive changes, production rollout, release scope expansion and authority exceptions.
