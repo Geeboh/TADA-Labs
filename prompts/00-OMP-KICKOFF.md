@@ -1,22 +1,26 @@
 # OMP kickoff — TADA Labs / LAB-001
 
-You are working in the independent repository Geeboh/TADA-Labs. The founding project is LAB-001, originating from approved TADA IDEA-034, Universal Numerical Data Storage & Adaptive Terrain Compression.
+## Objective
 
-## First action
+Carry out the approved IDEA-034 Universal Numerical Data Storage & Adaptive Terrain Compression research in Geeboh/TADA-Labs as LAB-001. **The authoritative sixteen-item IDEA-034A–P register has been supplied and transcribed into projects/LAB-001/ROADMAP.md.** Do not treat these definitions as missing.
 
-1. Verify repository path, origin/main, Git status, worktrees, GitGuard and existing governance. Do not discard local work.
+## Startup
+
+1. Verify canonical checkout, origin, main head, pending work, worktrees, GitGuard and OMP settings. Preserve all changes; bounded temporary operational worktrees are permitted.
 2. Read README.md, CHARTER.md, AGENTS.md, docs/PROJECT-REGISTRY.md, projects/LAB-001/CHARTER.md and ROADMAP.md.
-3. Gather authoritative IDEA-034 and IDEA-034A–P source definitions from the TADA Idea Dump and owner-supplied source conversations. Do not invent details when unavailable; explicitly report remaining source gaps.
-4. Read relevant TADA architectural interfaces and standards *without editing the TADA repository*. Respect TADA's current RC scope and no production deployment.
-5. Produce a concrete research matrix, qualified acceptance criteria, reproducible baseline plan, fixtures, measurement scripts and decision log. Identify risks and alternatives.
-6. Implement the smallest reproducible benchmark/prototype slice in TADA-Labs, compare against optimized GeoTIFF baselines and add tests. Preserve analytical precision by default.
-7. Perform independent review, address actual defects, run tests and record raw evidence. Keep each increment scope-limited and reviewable.
-8. End with a concise proof-based report: branch/commit, tests and benchmark commands/results, decisions, failures, risks, next increment, and any owner decision genuinely required.
+3. Reconcile the current founding PR; do not reinvent or renumber approved work. Confirm approved standards against authoritative TADA source before asserting compliance.
+4. Inspect relevant TADA datasets and NEXUS/RESILIENCE/SENTINEL/CURRENT interfaces **read-only**. Do not alter TADA or delay its RC1.
+5. Start with IDEA-034A, B, C, K: audit DEM format, grid/datum, precision/nodata and metadata; build representative real-data fixtures, source hashes, numerical and analytical fidelity tests, an optimized tiled GeoTIFF benchmark and reproducible harness.
+6. Benchmark lossless-qualified LERC_ZSTD, ZSTD+predictor, Blosc2+Bitshuffle and lossless predictive residuals. Extend to other qualified codecs where useful. Verify availability and exactness instead of asserting they work.
+7. Record storage bytes/sample, cold/warm geographic-window latency, I/O amplification, decode/encode throughput, peak memory, transfer bytes, update/recovery performance and analytical correctness. Include raw data, environment, commands and provenance.
+8. Proceed by evidence through adaptive blocks, independent retrieval, shared numerical access, content IDs, multiresolution, recovery and universal numerical storage, preserving source-format independence.
+9. Explicitly include IDEA-034P **SENTINEL and CURRENT** and NEXUS/RESILIENCE relationships when preparing interface proposals. Do not edit TADA without a separate admission decision.
+10. Use scoped tests, independent review, reviewable PRs and exact-head merges under standing governance. Report commits, results, caveats, risks and next experiment.
 
-## Architecture requirements
+## Non-negotiable
 
-Investigate adaptive reversible numerical coding, predictors/residuals, exact bit packing, independent blocks, indexed windows, durable resumability, data content identities, cache/range efficiency, NEXUS-compatible contracts and multiresolution storage. Compare all claims against measured resource constraints.
-
-## Constraints
-
-No speculative performance claims; no silent lossy transforms; no irreversible changes; no unapproved TADA edits; no invented source roadmap mapping. One canonical checkout with bounded temporary worktrees, GitGuard enabled. Routine scoped implementation may proceed autonomously under testing/review gates; preserve owner control over release scope, deployment and destructive changes.
+- Lossless authoritative numerical terrain by default. Quantization only when exactly reversible or explicitly qualified as lossy.
+- Benchmark optimized GeoTIFF fairly; avoid a proprietary format unless measured evidence supports one.
+- Preserve dataset units, datum, no-data, metadata, integrity, bounded recovery and resource-conscious execution.
+- No TADA RC1 scope expansion, production deployment, destructive change or GitGuard bypass.
+- No fabricated results or premature claim that IDEA-034 is implemented.
