@@ -9,7 +9,7 @@ Read README.md, CHARTER.md, docs/PROJECT-REGISTRY.md, the active project's chart
 - Preserve original IDEA IDs and approved scope; never invent IDEA-034A–P content.
 - Keep one canonical persistent checkout per project; bounded temporary worktrees allowed, with GitGuard enabled.
 - Use OMP Bash GitGuard. Before branch, commit, push, or PR actions, verify `NO_COLOR=1 omp config get bash.enabled` and `NO_COLOR=1 omp config get bash.gitGuard` both return `true`.
-- Agents may commit and push owner-created topic branches and open scoped PRs; protected-branch transitions and merges are owner-only.
+- Agents may merge qualified PRs under granted authority after independent exact-head review, required checks pass, and no material defects remain. If GitGuard refuses a protected canonical-checkout transition, the owner operator must perform it; never bypass GitGuard.
 - Inspect existing source, repository state and tests before architecture or implementation.
 - Use tests, benchmarks, reviewable PRs and evidence gates; record failure modes.
 - Prefer conservative, reversible operations; seek owner approval for destructive changes, production rollout, release scope expansion and authority exceptions.
