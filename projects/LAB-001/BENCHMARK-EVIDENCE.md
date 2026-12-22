@@ -63,18 +63,18 @@ Host snapshot: 16 CPUs; 384 GiB RAM total, 261 GiB available; `/code` ZFS 1.9 Ti
 
 ## Increment 2 — verification
 
-GDAL 3.13.3; libtiff 4.5.1. Source validators stable. Five windows; 35 candidate-window results; three trials each (105 TIFF trials). 25 verified exact, 10 configuration-unverified exact, 0 unsupported, failed or mismatched. 12 exact derived checks across four 1280×1280 windows; the 512×512 window was not measured. 21 tests passed. Status: `completed_unqualified` (exit 2).
+GDAL 3.13.3; libtiff 4.5.1. Source validators stable. Five windows; 35 candidate-window results; three encode/write trials per candidate/window (105 TIFFs). Each of the three outputs was separately reopened, fully decoded, and validated for sample bytes, mask bytes, 512×512 block size, dimensions, georeferencing and band metadata. 25 verified exact, 10 configuration-unverified exact, 0 unsupported, failed or mismatched. 12 exact derived checks across four 1280×1280 windows; the 512×512 window was not measured. 22 tests passed. Status: `completed_unqualified` (exit 2).
 
-The `NONE` candidate is now independently verified by TIFF tag 259=1; Predictor=3 matched. LERC and LERC_ZSTD use compression tag 34887 and `COMPRESSION_REVERSIBILITY=LOSSLESS`, but report no numeric `MAX_Z_ERROR`, so configuration remains unverified. LERC 0.25 controls are non-exact.
+The `NONE` candidate is independently verified by libtiff tag 259=1. Predictor=3 was stored and matched. LERC and LERC_ZSTD have tag 259=34887 and `COMPRESSION_REVERSIBILITY=LOSSLESS`, but no numeric `MAX_Z_ERROR`; configuration remains unverified. LERC 0.25 controls recorded explicit `MAX_Z_ERROR=0.25` and were non-exact.
 
-| Candidate | Total bytes | B/total sample | B/valid sample | Encode/write median (s) | Decode median (s) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| DEFLATE | 20,361,535 | 2.9874 | 3.4061 | .10495 | .02102 |
-| LERC0 | 24,110,836 | 3.5375 | 4.0332 | .03355 | .01605 |
-| LERC_ZSTD0 | 20,363,851 | 2.9878 | 3.4065 | .05248 | .02102 |
-| LZW | 25,730,795 | 3.7752 | 4.3042 | .08594 | .02515 |
-| NONE | 38,807,272 | 5.6938 | 6.4917 | .00998 | .00346 |
-| Predictor3+ZSTD | 13,457,900 | 1.9745 | 2.2512 | .11372 | .02834 |
-| ZSTD | 20,336,565 | 2.9838 | 3.4019 | .05725 | .00981 |
+| Candidate | Status (5 windows) | Total complete bytes | B/total sample | B/valid sample | Encode/write median (s) | Reopen median (s) | Decode/read median (s) | Exact samples |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| DEFLATE | ok 5 | 20,361,535 | 2.9874 | 3.4061 | .10534 | .000168 | .02289 | yes |
+| LERC0 | missing 5 | 24,110,836 | 3.5375 | 4.0332 | .03366 | .000181 | .01682 | yes |
+| LERC_ZSTD0 | missing 5 | 20,363,851 | 2.9878 | 3.4065 | .05189 | .000182 | .02218 | yes |
+| LZW | ok 5 | 25,730,795 | 3.7752 | 4.3042 | .08430 | .000163 | .02757 | yes |
+| NONE | ok 5 | 38,807,272 | 5.6938 | 6.4917 | .01038 | .000160 | .00450 | yes |
+| Predictor3+ZSTD | ok 5 | 13,457,900 | 1.9745 | 2.2512 | .12350 | .000172 | .02941 | yes |
+| ZSTD | ok 5 | 20,336,565 | 2.9838 | 3.4019 | .05484 | .000169 | .01030 | yes |
 
-Ratios use total samples or valid samples across all five windows. Byte counts are complete-representation sizes. Times are medians of five window medians (three trials each); full trial ranges are in ignored JSON evidence. Payload and pure-codec timings unavailable. Source-open is separated; source acquisition plus window read/decode is fused; GTiff encode plus write/finalize is fused. Cache cold/warm state unknown. Aggregate CPU 8.869 s and peak RSS 681,908 KiB are not per-codec.
+Byte counts are complete-representation sizes. Sample rates are weighted across all five windows. Encode/write, reopen and decode/read values are medians of five window medians; all three output trials were separately reopened, decoded and validated for samples, masks, 512×512 blocks and metadata. Per-window trial ranges are in ignored JSON evidence. Payload and pure-codec timings are unavailable. Source-open is separate; source acquisition plus window read/decode is fused; GTiff encode plus write/finalize is fused. Cache cold/warm state unknown. Aggregate CPU 10.155 s and peak RSS 705,640 KiB are not per-codec.

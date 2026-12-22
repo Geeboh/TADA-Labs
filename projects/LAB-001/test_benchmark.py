@@ -1,6 +1,6 @@
 import unittest
 
-from benchmark import analytical_status, benchmark_outcome, candidate_status, codec_evidence
+from benchmark import analytical_status, benchmark_outcome, candidate_status, candidate_trial_status, codec_evidence
 
 
 class BenchmarkOutcomeTests(unittest.TestCase):
@@ -92,6 +92,15 @@ class BenchmarkOutcomeTests(unittest.TestCase):
         evidence = codec_evidence({"COMPRESS": "LERC"}, {}, {"TIFFTAG_COMPRESSION": "34887"})
         self.assertEqual(evidence["status"], "unverified")
         self.assertTrue(evidence["stored_compression_tag_unresolved"])
+
+    def test_mask_or_block_size_mismatch_cannot_qualify(self):
+        evidence = {"status": "matched"}
+        checks = {"raw_values": True, "mask_values": False, "block_size": True}
+        self.assertEqual(candidate_trial_status(evidence, checks), "candidate_failed")
+        checks["mask_values"] = True
+        checks["block_size"] = False
+        self.assertEqual(candidate_trial_status(evidence, checks), "candidate_failed")
+        self.assertEqual(benchmark_outcome(self.head, self.head, True, 0, 0, True), (True, "failed", 1))
 
     def test_predictor_is_verified_from_stored_metadata(self):
         options = {"COMPRESS": "ZSTD", "PREDICTOR": "3"}

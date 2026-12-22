@@ -297,6 +297,14 @@ def candidate_status(evidence, byte_exact, analytical_status=None):
     return "ok"
 
 
+def candidate_trial_status(evidence, checks):
+    if not checks.get("raw_values", False):
+        return "mismatch"
+    if not all(checks.values()):
+        return "candidate_failed"
+    return candidate_status(evidence, True)
+
+
 def analytical_status(products, expected):
     if any(product["status"] == "mismatch" for product in products):
         return "mismatch"
@@ -354,7 +362,7 @@ def output_sizes(path):
 
 
 def encode_trials(gdal, source_window, temp_dir, window_index, candidate_index, creation):
-    timings, sizes, final_path = [], [], None
+    timings, sizes, paths = [], [], []
     for trial in range(TRIALS):
         path = Path(temp_dir) / f"{window_index}-{candidate_index}-{trial}.tif"
         started = time.perf_counter()
@@ -365,8 +373,8 @@ def encode_trials(gdal, source_window, temp_dir, window_index, candidate_index, 
         output = None
         timings.append(time.perf_counter() - started)
         sizes.append(output_sizes(path))
-        final_path = path
-    return final_path, timings, sizes
+        paths.append(path)
+    return paths, timings, sizes
 def median_summary(values):
     if not values:
         return {"median": None, "min": None, "max": None}
@@ -374,6 +382,56 @@ def median_summary(values):
     mid = len(ordered) // 2
     median = ordered[mid] if len(ordered) % 2 else (ordered[mid - 1] + ordered[mid]) / 2
     return {"median": median, "min": ordered[0], "max": ordered[-1]}
+def decode_trial(gdal, path, options, advertised, errors, candidate_error_start, source_band, raw, mask, width, height, expected_gt, source_projection):
+    error_start = candidate_error_start
+    reopen_started = time.perf_counter()
+    decoded = gdal.Open(str(path), gdal.GA_ReadOnly)
+    reopen_seconds = time.perf_counter() - reopen_started
+    if decoded is None:
+        raise RuntimeError("encoded output reopen failed")
+    try:
+        output_band = decoded.GetRasterBand(1)
+        started = time.perf_counter()
+        actual = output_band.ReadRaster(0, 0, width, height, buf_type=source_band.DataType)
+        output_mask = output_band.GetMaskBand().ReadRaster(0, 0, width, height, buf_type=gdal.GDT_Byte)
+        decode_read_seconds = time.perf_counter() - started
+        validation_started = time.perf_counter()
+        output_structure = decoded.GetMetadata("IMAGE_STRUCTURE") or {}
+        tiff_evidence = read_libtiff_metadata(path)
+        evidence = codec_evidence(options, output_structure, decoded.GetMetadata("TIFF") or {}, advertised, tiff_evidence)
+        byte_exact = actual == raw
+        output_block_size = output_band.GetBlockSize()
+        checks = {
+            "datatype": output_band.DataType == source_band.DataType,
+            "raw_values": byte_exact,
+            "mask_values": output_mask == mask,
+            "window_size": [decoded.RasterXSize, decoded.RasterYSize] == [width, height],
+            "geotransform": decoded.GetGeoTransform() == expected_gt,
+            "projection": decoded.GetProjection() == source_projection,
+            "nodata": output_band.GetNoDataValue() == source_band.GetNoDataValue(),
+            "scale": output_band.GetScale() == source_band.GetScale(),
+            "offset": output_band.GetOffset() == source_band.GetOffset(),
+            "unit": output_band.GetUnitType() == source_band.GetUnitType(),
+            "block_size": output_block_size == [512, 512],
+            "gdal_clean": not errors[error_start:],
+        }
+        status = candidate_trial_status(evidence, checks)
+        validation_seconds = time.perf_counter() - validation_started
+        return {
+            "status": status,
+            "checks": checks,
+            "evidence": evidence,
+            "byte_exact": byte_exact,
+            "output_block_size": output_block_size,
+            "output_datatype": gdal.GetDataTypeName(output_band.DataType),
+            "output_image_structure": output_structure,
+            "gdal_errors": errors[error_start:],
+            "reopen_seconds": reopen_seconds,
+            "decode_read_seconds": decode_read_seconds,
+            "validation_seconds": validation_seconds,
+        }
+    finally:
+        decoded = None
 
 
 
@@ -535,56 +593,69 @@ def main():
                 creation = PROFILE + [f"{key}={value}" for key, value in options.items()]
                 error_start = len(errors)
                 try:
-                    path, encode_trial_seconds, encoded_sizes = encode_trials(
+                    paths, encode_trial_seconds, encoded_sizes = encode_trials(
                         gdal, window_source, temp_dir, window_index, candidate_index, creation)
                     encode_seconds = median_summary(encode_trial_seconds)["median"]
                     representation_sizes = [size["representation_bytes"] for size in encoded_sizes]
                     output_bytes = median_summary(representation_sizes)["median"]
-
-                    reopen_started = time.perf_counter()
-                    decoded = gdal.Open(str(path), gdal.GA_ReadOnly)
-                    if decoded is None:
-                        raise RuntimeError("encoded output reopen failed")
-                    reopen_seconds = time.perf_counter() - reopen_started
-                    output_band = decoded.GetRasterBand(1)
-                    output_datatype = output_band.DataType
-                    output_datatype_name = gdal.GetDataTypeName(output_datatype)
-                    started = time.perf_counter()
-                    actual = output_band.ReadRaster(0, 0, width, height, buf_type=band.DataType)
-                    output_mask = output_band.GetMaskBand().ReadRaster(0, 0, width, height, buf_type=gdal.GDT_Byte)
-                    decode_seconds = time.perf_counter() - started
-                    output_block_size = output_band.GetBlockSize()
-                    output_structure = decoded.GetMetadata("IMAGE_STRUCTURE") or {}
-                    tiff_evidence = read_libtiff_metadata(path)
-                    evidence = codec_evidence(options, output_structure, decoded.GetMetadata("TIFF") or {}, advertised, tiff_evidence)
-                    candidate_errors = errors[error_start:]
-                    byte_exact = actual == raw
-                    validation_started = time.perf_counter()
-                    checks = {
-                        "datatype": output_datatype == band.DataType,
-                        "raw_values": actual == raw,
-                        "window_size": [decoded.RasterXSize, decoded.RasterYSize] == [width, height],
-                        "geotransform": decoded.GetGeoTransform() == expected_gt,
-                        "projection": decoded.GetProjection() == source_projection,
-                        "nodata": output_band.GetNoDataValue() == band.GetNoDataValue(),
-                        "scale": output_band.GetScale() == band.GetScale(),
-                        "offset": output_band.GetOffset() == band.GetOffset(),
-                        "unit": output_band.GetUnitType() == band.GetUnitType(),
-                        "gdal_clean": not candidate_errors,
-                    }
-                    validation_seconds = time.perf_counter() - validation_started
-                    decoded = None
-                    status = candidate_status(evidence, byte_exact)
-                    if not checks["raw_values"]:
+                    trial_results = []
+                    for trial_path in paths:
+                        try:
+                            trial_results.append(decode_trial(
+                                gdal, trial_path, options, advertised, errors, error_start, band, raw, mask,
+                                width, height, expected_gt, source_projection))
+                        except Exception as error:
+                            trial_results.append({
+                                "status": "candidate_failed",
+                                "error": f"{type(error).__name__}: {error}",
+                                "checks": {},
+                                "gdal_errors": errors[error_start:],
+                            })
+                    trial_statuses = [trial["status"] for trial in trial_results]
+                    if "mismatch" in trial_statuses:
                         status = "mismatch"
-                    elif not all(checks.values()):
+                    elif "candidate_failed" in trial_statuses:
                         status = "candidate_failed"
+                    elif len(set(trial_statuses)) == 1:
+                        status = trial_statuses[0]
+                    else:
+                        status = "contradictory"
+                    check_names = set().union(*(trial.get("checks", {}) for trial in trial_results))
+                    checks = {key: all(trial.get("checks", {}).get(key, False) for trial in trial_results)
+                              for key in sorted(check_names)}
+                    if not checks:
+                        checks = {"trial_validation": False}
+                    trial_evidence = [trial.get("evidence") for trial in trial_results]
+                    evidence = next((entry for entry in reversed(trial_evidence) if entry is not None), None)
+                    byte_exact = all(trial.get("byte_exact", False) for trial in trial_results)
+                    output_block_size = next((trial.get("output_block_size") for trial in reversed(trial_results)
+                                              if trial.get("output_block_size") is not None), None)
+                    output_datatype_name = next((trial.get("output_datatype") for trial in reversed(trial_results)
+                                                 if trial.get("output_datatype") is not None), None)
+                    output_structure = next((trial.get("output_image_structure") for trial in reversed(trial_results)
+                                             if trial.get("output_image_structure") is not None), {})
+                    reopen_trial_seconds = [trial.get("reopen_seconds") for trial in trial_results]
+                    decode_trial_seconds = [trial.get("decode_read_seconds") for trial in trial_results]
+                    validation_trial_seconds = [trial.get("validation_seconds") for trial in trial_results]
+                    reopen_stats = median_summary([value for value in reopen_trial_seconds if value is not None])
+                    decode_stats = median_summary([value for value in decode_trial_seconds if value is not None])
+                    validation_stats = median_summary([value for value in validation_trial_seconds if value is not None])
+                    candidate_errors = errors[error_start:]
+                    end_to_end_phases = (
+                        source_open_seconds, item["source_window_read_acquisition_decode_seconds"],
+                        preparation_seconds, encode_seconds, reopen_stats["median"],
+                        decode_stats["median"], validation_stats["median"],
+                    )
+                    end_to_end_seconds = sum(end_to_end_phases) if all(value is not None for value in end_to_end_phases) else None
                     item["results"].append({
                         "candidate": name,
                         "status": status,
                         "required": name in {"NONE", "LERC max error 0", "LERC_ZSTD max error 0"},
                         "options": options,
                         "codec_evidence": evidence,
+                        "trial_codec_evidence": trial_evidence,
+                        "trial_validation_statuses": trial_statuses,
+                        "trial_checks": [trial.get("checks", {}) for trial in trial_results],
                         "shared_creation_options": PROFILE,
                         "output_block_size": output_block_size,
                         "output_datatype": output_datatype_name,
@@ -610,28 +681,42 @@ def main():
                         "complete_output_representation_bytes": output_bytes,
                         "payload_bytes": None,
                         "payload_bytes_status": "unavailable; TIFF tile payload offsets and byte counts are not measured",
-                        "size_scope_note": "primary TIFF size includes tags, masks stored internally, tile data, and padding; sidecars are counted separately and in complete representation bytes",
+                        "size_scope_note": "primary TIFF size includes tags, internally stored masks, tile data, and padding; sidecars are counted separately and in complete representation bytes",
                         "complete_output_bytes_trials": representation_sizes,
                         "encode_write_seconds_trials": encode_trial_seconds,
-                        "encode_trial_count": len(encode_trial_seconds),
+                        "encode_trial_count": len(paths),
                         "encode_write_seconds_min": min(encode_trial_seconds),
                         "encode_write_seconds_max": max(encode_trial_seconds),
+                        "reopen_seconds_trials": reopen_trial_seconds,
+                        "reopen_seconds_median": reopen_stats["median"],
+                        "reopen_seconds_min": reopen_stats["min"],
+                        "reopen_seconds_max": reopen_stats["max"],
+                        "reopen_trial_count": sum(value is not None for value in reopen_trial_seconds),
+                        "decode_read_seconds_trials": decode_trial_seconds,
+                        "decode_trial_count": sum(value is not None for value in decode_trial_seconds),
+                        "decode_read_seconds_median": decode_stats["median"],
+                        "decode_read_seconds": decode_stats["median"],
+                        "decode_read_seconds_min": decode_stats["min"],
+                        "decode_read_seconds_max": decode_stats["max"],
+                        "validation_seconds_trials": validation_trial_seconds,
+                        "validation_trial_count": sum(value is not None for value in validation_trial_seconds),
+                        "validation_seconds": validation_stats["median"],
+                        "validation_seconds_min": validation_stats["min"],
+                        "validation_seconds_max": validation_stats["max"],
                         "source_window_read_acquisition_decode_seconds": item["source_window_read_acquisition_decode_seconds"],
                         "source_open_seconds": source_open_seconds,
                         "input_preparation_seconds": preparation_seconds,
                         "timing_note": "Encode and finalized TIFF write cannot be separated by GTiff Translate; values include both.",
-                        "codec_end_to_end_median_seconds": source_open_seconds + item["source_window_read_acquisition_decode_seconds"] + preparation_seconds + encode_seconds + reopen_seconds + decode_seconds + validation_seconds,
-                        "end_to_end_scope": "one shared source open and window read, MEM preparation, median GTiff encode/finalize, final-file reopen/decode, and fidelity checks; analytical transforms timed separately",
+                        "codec_end_to_end_median_seconds": end_to_end_seconds,
+                        "end_to_end_scope": "source open/window read plus MEM preparation and per-trial median of three encode/finalize, reopen, decode, and validation phases; analytical transforms timed separately",
                         "encode_write_seconds_median": encode_seconds,
-                        "reopen_seconds": reopen_seconds,
-                        "decode_read_seconds": decode_seconds,
-                        "validation_seconds": validation_seconds,
+                        "reopen_seconds": reopen_stats["median"],
+                        "decode_samples_per_second": sample_count / decode_stats["median"] if decode_stats["median"] else None,
                         "encode_samples_per_second": sample_count / encode_seconds if encode_seconds else None,
-                        "decode_samples_per_second": sample_count / decode_seconds if decode_seconds else None,
                         "byte_exact": byte_exact,
                     })
                     if name == "PREDICTOR=3+ZSTD" and status == "ok":
-                        predictor_path = path
+                        predictor_path = paths[-1]
                 except Exception as error:
                     item["results"].append({"candidate": name, "status": "candidate_failed", "options": options,
                                             "error": f"{type(error).__name__}: {error}", "gdal_errors": errors[error_start:]})
@@ -683,7 +768,7 @@ def main():
     }
     result = {
         "status": status,
-        "command_context": "five bounded windows; each candidate uses three GTiff encode/finalize trials from the same prepared in-memory window; final trial reopened and checked; derived slope/hillshade/aspect checks on all 1280 windows; outputs under Lab root",
+        "command_context": "five bounded windows; each candidate uses three GTiff encode/finalize trials from the same prepared in-memory window; every output is separately reopened, fully decoded, and validated; reopen/decode medians and spread reported; derived slope/hillshade/aspect checks on all 1280 windows; outputs under Lab root",
         "gdal_version": gdal.VersionInfo("--version"),
         "url": URL,
         "head_before": before,
