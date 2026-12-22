@@ -1,0 +1,15 @@
+.runtime/
+.codegraph/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+projects/LAB-001/lab001-geotiff-*
+projects/LAB-001/lab001-fidelity-*
+projects/LAB-001/lab001-lerc-controls-*
+.env
+.env.*
+!.env.example

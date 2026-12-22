@@ -3,6 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from benchmark import advertised_option, codec_evidence, creation_options, read_libtiff_metadata
 from osgeo import gdal, osr
 
 
@@ -70,6 +71,75 @@ class FidelityRoundTripTests(unittest.TestCase):
                     for suffix in (".msk", ".aux.xml", ".ovr"):
                         self.assertFalse(Path(f"{path}{suffix}").exists(), f"unexpected sidecar: {path}{suffix}")
             source = None
+    def test_libtiff_reads_actual_none_compression_tag(self):
+        root = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory(prefix="lab001-none-tag-", dir=root) as directory:
+            source = gdal.GetDriverByName("MEM").Create("", 16, 16, 1, gdal.GDT_Float32)
+            source.GetRasterBand(1).WriteRaster(0, 0, 16, 16, struct.pack("=256f", *range(256)), buf_type=gdal.GDT_Float32)
+            path = Path(directory) / "none.tif"
+            output = gdal.Translate(str(path), source, format="GTiff", creationOptions=["COMPRESS=NONE"])
+            self.assertIsNotNone(output)
+            output = None
+            evidence = read_libtiff_metadata(path)
+            if not evidence.get("available"):
+                self.skipTest("optional libtiff interface unavailable")
+            self.assertIn("libtiff_version", evidence)
+            self.assertIn("libtiff_version_status", evidence)
+            self.assertEqual(evidence["compression_tag_259"], 1)
+            codec = codec_evidence({"COMPRESS": "NONE"}, {}, advertised=True, tiff=evidence)
+            self.assertEqual(codec["status"], "matched")
+            self.assertEqual(codec["stored_compression_source"], "TIFF_TAG")
+            source = None
+
+    def test_lerc_zero_and_nonzero_controls_when_advertised(self):
+        driver = gdal.GetDriverByName("GTiff")
+        advertised = creation_options(driver, gdal)
+        values = [index * 0.1 + (index % 7) * 0.013 for index in range(1024)]
+        raw = struct.pack("=1024f", *values)
+        records = []
+        root = Path(__file__).resolve().parent
+        with tempfile.TemporaryDirectory(prefix="lab001-lerc-controls-", dir=root) as directory:
+            source = gdal.GetDriverByName("MEM").Create("", 32, 32, 1, gdal.GDT_Float32)
+            source.GetRasterBand(1).WriteRaster(0, 0, 32, 32, raw, buf_type=gdal.GDT_Float32)
+            for compression in ("LERC", "LERC_ZSTD"):
+                for error in ("0", "0.25"):
+                    with self.subTest(codec=compression, max_z_error=error):
+                        options = {"COMPRESS": compression, "MAX_Z_ERROR": error}
+                        name = f"{compression}-{error}"
+                        if not advertised_option(options, advertised):
+                            records.append({"candidate": name, "status": "unsupported"})
+                            continue
+                        path = Path(directory) / f"{name}.tif"
+                        output = gdal.Translate(
+                            str(path), source, format="GTiff",
+                            creationOptions=[f"{key}={value}" for key, value in options.items()],
+                        )
+                        self.assertIsNotNone(output)
+                        output = None
+                        decoded = gdal.Open(str(path), gdal.GA_ReadOnly)
+                        self.assertIsNotNone(decoded)
+                        structure = decoded.GetMetadata("IMAGE_STRUCTURE") or {}
+                        self.assertEqual(structure.get("COMPRESSION"), compression)
+                        tag_evidence = read_libtiff_metadata(path)
+                        if tag_evidence.get("available"):
+                            self.assertEqual(tag_evidence["compression_tag_259"], 34887)
+                            metadata = tag_evidence["gdal_metadata_tag_42112"]
+                            if error == "0":
+                                self.assertEqual(metadata.get("COMPRESSION_REVERSIBILITY"), "LOSSLESS")
+                            else:
+                                self.assertEqual(metadata.get("MAX_Z_ERROR"), "0.25")
+                        exact = decoded.GetRasterBand(1).ReadRaster(0, 0, 32, 32, buf_type=gdal.GDT_Float32) == raw
+                        decoded = None
+                        records.append({"candidate": name, "status": "exact" if exact else "non_exact"})
+                        self.assertEqual(exact, error == "0", name)
+            self.assertEqual(
+                [record["status"] for record in records],
+                [("exact" if error == "0" else "non_exact") if advertised_option(
+                    {"COMPRESS": codec, "MAX_Z_ERROR": error}, advertised)
+                 else "unsupported" for codec in ("LERC", "LERC_ZSTD") for error in ("0", "0.25")],
+            )
+            source = None
+
 
     def test_float32_special_bits_and_metadata_roundtrip(self):
         nodata_bits = struct.unpack("=I", struct.pack("=f", -9999.0))[0]

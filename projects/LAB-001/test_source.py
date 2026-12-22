@@ -25,7 +25,7 @@ class SourceTests(unittest.TestCase):
                 self.assertEqual(source.run_read_only("tile.bin", read), b"terrain")
 
                 def mutate(_stream):
-                    sample.write_bytes(b"changed")
+                    sample.write_bytes(b"changed-content")
 
                 with self.assertRaisesRegex(RuntimeError, "changed during operation"):
                     source.run_read_only("tile.bin", mutate)
