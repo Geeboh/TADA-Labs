@@ -1,0 +1,37 @@
+# TADA Labs — Charter
+
+**Identity:** TADA Labs / The TADA Idea Lab (TADA-IL)  
+**Role:** Independent research and technology incubation adjacent to TADA.  
+**Motto:** Experiment. Validate. Adapt.
+
+## Mission
+
+Research, prototype, evaluate and mature novel capabilities for potential use in TADA or as standalone reusable technologies. Preserve TADA reliability and release momentum by developing uncertain technology outside the core product.
+
+## Separation
+
+1. TADA Labs owns its experiments, proofs, benchmarks and qualification evidence.
+2. TADA production, release scope, deployments, data and critical paths are **not** altered by Lab work.
+3. A Lab project may be retired, suspended, continued independently or proposed to TADA through a separate admission decision.
+4. Shared standards can guide work without asserting that the lab is production-compliant.
+5. Cross-repository integration requires explicit traceability, qualification evidence, and appropriate TADA governance.
+
+## Project records
+
+Every project has: a stable LAB ID, source idea ID(s), charter, problem statement, assumptions, acceptance measures, dependencies, experiment records, failure/recovery results, disposition, and decision log. Preserve original source IDs; do not renumber the parent Idea Dump.
+
+## Work governance
+
+- One canonical persistent checkout per project; bounded temporary operational worktrees are allowed. Keep GitGuard enabled.
+- Prefer scoped commits, independently reviewable PRs, automated checks and post-merge verification.
+- Preserve provenance of external data, codecs, licences, fixtures and test results. Recording restrictions must not silently misrepresent permission for redistribution.
+- No destructive operations, production deployments or TADA release-scope changes without the appropriate owner authorisation.
+- Treat exploratory hypotheses as hypotheses until tested.
+
+## Lifecycle
+
+Discovery → Experiments → Reproducible benchmark → Qualification → Candidate handoff → TADA admission (separate decision). Non-graduation is a valid outcome.
+
+## Graduation evidence
+
+A proposed graduate must document functionality, fidelity, performance against fair baselines, memory/storage/compute budgets, random-access behaviour, failure modes, recoverability, licensing/provenance, standard interfaces, migration/rollback, and tests. A proposal to integrate is not itself approval to integrate.

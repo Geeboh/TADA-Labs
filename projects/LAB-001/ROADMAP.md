@@ -1,0 +1,77 @@
+# LAB-001 — Approved IDEA-034 roadmap
+
+**Programme:** Universal Numerical Data Storage & Adaptive Terrain Compression  
+**Status:** Formally approved by owner, all sixteen items A–P. Implementation qualification pending.  
+**Authoritative evidence:** Owner supplied complete IDEA-034 proposal and approval text in TADA Labs conversation, 22 December 2026.
+
+## Exact approved capability register
+
+| ID | Capability | Priority | Status |
+| --- | --- | --- | --- |
+| IDEA-034A | Existing terrain format and precision audit | Critical | Approved |
+| IDEA-034B | Numerical compression benchmark suite | Critical | Approved |
+| IDEA-034C | Optimized GeoTIFF baseline | Critical | Approved |
+| IDEA-034D | Specialized numerical codec evaluation | High | Approved |
+| IDEA-034E | Lossless predictive residual encoding | High | Approved |
+| IDEA-034F | Scaled integer and bit-packed representations | High | Approved |
+| IDEA-034G | Adaptive per-block encoding | High | Approved |
+| IDEA-034H | Shared numerical terrain access API | High | Approved |
+| IDEA-034I | Independent block retrieval and decoding | High | Approved |
+| IDEA-034J | Multiresolution residual storage | Research | Approved |
+| IDEA-034K | Analytical fidelity qualification | Critical | Approved |
+| IDEA-034L | Numerical content-addressed storage | High | Approved |
+| IDEA-034M | Recovery-aware numerical compression | High | Approved |
+| IDEA-034N | Standard format import and export | High | Approved |
+| IDEA-034O | Universal Numerical Data Store | High | Approved |
+| IDEA-034P | SENTINEL and CURRENT integration | High | Approved |
+
+## Proposed execution phases (sequencing does not amend approval)
+
+### Phase 0 — Inventory and integrity (IDEA-034A, K)
+
+Read-only inventory of existing TADA elevation sources, CRS, vertical datum, grid, types, precision, nodata, provenance and licences. Prepare representative Tasmanian coastal plains, mountains, forests, urban/DSM and nodata-boundary fixtures. Define bitwise and numerical fidelity, plus analytical comparison for slopes, hydrology and routing terrain costs. Record hashes and metadata.
+
+**Exit gate:** Reproducible source inventory and fidelity/analytical test protocol.
+
+### Phase 1 — Honest baselines (IDEA-034B, C)
+
+Establish reproducible tests against source BigTIFF and tiled GeoTIFF with DEFLATE, ZSTD, predictor+ZSTD, LERC and LERC_ZSTD when supported. Verify actual lossless modes, supported predictors and driver capabilities. Measure bytes/sample, cold and warm window latency, read amplification, transfer volume, encode/decode throughput, peak RSS, update costs, CPU/energy when measurable, recovery and interoperability.
+
+**Exit gate:** Raw results, environment profile, reproducible scripts and baseline interpretation.
+
+### Phase 2 — Numerical codecs and representations (IDEA-034D–G)
+
+Evaluate LERC, ZFP, SZ3, SPERR, Blosc2+Bitshuffle, FPZIP, FPC, ndzip, ALP, residual predictors + ZSTD, and other compatible techniques. Investigate horizontal, vertical, Lorenzo, MED, Paeth, plane/polynomial and adaptive prediction. Assess exact scaled-integer and bit-packed encoding; any not-exact conversion must be labelled lossy and separately qualified. Compare per-block adaptation against its metadata and decoding costs. Consider Zarr and TileDB as stores, not codecs.
+
+**Exit gate:** Measured trade-offs and justified shortlist; no premature proprietary format.
+
+### Phase 3 — Numerical access and identity (IDEA-034H, I, L, N)
+
+Prototype shared window access, independent decoding, block indices, persistent dataset handles, content-addressed identities, caches, range coalescing, source-aligned processing and interoperable import/export. Cover sparse/no-data and incremental update cases.
+
+**Exit gate:** Bounded-memory, independently verifiable window queries on real sources.
+
+### Phase 4 — Multiresolution and recovery (IDEA-034J, M, O)
+
+Explore coarse plus finer residual layers with bounded reconstruction dependencies. Test corruption, recovery groups, missing metadata, interrupted ingestion, restart/resume, checksums, incremental synchronization and graceful degradation. Evolve the Universal Numerical Data Store for spatial, temporal and multidimensional numerical datasets with units, semantics and precision contracts.
+
+**Exit gate:** Proven bounded failure domain and documented recovery costs.
+
+### Phase 5 — Integration readiness (IDEA-034K, H, O, P)
+
+Prepare compatibility contracts for NEXUS and RESILIENCE; explicitly include the approved SENTINEL and CURRENT integration scope. Evaluate routing, hillshade, hydrology and additional numerical consumers. Provide an adoption dossier only after independent review and benchmarking.
+
+**Exit gate:** Evidence-backed adopt/defer/reject recommendation; TADA admission is a separate decision and **RC1 scope stays unchanged**.
+
+## Non-negotiable qualification criteria
+
+- Lossless authoritative analytical data by default; define bitwise exactness versus numerical equality, especially for floating-point special values, signed zero and nodata masks.
+- Lossy representations require explicit purpose-specific opt-in, numerical error bound and analytical qualification. Elevation error alone cannot establish hydrological or slope equivalence.
+- Benchmark on identical samples, blocks, caches, resolution, precision and hardware; include index/metadata overhead, random windows and corruption handling.
+- Store numerical information according to its intrinsic characteristics, not merely the arrival format.
+- Existing approved STD-51–66 govern the research; no new foundational standards are needed.
+- No change to TADA RC1 scope or deployment.
+
+## Initial priority
+
+IDEA-034A/B/C/K first: format and precision audit, numerical benchmark suite, optimized GeoTIFF baseline, and analytical fidelity. Next benchmark candidates: LERC_ZSTD, predictor+ZSTD, Blosc2+Bitshuffle and lossless predictive residuals. Follow evidence, not presumed compression improvements.
