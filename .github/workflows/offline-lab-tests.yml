@@ -11,6 +11,8 @@ permissions:
 jobs:
   local-fixtures:
     name: Offline suites and P7 exactness smoke
+    env:
+      PYTHONFAULTHANDLER: "1"
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
