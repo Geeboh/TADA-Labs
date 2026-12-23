@@ -133,26 +133,13 @@ def read_libtiff_metadata(path):
     try:
         compression = ctypes.c_uint16()
         has_compression = bool(lib.TIFFGetField(handle, 259, ctypes.byref(compression)))
-        metadata_ptr = ctypes.c_char_p()
-        has_metadata = bool(lib.TIFFGetField(handle, 42112, ctypes.byref(metadata_ptr)))
-        metadata = {}
-        parse_error = None
-        if has_metadata and metadata_ptr.value:
-            try:
-                root = ET.fromstring(metadata_ptr.value)
-                for item in root.iter("Item"):
-                    name = item.attrib.get("name")
-                    if item.attrib.get("domain") == "IMAGE_STRUCTURE" and name in {"COMPRESSION_REVERSIBILITY", "MAX_Z_ERROR"}:
-                        metadata[name] = (item.text or "").strip()
-            except ET.ParseError as error:
-                parse_error = f"{type(error).__name__}: {error}"
+        metadata = None
         return {
             "available": True,
             "libtiff_version": libtiff_version,
             "libtiff_version_status": "available" if libtiff_version else "unavailable",
             "compression_tag_259": int(compression.value) if has_compression else None,
             "gdal_metadata_tag_42112": metadata,
-            "metadata_parse_error": parse_error,
         }
     finally:
         lib.TIFFClose(handle)
