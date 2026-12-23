@@ -1,4 +1,4 @@
-# LAB-002 · IDEA-042A–Z roadmap
+# LAB-002 · IDEA-042A–Z and IDEA-042-AA–AP roadmap
 
 **TESSERA — Contextual & Predictive Imagery Compression**
 
@@ -8,7 +8,7 @@ Approved for research on 23 December 2026 in the TADA Idea Dump Roadmap and TADA
 
 ## Approved research register
 
-All 26 items are approved. None has completed qualification. O has an exploratory constant-block result. N needs a real validity-mask trial.
+All 42 items are approved for research. None has completed qualification. O has an exploratory constant-block result. N needs a real validity-mask trial.
 
 | ID | Capability | Experiment and evidence to collect |
 | --- | --- | --- |
@@ -39,6 +39,29 @@ All 26 items are approved. None has completed qualification. O has an explorator
 | IDEA-042Y | TESSERA efficiency dashboard | Present verified per-source bytes, overheads, latency, resources, recovery and fidelity. Show missing measurements and regressions alongside improvements. |
 | IDEA-042Z | Comprehensive imagery qualification | Reproduce on representative held-out sources and hardware. Audit fidelity, licensing, random reads, resource ceilings, update, rollback, recovery and standard export. |
 
+### IDEA-042-AA–AP · Seam-aware transform and block coding
+
+The 16 additions extend the same programme. They have no measured results yet. Structural energy can guide coding without changing the source geometry. Its usefulness depends on the task, and a low score never establishes that data is missing.
+
+| ID | Capability | Experiment and evidence to collect |
+| --- | --- | --- |
+| IDEA-042-AA | Seam-aware transform and block coding | Keep the original grid. Use seam costs to choose coding blocks or transforms. Test seams that cross tile edges and verify that no pixel is removed, shifted or duplicated. |
+| IDEA-042-AB | Multi-dimensional structural energy maps | Compute aligned fields for gradients, texture, spectral contrast, scale and change where available. Measure each component’s cost and effect, including discontinuities at tile edges. |
+| IDEA-042-AC | Energy-guided adaptive quantisation | On derived display copies, bias the quantisation parameter (QP) or trellis decisions using seam energy. Compare with uniform quantisation and the codec’s own adaptive control at equal total bytes. |
+| IDEA-042-AD | Semantic importance fields | Combine structural evidence with feature classes, confidence, provenance and task weights. Test low-contrast critical features and conflicts between sources. |
+| IDEA-042-AE | OSM-assisted imagery compression | Use versioned, aligned OpenStreetMap (OSM) features as optional guidance. Test missing, stale and offset vectors. Retain an imagery-only fallback and never treat unmapped areas as unimportant. |
+| IDEA-042-AF | Importance-weighted rate-distortion optimisation | Compare uniform and importance-weighted distortion at matched rates. Include map, selector and signalling costs. Report regional errors and task outcomes alongside whole-image scores. |
+| IDEA-042-AG | Lossless energy-guided transform selection | Use energy only to choose reversible transforms and predictors. Verify sample, mask and metadata equality and charge every choice needed for decoding. |
+| IDEA-042-AH | Structure-aware adaptive partitioning | Compare fixed blocks, quadtree splits and seam-aligned partitions. Count boundary descriptions and test edge fragments, isolated reads and bounded damage. |
+| IDEA-042-AI | Directional predictive coding | Predict along local structure and compare with fixed spatial predictors. Include orientation bits, exact residuals and a deterministic fallback in flat or ambiguous regions. |
+| IDEA-042-AJ | Cross-scale importance propagation | Propagate importance across zooms. Test thin features that disappear in a parent, independently detected child detail and the cost of missing references. |
+| IDEA-042-AK | Temporal change-aware precision allocation | Compare stable and changed regions across registered dates. Separate real change from cloud, mask and alignment effects. Limit precision changes to declared derivatives. |
+| IDEA-042-AL | Task-aware fidelity qualification | Use independent reference features and held-out geography to test detection, continuity and localisation of roads, bridges, waterways and other critical features. Report worst cases. |
+| IDEA-042-AM | Importance-aware progressive retrieval | Prioritise useful regions and refinement layers within a fixed transfer budget. Measure time to a usable view, missing coverage and time to full reconstruction. |
+| IDEA-042-AN | Importance-aware error protection | Compare selective redundancy with uniform protection at equal total bytes. Inject losses in high- and low-scoring regions and measure recovery, including loss of the importance field. |
+| IDEA-042-AO | Universal NEXUS importance-field contract | Specify a Lab-only interface for grid, units, score range, task, scale, time, confidence, provenance, version and fallback. Test interchange and mismatched inputs without changing NEXUS. |
+| IDEA-042-AP | TESSERA importance and bit-allocation dashboard | Extend the efficiency measurements from IDEA-042Y with aligned views of importance, allocated bits, error and task failures. Distinguish measured results from predictions and unavailable data. |
+
 ## Execution and decisions
 
 ### 1. N and O · establish the baseline
@@ -65,10 +88,22 @@ A–C develop reusable priors. F–G extend multiresolution prediction. H–I co
 
 **Decision.** Retain independent baselines, locked test sets and per-method adoption, deferral or rejection records. Do not expand a trial to unsupported sources just to complete a table.
 
+### Seam-aware experiments within phase 4
+
+Keep N and O first, followed by D, R, E and P. When the extension is reached, start with the energy-guided quantisation question (AA–AC). Pin an unmodified raster, task references and an ordinary encoder baseline. Review relevant prior work before claiming novelty. Compare uniform, native adaptive and seam-guided coding over several matched byte budgets. Preserve geometry and report full costs, including any side information needed by the decoder.
+
+- **Display derivatives.** Use labelled copies only. Test semantic and OSM guidance (AD–AF) against imagery-only controls. Vary scale and date (AJ–AK). Define task tolerances before encoding and use independent evidence (AL) to detect missing or displaced features, including in areas with low energy or sparse mapping.
+- **Reversible coding.** Evaluate transform selection, partitioning and directional prediction (AG–AI) independently. Require exact restoration under the selected contract. Track decoder dependencies, random access and worst-case recovery without an external live service.
+- **Access and protection.** Evaluate AM–AN at equal transfer and storage budgets. Exercise the AO interface and AP reporting in the Lab using actual measurements. Preserve access to every region, including those assigned low importance.
+
+**Decision.** Report the trade-off per task and source. Reject a candidate that violates the declared fidelity contract even if its average image score improves. Keep null results and failure cases. Quantised display trials cannot qualify a source archive.
+
 ### 5. Z · independent qualification
 
 Repeat the shortlist against the best measured compatible alternatives. Verify restoration of an independent copy, local dependency closure, resource limits, corruption containment, restart, interoperability, migration and rollback. Supply a reproducible dossier and a disposition. Any TADA adoption requires its own decision.
 
 ## Related owner-approved principles
 
-The Idea Dump discussion associates STD-149 Context-Aware Representation, STD-150 Predictor Cost Accountability, STD-151 Deterministic Predictive Reconstruction, STD-152 Bounded Prediction Dependencies, STD-153 Mask and Value Separation, STD-154 Cross-Dimensional Redundancy Exploitation, STD-155 Adaptive Predictor Selection and STD-156 Scientific Representation Fidelity with this work. Check the authoritative parent register before asserting conformance. This roadmap does not change that register.
+The Idea Dump discussion associates STD-149 Context-Aware Representation, STD-150 Predictor Cost Accountability, STD-151 Deterministic Predictive Reconstruction, STD-152 Bounded Prediction Dependencies, STD-153 Mask and Value Separation, STD-154 Cross-Dimensional Redundancy Exploitation, STD-155 Adaptive Predictor Selection and STD-156 Scientific Representation Fidelity with this work. The seam-aware discussion also links STD-157 Structural Awareness by Design, STD-158 Importance-Aware Representation, STD-159 Task-Aware Fidelity, STD-160 Adaptive Precision Allocation, STD-161 Semantic Preservation and STD-162 Independent Importance Qualification.
+
+Check the authoritative parent register before asserting conformance. This roadmap does not change that register.
