@@ -10,6 +10,12 @@ TADA Labs is an independent research, experimentation, and incubation project as
 
 The original idea and IDEA-034A–P roadmap are approved for incubation. Implementation findings, benchmarks, and integration decisions must remain evidence-based; approval of the research agenda does not certify a particular codec, format, or deployment.
 
+## Next after LAB-001
+
+**[LAB-002 / IDEA-042 — TESSERA: Contextual & Predictive Imagery Compression](projects/LAB-002/CHARTER.md)**
+
+All [26 research items](projects/LAB-002/ROADMAP.md) are approved. Keep LAB-001 active first. At handoff, use the [LAB-002 OMP prompt](prompts/lab-002-tessera.md) to begin **IDEA-042N and IDEA-042O together**. The [pilot and results](projects/LAB-002/BENCHMARK-EVIDENCE.md) cover constant RGB blocks only. The real validity-mask benchmark is pending.
+
 ## Start here
 
 - [Lab Charter](CHARTER.md) — boundaries, authority, and graduation.

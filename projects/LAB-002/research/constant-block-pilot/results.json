@@ -1,0 +1,1187 @@
+{
+  "scope": "EOX 2025 primary z13-14 only. Decoded RGB equality. No JPEG reconstruction or NoData mask.",
+  "accounting": "One mode byte and one checksummed Zstandard frame per tile, including any bitmap and colours. No global index.",
+  "pack_sha256": "0d29c0e9d7133caa11497d23b31543ddaf15d92deec9de7bb9e821ab19abcf00",
+  "checksums_verified": 44,
+  "versions": {
+    "python": "3.12.16",
+    "pillow": "13.0.0",
+    "libjpeg_turbo": "3.2.0",
+    "numpy": "2.3.5",
+    "zstandard": "0.25.0",
+    "libzstd": [
+      1,
+      5,
+      7
+    ]
+  },
+  "tiles": 20,
+  "unique_jpegs": 20,
+  "jpeg_bytes": 240397,
+  "rgb_round_trips_verified": 540,
+  "block_counts": {
+    "8": {
+      "constant": 3327,
+      "total": 20480
+    },
+    "16": {
+      "constant": 515,
+      "total": 5120
+    },
+    "32": {
+      "constant": 67,
+      "total": 1280
+    },
+    "64": {
+      "constant": 5,
+      "total": 320
+    },
+    "256": {
+      "constant": 0,
+      "total": 20
+    }
+  },
+  "packet_totals_by_zstd_level": {
+    "3": {
+      "raster": 2043683,
+      "dense_8": 2150869,
+      "dense_16": 2089307,
+      "dense_32": 2066173,
+      "dense_64": 2051181,
+      "sparse_8": 2143702,
+      "sparse_16": 2087135,
+      "sparse_32": 2064707,
+      "sparse_64": 2051785,
+      "best_dense": 2037265,
+      "best_all": 2033965
+    },
+    "9": {
+      "raster": 1961106,
+      "dense_8": 2077550,
+      "dense_16": 2013023,
+      "dense_32": 1988409,
+      "dense_64": 1972831,
+      "sparse_8": 2073609,
+      "sparse_16": 2011708,
+      "sparse_32": 1988198,
+      "sparse_64": 1972902,
+      "best_dense": 1958049,
+      "best_all": 1956444
+    },
+    "19": {
+      "raster": 1772798,
+      "dense_8": 1869658,
+      "dense_16": 1806832,
+      "dense_32": 1787491,
+      "dense_64": 1775013,
+      "sparse_8": 1862448,
+      "sparse_16": 1804340,
+      "sparse_32": 1786835,
+      "sparse_64": 1774990,
+      "best_dense": 1768115,
+      "best_all": 1766930
+    }
+  },
+  "per_tile": [
+    {
+      "tile": "sample/z13-x7448-y5178.jpg",
+      "label": "hobart-centre",
+      "source_bytes": 19219,
+      "source_sha256": "db2cc748a0a017d6d0431c4ad8d74e02bd2f35b228dd979843e4bfd48c134081",
+      "rgb_sha256": "8e1cbb82cd141f2198db80a00d80d3db7bdc44a9415670f07d529295e5980d04",
+      "constant_blocks": {
+        "8": 101,
+        "16": 12,
+        "32": 0,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 137614,
+          "dense_8": 141840,
+          "dense_16": 139259,
+          "dense_32": 138479,
+          "dense_64": 137842,
+          "sparse_8": 141550,
+          "sparse_16": 139345,
+          "sparse_32": 138407,
+          "sparse_64": 137904,
+          "best_dense": 137614,
+          "best_all": 137614
+        },
+        "9": {
+          "raster": 134143,
+          "dense_8": 139085,
+          "dense_16": 136113,
+          "dense_32": 135159,
+          "dense_64": 134573,
+          "sparse_8": 138856,
+          "sparse_16": 136021,
+          "sparse_32": 135163,
+          "sparse_64": 134576,
+          "best_dense": 134143,
+          "best_all": 134143
+        },
+        "19": {
+          "raster": 118806,
+          "dense_8": 123776,
+          "dense_16": 120478,
+          "dense_32": 119588,
+          "dense_64": 118829,
+          "sparse_8": 123153,
+          "sparse_16": 120210,
+          "sparse_32": 119588,
+          "sparse_64": 118836,
+          "best_dense": 118806,
+          "best_all": 118806
+        }
+      }
+    },
+    {
+      "tile": "sample/z14-x14897-y10356.jpg",
+      "label": "hobart-centre",
+      "source_bytes": 12360,
+      "source_sha256": "c57f2c8c2a5b5c6001ef621e007696a131f8e4fc2cd773b3fce866f56dc59588",
+      "rgb_sha256": "0e021f2d4d6e854d5cd9d8b8b3f9d763f13c02206d6369d821ac06019e773880",
+      "constant_blocks": {
+        "8": 181,
+        "16": 20,
+        "32": 0,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 103849,
+          "dense_8": 107345,
+          "dense_16": 105013,
+          "dense_32": 104131,
+          "dense_64": 103905,
+          "sparse_8": 106849,
+          "sparse_16": 104914,
+          "sparse_32": 104140,
+          "sparse_64": 104460,
+          "best_dense": 103849,
+          "best_all": 103849
+        },
+        "9": {
+          "raster": 100507,
+          "dense_8": 104774,
+          "dense_16": 102201,
+          "dense_32": 101467,
+          "dense_64": 100990,
+          "sparse_8": 104412,
+          "sparse_16": 102082,
+          "sparse_32": 101468,
+          "sparse_64": 100987,
+          "best_dense": 100507,
+          "best_all": 100507
+        },
+        "19": {
+          "raster": 92203,
+          "dense_8": 96349,
+          "dense_16": 93615,
+          "dense_32": 92730,
+          "dense_64": 91980,
+          "sparse_8": 95497,
+          "sparse_16": 93306,
+          "sparse_32": 92715,
+          "sparse_64": 91982,
+          "best_dense": 91980,
+          "best_all": 91980
+        }
+      }
+    },
+    {
+      "tile": "sample/z13-x7447-y5177.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 20956,
+      "source_sha256": "3062764b2ae9d96ec115c35bdffe05c651877df2611f69c671db664a9e24b8fd",
+      "rgb_sha256": "b08f9534b4e951adf073760937a4b0e8b0a76dc1d29eb193cea81199ff562d74",
+      "constant_blocks": {
+        "8": 0,
+        "16": 0,
+        "32": 0,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 156463,
+          "dense_8": 163614,
+          "dense_16": 159277,
+          "dense_32": 157769,
+          "dense_64": 156881,
+          "sparse_8": 163627,
+          "sparse_16": 159283,
+          "sparse_32": 157773,
+          "sparse_64": 156881,
+          "best_dense": 156463,
+          "best_all": 156463
+        },
+        "9": {
+          "raster": 151324,
+          "dense_8": 159218,
+          "dense_16": 154557,
+          "dense_32": 152978,
+          "dense_64": 152105,
+          "sparse_8": 159225,
+          "sparse_16": 154565,
+          "sparse_32": 152978,
+          "sparse_64": 152104,
+          "best_dense": 151324,
+          "best_all": 151324
+        },
+        "19": {
+          "raster": 132452,
+          "dense_8": 139461,
+          "dense_16": 135009,
+          "dense_32": 133660,
+          "dense_64": 133104,
+          "sparse_8": 139471,
+          "sparse_16": 135014,
+          "sparse_32": 133664,
+          "sparse_64": 133099,
+          "best_dense": 132452,
+          "best_all": 132452
+        }
+      }
+    },
+    {
+      "tile": "sample/z13-x7448-y5177.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 13887,
+      "source_sha256": "89b33e709ef8cb2ce9f5b98f0fab9e7f9a718ad65b80b701d3d57e64beebbddd",
+      "rgb_sha256": "a2ae8a35c6655ace0f317aaff2c37dd782f86d032957fd7a21ce4587b1421d55",
+      "constant_blocks": {
+        "8": 227,
+        "16": 37,
+        "32": 5,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 107273,
+          "dense_8": 110671,
+          "dense_16": 108707,
+          "dense_32": 107864,
+          "dense_64": 107402,
+          "sparse_8": 110224,
+          "sparse_16": 108459,
+          "sparse_32": 107608,
+          "sparse_64": 107382,
+          "best_dense": 107273,
+          "best_all": 107273
+        },
+        "9": {
+          "raster": 104318,
+          "dense_8": 108238,
+          "dense_16": 105921,
+          "dense_32": 104927,
+          "dense_64": 104481,
+          "sparse_8": 107692,
+          "sparse_16": 105611,
+          "sparse_32": 104785,
+          "sparse_64": 104484,
+          "best_dense": 104318,
+          "best_all": 104318
+        },
+        "19": {
+          "raster": 94440,
+          "dense_8": 98214,
+          "dense_16": 95569,
+          "dense_32": 94533,
+          "dense_64": 94033,
+          "sparse_8": 97156,
+          "sparse_16": 95065,
+          "sparse_32": 94318,
+          "sparse_64": 94034,
+          "best_dense": 94033,
+          "best_all": 94033
+        }
+      }
+    },
+    {
+      "tile": "sample/z13-x7449-y5177.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 20305,
+      "source_sha256": "9f21a4205a8d1a295a7946e860f671cdb828d01305697190f481ae794d28eb6f",
+      "rgb_sha256": "0763f674473e5d0b9de017e349659cf189f049cbf19f19f97c1bacdb1989e3ba",
+      "constant_blocks": {
+        "8": 11,
+        "16": 1,
+        "32": 0,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 151166,
+          "dense_8": 157837,
+          "dense_16": 154117,
+          "dense_32": 152492,
+          "dense_64": 151627,
+          "sparse_8": 157783,
+          "sparse_16": 154111,
+          "sparse_32": 152496,
+          "sparse_64": 151633,
+          "best_dense": 151166,
+          "best_all": 151166
+        },
+        "9": {
+          "raster": 146477,
+          "dense_8": 153282,
+          "dense_16": 149387,
+          "dense_32": 147853,
+          "dense_64": 146977,
+          "sparse_8": 153286,
+          "sparse_16": 149387,
+          "sparse_32": 147856,
+          "sparse_64": 146976,
+          "best_dense": 146477,
+          "best_all": 146477
+        },
+        "19": {
+          "raster": 128130,
+          "dense_8": 134484,
+          "dense_16": 130419,
+          "dense_32": 129180,
+          "dense_64": 128492,
+          "sparse_8": 134404,
+          "sparse_16": 130434,
+          "sparse_32": 129185,
+          "sparse_64": 128494,
+          "best_dense": 128130,
+          "best_all": 128130
+        }
+      }
+    },
+    {
+      "tile": "sample/z13-x7447-y5178.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 13757,
+      "source_sha256": "8664ee841817a0fc0251abfd6bbf7a243092cbafb4d35b06042263abeff3fa8c",
+      "rgb_sha256": "f1faec9493894f532a62bce25027634c0e30e34e48cf51089e04b75b5a226ae3",
+      "constant_blocks": {
+        "8": 0,
+        "16": 0,
+        "32": 0,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 120569,
+          "dense_8": 128277,
+          "dense_16": 123847,
+          "dense_32": 122026,
+          "dense_64": 121032,
+          "sparse_8": 128283,
+          "sparse_16": 123856,
+          "sparse_32": 122029,
+          "sparse_64": 121035,
+          "best_dense": 120569,
+          "best_all": 120569
+        },
+        "9": {
+          "raster": 114801,
+          "dense_8": 122756,
+          "dense_16": 118123,
+          "dense_32": 116379,
+          "dense_64": 115250,
+          "sparse_8": 122763,
+          "sparse_16": 118128,
+          "sparse_32": 116377,
+          "sparse_64": 115252,
+          "best_dense": 114801,
+          "best_all": 114801
+        },
+        "19": {
+          "raster": 104228,
+          "dense_8": 110915,
+          "dense_16": 106513,
+          "dense_32": 105159,
+          "dense_64": 104384,
+          "sparse_8": 110924,
+          "sparse_16": 106541,
+          "sparse_32": 105157,
+          "sparse_64": 104383,
+          "best_dense": 104228,
+          "best_all": 104228
+        }
+      }
+    },
+    {
+      "tile": "sample/z13-x7449-y5178.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 4121,
+      "source_sha256": "be251d913d917fde3c3843f157330f4bbc85ee9df4d2dcec42f897dfc0bbfda1",
+      "rgb_sha256": "d2a057863d5228e5e092aa08b1f0fdb9112e4009364dd5365b25b49b2ac8659a",
+      "constant_blocks": {
+        "8": 565,
+        "16": 95,
+        "32": 13,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 29997,
+          "dense_8": 29011,
+          "dense_16": 29179,
+          "dense_32": 29568,
+          "dense_64": 29544,
+          "sparse_8": 28393,
+          "sparse_16": 28803,
+          "sparse_32": 29563,
+          "sparse_64": 29541,
+          "best_dense": 29011,
+          "best_all": 28393
+        },
+        "9": {
+          "raster": 27604,
+          "dense_8": 27099,
+          "dense_16": 27266,
+          "dense_32": 27691,
+          "dense_64": 27671,
+          "sparse_8": 26853,
+          "sparse_16": 27260,
+          "sparse_32": 27814,
+          "sparse_64": 27672,
+          "best_dense": 27099,
+          "best_all": 26853
+        },
+        "19": {
+          "raster": 24790,
+          "dense_8": 24629,
+          "dense_16": 24627,
+          "dense_32": 24881,
+          "dense_64": 24819,
+          "sparse_8": 24131,
+          "sparse_16": 24438,
+          "sparse_32": 24780,
+          "sparse_64": 24816,
+          "best_dense": 24627,
+          "best_all": 24131
+        }
+      }
+    },
+    {
+      "tile": "sample/z13-x7447-y5179.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 11634,
+      "source_sha256": "c2a87a0097b1eb3af11fb9af327e1fff1743fe222fda43ba6ac9cd0f464278b4",
+      "rgb_sha256": "7eb711f9413fe8e9c24e1bfaeaadb008c762d40e40f01e107b2a2fe192ea5829",
+      "constant_blocks": {
+        "8": 0,
+        "16": 0,
+        "32": 0,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 108635,
+          "dense_8": 116566,
+          "dense_16": 112159,
+          "dense_32": 110476,
+          "dense_64": 109328,
+          "sparse_8": 116571,
+          "sparse_16": 112167,
+          "sparse_32": 110481,
+          "sparse_64": 109328,
+          "best_dense": 108635,
+          "best_all": 108635
+        },
+        "9": {
+          "raster": 102774,
+          "dense_8": 110764,
+          "dense_16": 106345,
+          "dense_32": 104686,
+          "dense_64": 103559,
+          "sparse_8": 110774,
+          "sparse_16": 106351,
+          "sparse_32": 104689,
+          "sparse_64": 103561,
+          "best_dense": 102774,
+          "best_all": 102774
+        },
+        "19": {
+          "raster": 93854,
+          "dense_8": 99709,
+          "dense_16": 96011,
+          "dense_32": 94863,
+          "dense_64": 94105,
+          "sparse_8": 99721,
+          "sparse_16": 96011,
+          "sparse_32": 94873,
+          "sparse_64": 94107,
+          "best_dense": 93854,
+          "best_all": 93854
+        }
+      }
+    },
+    {
+      "tile": "sample/z13-x7448-y5179.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 13957,
+      "source_sha256": "a144205c418b95120e36ffc42b76ac28d818f66eadb669fbf8394d413e964bab",
+      "rgb_sha256": "bb4d9135b7356de85c0505f6591beeab5f0e9dddbd92c4d0bd1cf8e93e230e38",
+      "constant_blocks": {
+        "8": 0,
+        "16": 0,
+        "32": 0,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 119306,
+          "dense_8": 127259,
+          "dense_16": 122772,
+          "dense_32": 121130,
+          "dense_64": 120153,
+          "sparse_8": 127257,
+          "sparse_16": 122778,
+          "sparse_32": 121132,
+          "sparse_64": 120154,
+          "best_dense": 119306,
+          "best_all": 119306
+        },
+        "9": {
+          "raster": 113924,
+          "dense_8": 121998,
+          "dense_16": 117358,
+          "dense_32": 115661,
+          "dense_64": 114720,
+          "sparse_8": 122011,
+          "sparse_16": 117364,
+          "sparse_32": 115664,
+          "sparse_64": 114723,
+          "best_dense": 113924,
+          "best_all": 113924
+        },
+        "19": {
+          "raster": 100972,
+          "dense_8": 107064,
+          "dense_16": 102864,
+          "dense_32": 101808,
+          "dense_64": 101192,
+          "sparse_8": 107071,
+          "sparse_16": 102861,
+          "sparse_32": 101809,
+          "sparse_64": 101195,
+          "best_dense": 100972,
+          "best_all": 100972
+        }
+      }
+    },
+    {
+      "tile": "sample/z13-x7449-y5179.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 6816,
+      "source_sha256": "915384f23663bc7a98066642e964a0514db69cbdff3fd5f71a336ba242282701",
+      "rgb_sha256": "7c12b45262665561f93e6de0d799a04ea19f49bb12346f9118c96fc64c80e2c8",
+      "constant_blocks": {
+        "8": 292,
+        "16": 20,
+        "32": 0,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 59674,
+          "dense_8": 58088,
+          "dense_16": 57740,
+          "dense_32": 58588,
+          "dense_64": 58672,
+          "sparse_8": 57059,
+          "sparse_16": 57652,
+          "sparse_32": 58588,
+          "sparse_64": 58674,
+          "best_dense": 57740,
+          "best_all": 57059
+        },
+        "9": {
+          "raster": 55516,
+          "dense_8": 54951,
+          "dense_16": 54661,
+          "dense_32": 55412,
+          "dense_64": 55343,
+          "sparse_8": 54348,
+          "sparse_16": 54631,
+          "sparse_32": 55413,
+          "sparse_64": 55343,
+          "best_dense": 54661,
+          "best_all": 54348
+        },
+        "19": {
+          "raster": 49240,
+          "dense_8": 48931,
+          "dense_16": 48257,
+          "dense_32": 48678,
+          "dense_64": 48353,
+          "sparse_8": 48250,
+          "sparse_16": 48225,
+          "sparse_32": 48682,
+          "sparse_64": 48351,
+          "best_dense": 48257,
+          "best_all": 48225
+        }
+      }
+    },
+    {
+      "tile": "sample/z14-x14896-y10355.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 16768,
+      "source_sha256": "e1fdfdbb68d8440d9d7950b7e41437cbcc1d7977b9f1437c7a31c5040a52ef07",
+      "rgb_sha256": "30f6a443d45894c87095aef855445fcbf9b8037ae2b7d121c9d02547f8485629",
+      "constant_blocks": {
+        "8": 0,
+        "16": 0,
+        "32": 0,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 146344,
+          "dense_8": 155946,
+          "dense_16": 151084,
+          "dense_32": 148602,
+          "dense_64": 147363,
+          "sparse_8": 155955,
+          "sparse_16": 151091,
+          "sparse_32": 148603,
+          "sparse_64": 147375,
+          "best_dense": 146344,
+          "best_all": 146344
+        },
+        "9": {
+          "raster": 142561,
+          "dense_8": 152683,
+          "dense_16": 147455,
+          "dense_32": 144925,
+          "dense_64": 143702,
+          "sparse_8": 152696,
+          "sparse_16": 147448,
+          "sparse_32": 144928,
+          "sparse_64": 143769,
+          "best_dense": 142561,
+          "best_all": 142561
+        },
+        "19": {
+          "raster": 131400,
+          "dense_8": 140041,
+          "dense_16": 135197,
+          "dense_32": 133163,
+          "dense_64": 131991,
+          "sparse_8": 140055,
+          "sparse_16": 135202,
+          "sparse_32": 133166,
+          "sparse_64": 131984,
+          "best_dense": 131400,
+          "best_all": 131400
+        }
+      }
+    },
+    {
+      "tile": "sample/z14-x14897-y10355.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 6588,
+      "source_sha256": "8665f54bb69a2c51a52a14422e538581c2e85029281b10d06d243ea7086d6257",
+      "rgb_sha256": "df7a64de8b20e9daab1628eec74636f78ea11dd810e905af0fe91fb89d0c6601",
+      "constant_blocks": {
+        "8": 367,
+        "16": 60,
+        "32": 10,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 64274,
+          "dense_8": 66579,
+          "dense_16": 65146,
+          "dense_32": 64564,
+          "dense_64": 64079,
+          "sparse_8": 65214,
+          "sparse_16": 64965,
+          "sparse_32": 64514,
+          "sparse_64": 64079,
+          "best_dense": 64079,
+          "best_all": 64079
+        },
+        "9": {
+          "raster": 61041,
+          "dense_8": 64028,
+          "dense_16": 62423,
+          "dense_32": 61670,
+          "dense_64": 61240,
+          "sparse_8": 63611,
+          "sparse_16": 62279,
+          "sparse_32": 61645,
+          "sparse_64": 61239,
+          "best_dense": 61041,
+          "best_all": 61041
+        },
+        "19": {
+          "raster": 57328,
+          "dense_8": 59408,
+          "dense_16": 57583,
+          "dense_32": 56998,
+          "dense_64": 56568,
+          "sparse_8": 58445,
+          "sparse_16": 57282,
+          "sparse_32": 56891,
+          "sparse_64": 56555,
+          "best_dense": 56568,
+          "best_all": 56555
+        }
+      }
+    },
+    {
+      "tile": "sample/z14-x14898-y10355.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 13490,
+      "source_sha256": "a6906cbabe241d2db9a60df347b7ab9f23b9a6e2fa91a312efde2369843eed5d",
+      "rgb_sha256": "970e141671d34d4edeb044cd86d92d284f11fd6ce0cac2185663c59388a65769",
+      "constant_blocks": {
+        "8": 33,
+        "16": 2,
+        "32": 0,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 122944,
+          "dense_8": 131131,
+          "dense_16": 126921,
+          "dense_32": 125033,
+          "dense_64": 123954,
+          "sparse_8": 131026,
+          "sparse_16": 126894,
+          "sparse_32": 125034,
+          "sparse_64": 123955,
+          "best_dense": 122944,
+          "best_all": 122944
+        },
+        "9": {
+          "raster": 118598,
+          "dense_8": 127349,
+          "dense_16": 122780,
+          "dense_32": 120809,
+          "dense_64": 119702,
+          "sparse_8": 127279,
+          "sparse_16": 122768,
+          "sparse_32": 120811,
+          "sparse_64": 119702,
+          "best_dense": 118598,
+          "best_all": 118598
+        },
+        "19": {
+          "raster": 107633,
+          "dense_8": 115046,
+          "dense_16": 110702,
+          "dense_32": 109203,
+          "dense_64": 108300,
+          "sparse_8": 114876,
+          "sparse_16": 110687,
+          "sparse_32": 109205,
+          "sparse_64": 108299,
+          "best_dense": 107633,
+          "best_all": 107633
+        }
+      }
+    },
+    {
+      "tile": "sample/z14-x14896-y10356.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 18811,
+      "source_sha256": "56aa1a8eff82b2f9ef72cd628446c76483c75e36adc02a3e6218b02f64c5f648",
+      "rgb_sha256": "220ae222f64b33dcdfc0ffb09480400627a830e450325eabd74ef449dc14705c",
+      "constant_blocks": {
+        "8": 0,
+        "16": 0,
+        "32": 0,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 154922,
+          "dense_8": 164330,
+          "dense_16": 159561,
+          "dense_32": 157460,
+          "dense_64": 155995,
+          "sparse_8": 164369,
+          "sparse_16": 159529,
+          "sparse_32": 157246,
+          "sparse_64": 155997,
+          "best_dense": 154922,
+          "best_all": 154922
+        },
+        "9": {
+          "raster": 151342,
+          "dense_8": 161343,
+          "dense_16": 156108,
+          "dense_32": 153730,
+          "dense_64": 152416,
+          "sparse_8": 161355,
+          "sparse_16": 156122,
+          "sparse_32": 153734,
+          "sparse_64": 152416,
+          "best_dense": 151342,
+          "best_all": 151342
+        },
+        "19": {
+          "raster": 137599,
+          "dense_8": 146245,
+          "dense_16": 141304,
+          "dense_32": 139399,
+          "dense_64": 138374,
+          "sparse_8": 146242,
+          "sparse_16": 141315,
+          "sparse_32": 139404,
+          "sparse_64": 138374,
+          "best_dense": 137599,
+          "best_all": 137599
+        }
+      }
+    },
+    {
+      "tile": "sample/z14-x14898-y10356.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 3661,
+      "source_sha256": "ef223541c641b2b1fd37dea97661453576f39f64aac64bb2e64a671c6b3d8536",
+      "rgb_sha256": "d778074f207a0524519749112fa5c82b90f1fc9c119f03937fbe3f55dbb15c2d",
+      "constant_blocks": {
+        "8": 650,
+        "16": 124,
+        "32": 23,
+        "64": 4,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 30359,
+          "dense_8": 29834,
+          "dense_16": 29662,
+          "dense_32": 30087,
+          "dense_64": 30136,
+          "sparse_8": 28643,
+          "sparse_16": 28999,
+          "sparse_32": 29495,
+          "sparse_64": 30135,
+          "best_dense": 29662,
+          "best_all": 28643
+        },
+        "9": {
+          "raster": 28219,
+          "dense_8": 28148,
+          "dense_16": 28196,
+          "dense_32": 28306,
+          "dense_64": 28291,
+          "sparse_8": 27694,
+          "sparse_16": 28002,
+          "sparse_32": 28231,
+          "sparse_64": 28280,
+          "best_dense": 28148,
+          "best_all": 27694
+        },
+        "19": {
+          "raster": 25917,
+          "dense_8": 26142,
+          "dense_16": 25764,
+          "dense_32": 25767,
+          "dense_64": 25598,
+          "sparse_8": 25460,
+          "sparse_16": 25562,
+          "sparse_32": 25716,
+          "sparse_64": 25610,
+          "best_dense": 25598,
+          "best_all": 25460
+        }
+      }
+    },
+    {
+      "tile": "sample/z14-x14896-y10357.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 16307,
+      "source_sha256": "cf95fc7dc02765526c35a61590e004c132f767f67b1057d0e35d6460ae999bc5",
+      "rgb_sha256": "b3d0edb22d878000b19e09ef1598699b717f1bf84081bfb4b8a329a5b25b5db9",
+      "constant_blocks": {
+        "8": 0,
+        "16": 0,
+        "32": 0,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 142089,
+          "dense_8": 152352,
+          "dense_16": 146814,
+          "dense_32": 144399,
+          "dense_64": 143073,
+          "sparse_8": 152363,
+          "sparse_16": 146821,
+          "sparse_32": 144400,
+          "sparse_64": 143073,
+          "best_dense": 142089,
+          "best_all": 142089
+        },
+        "9": {
+          "raster": 137632,
+          "dense_8": 148360,
+          "dense_16": 142450,
+          "dense_32": 139962,
+          "dense_64": 138639,
+          "sparse_8": 148368,
+          "sparse_16": 142455,
+          "sparse_32": 139964,
+          "sparse_64": 138641,
+          "best_dense": 137632,
+          "best_all": 137632
+        },
+        "19": {
+          "raster": 124693,
+          "dense_8": 133548,
+          "dense_16": 128198,
+          "dense_32": 126406,
+          "dense_64": 125497,
+          "sparse_8": 133555,
+          "sparse_16": 128203,
+          "sparse_32": 126407,
+          "sparse_64": 125491,
+          "best_dense": 124693,
+          "best_all": 124693
+        }
+      }
+    },
+    {
+      "tile": "sample/z14-x14897-y10357.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 10649,
+      "source_sha256": "1e318d679dabffd05ede2dee0d3d31cd5c0e22b3ebe5642576cc4ca4d5c706f1",
+      "rgb_sha256": "9179955365ceeaf3fe95d3254abc4d668bc52b71f7bf570b5453400800fd50f6",
+      "constant_blocks": {
+        "8": 254,
+        "16": 37,
+        "32": 4,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 92703,
+          "dense_8": 95448,
+          "dense_16": 93401,
+          "dense_32": 93065,
+          "dense_64": 92588,
+          "sparse_8": 94765,
+          "sparse_16": 93180,
+          "sparse_32": 92871,
+          "sparse_64": 92580,
+          "best_dense": 92588,
+          "best_all": 92580
+        },
+        "9": {
+          "raster": 89749,
+          "dense_8": 93200,
+          "dense_16": 91082,
+          "dense_32": 90579,
+          "dense_64": 89966,
+          "sparse_8": 92693,
+          "sparse_16": 90819,
+          "sparse_32": 90478,
+          "sparse_64": 89968,
+          "best_dense": 89749,
+          "best_all": 89749
+        },
+        "19": {
+          "raster": 82534,
+          "dense_8": 86056,
+          "dense_16": 83564,
+          "dense_32": 82793,
+          "dense_64": 81891,
+          "sparse_8": 84913,
+          "sparse_16": 83050,
+          "sparse_32": 82620,
+          "sparse_64": 81894,
+          "best_dense": 81891,
+          "best_all": 81891
+        }
+      }
+    },
+    {
+      "tile": "sample/z14-x14898-y10357.jpg",
+      "label": "hobart-neighbourhood",
+      "source_bytes": 1309,
+      "source_sha256": "a724bafc1937811d2d3d3fd948db33089e70ac32c676581ae8a49d7bd06585e0",
+      "rgb_sha256": "8730ab84c9ce441b0139caac89ed1973c0bbb0a901a05b84cf90cfd5f8a66d88",
+      "constant_blocks": {
+        "8": 646,
+        "16": 107,
+        "32": 12,
+        "64": 1,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 13630,
+          "dense_8": 11139,
+          "dense_16": 11879,
+          "dense_32": 12696,
+          "dense_64": 13048,
+          "sparse_8": 10165,
+          "sparse_16": 11506,
+          "sparse_32": 12586,
+          "sparse_64": 13038,
+          "best_dense": 11139,
+          "best_all": 10165
+        },
+        "9": {
+          "raster": 10423,
+          "dense_8": 8797,
+          "dense_16": 9653,
+          "dense_32": 10281,
+          "dense_64": 10426,
+          "sparse_8": 8205,
+          "sparse_16": 9458,
+          "sparse_32": 10266,
+          "sparse_64": 10428,
+          "best_dense": 8797,
+          "best_all": 8205
+        },
+        "19": {
+          "raster": 8296,
+          "dense_8": 7158,
+          "dense_16": 7713,
+          "dense_32": 8203,
+          "dense_64": 8340,
+          "sparse_8": 6652,
+          "sparse_16": 7491,
+          "sparse_32": 8178,
+          "sparse_64": 8326,
+          "best_dense": 7158,
+          "best_all": 6652
+        }
+      }
+    },
+    {
+      "tile": "sample/z14-x14745-y10181.jpg",
+      "label": "144E-40S-rural-geographic-probe",
+      "source_bytes": 9729,
+      "source_sha256": "8fbc9b7961a487762a465f38bd52988b66f6ad4370a8d3b458b4bfdfbc229e7b",
+      "rgb_sha256": "baec5b728237bc32009fb3f9ee255f75ce97c1727f556c7e1558728768e094a9",
+      "constant_blocks": {
+        "8": 0,
+        "16": 0,
+        "32": 0,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 108291,
+          "dense_8": 122704,
+          "dense_16": 115880,
+          "dense_32": 112430,
+          "dense_64": 110278,
+          "sparse_8": 122710,
+          "sparse_16": 115891,
+          "sparse_32": 112428,
+          "sparse_64": 110280,
+          "best_dense": 108291,
+          "best_all": 108291
+        },
+        "9": {
+          "raster": 102708,
+          "dense_8": 116924,
+          "dense_16": 110064,
+          "dense_32": 106751,
+          "dense_64": 104518,
+          "sparse_8": 116935,
+          "sparse_16": 110075,
+          "sparse_32": 106751,
+          "sparse_64": 104519,
+          "best_dense": 102708,
+          "best_all": 102708
+        },
+        "19": {
+          "raster": 97122,
+          "dense_8": 107208,
+          "dense_16": 101249,
+          "dense_32": 99219,
+          "dense_64": 98049,
+          "sparse_8": 107206,
+          "sparse_16": 101250,
+          "sparse_32": 99216,
+          "sparse_64": 98043,
+          "best_dense": 97122,
+          "best_all": 97122
+        }
+      }
+    },
+    {
+      "tile": "sample/z14-x14836-y10363.jpg",
+      "label": "southwest-terrain",
+      "source_bytes": 6073,
+      "source_sha256": "b5b161f1a7da5b48e1448211244353d0782392b2ac6362ed95a6d9b81367ccbb",
+      "rgb_sha256": "f2edf4e6ce067e2813b3fbd1e488e00549b8054f19bc435d2dce83886d77c3dd",
+      "constant_blocks": {
+        "8": 0,
+        "16": 0,
+        "32": 0,
+        "64": 0,
+        "256": 0
+      },
+      "bytes": {
+        "3": {
+          "raster": 73581,
+          "dense_8": 80898,
+          "dense_16": 76889,
+          "dense_32": 75314,
+          "dense_64": 74281,
+          "sparse_8": 80896,
+          "sparse_16": 76891,
+          "sparse_32": 75313,
+          "sparse_64": 74281,
+          "best_dense": 73581,
+          "best_all": 73581
+        },
+        "9": {
+          "raster": 67445,
+          "dense_8": 74553,
+          "dense_16": 70880,
+          "dense_32": 69183,
+          "dense_64": 68262,
+          "sparse_8": 74553,
+          "sparse_16": 70882,
+          "sparse_32": 69183,
+          "sparse_64": 68262,
+          "best_dense": 67445,
+          "best_all": 67445
+        },
+        "19": {
+          "raster": 61161,
+          "dense_8": 65274,
+          "dense_16": 62196,
+          "dense_32": 61260,
+          "dense_64": 61114,
+          "sparse_8": 65266,
+          "sparse_16": 62193,
+          "sparse_32": 61261,
+          "sparse_64": 61117,
+          "best_dense": 61114,
+          "best_all": 61114
+        }
+      }
+    }
+  ]
+}
