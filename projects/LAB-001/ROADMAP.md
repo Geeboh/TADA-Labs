@@ -29,6 +29,11 @@
 ## Current checkpoint — IDEA-034A
 
 Exploratory five-window codec trial completed unqualified; full benchmark and audit remain unqualified. See [benchmark evidence](BENCHMARK-EVIDENCE.md) for detailed checkpoint, provenance, exact trial results, hashes, caveats and limitations.
+
+
+## Reproducible local environment
+
+Use the single ignored `projects/LAB-001/.venv` with `--system-site-packages`; preserve system GDAL and NumPy. Install only direct codec pins from `projects/LAB-001/requirements.txt`; `requirements.lock` records the inspected transitive/runtime snapshot. Run tests, one-window smoke, and the bounded five-window candidate run with that environment as shown in the repository README. The numerical screen remains experimental and does not replace Predictor3+ZSTD GeoTIFF evidence.
 ## Proposed execution phases (sequencing does not amend approval)
 
 ### Phase 0 — Inventory and integrity (IDEA-034A, K)
@@ -93,3 +98,9 @@ Offline synthetic 256×192 Float32 local-pixel fixture only; no real TADA sample
 Raw uncompressed independent-record and packed-index layouts were measured for small and full-with-hole/island polygons. `query_cells` and threshold matches are separate; metadata, indexes, block payloads and checksums are included in complete-size/read accounting. Physical I/O is unknown. One-cell COW figures are modeled object assumptions, not performed writes; no format selected.
 
 Decision: keep flat summaries for further tests; defer k² hierarchy because it showed no synthetic advantage; retain both shard layouts only as synthetic candidates. Proposed grouping name: Intelligent Slicing & Data Pruning. This is not P2 qualification and adds no LAB ID or IDEA. No approved capability is marked complete.
+
+## Priority-3 final bounded numeric screen — exploratory, unqualified
+
+The resumed final five-window screen completed with validated source HEAD and sample/mask hashes. It reused three prepared windows and fetched the two remaining windows once each. Fourteen candidate categories completed; Pco 1.1.0 was bitwise exact across tested blocks. Complete candidate sizes, timing, RSS, fallback outcomes, and reproducibility inputs are in [benchmark evidence](BENCHMARK-EVIDENCE.md). The prior preliminary evidence file remains preserved; final output uses the specialized numeric evidence path.
+
+This is unqualified screening, not format selection or P3 qualification. The external FPcompress CPU pilot used five verified windows and bitwise-exact Float32 decode. Its local binaries compiled with `g++`, C++17, OpenMP, `-O3 -march=native`; only Linux x86_64 was built. Compiler version and compile time were not retained; portable builds, maintenance, platform support, and random-chunk access remain unassessed. Current libtiff inspection reads tags 259 and 42112; no safe LERC-specific accessor exposed numeric `MAX_Z_ERROR`, so stored values cannot be independently verified. No unsafe `ctypes` calls or undocumented offsets were used. No LAB ID or IDEA changed, and no approved capability is marked complete.

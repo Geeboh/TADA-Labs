@@ -67,6 +67,8 @@ GDAL 3.13.3; libtiff 4.5.1. Source validators stable. Five windows; 35 candidate
 
 The `NONE` candidate is independently verified by libtiff tag 259=1. Predictor=3 was stored and matched. LERC and LERC_ZSTD have tag 259=34887 and `COMPRESSION_REVERSIBILITY=LOSSLESS`, but no numeric `MAX_Z_ERROR`; configuration remains unverified. LERC 0.25 controls recorded explicit `MAX_Z_ERROR=0.25` and were non-exact.
 
+Current libtiff inspection reads tags 259 and 42112. No safe LERC-specific accessor exposed numeric `MAX_Z_ERROR`, so stored values cannot be independently verified. No unsafe `ctypes` calls or undocumented offsets were used; LERC qualification remains open.
+
 | Candidate | Status (5 windows) | Total complete bytes | B/total sample | B/valid sample | Encode/write median (s) | Reopen median (s) | Decode/read median (s) | Exact samples |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | DEFLATE | ok 5 | 20,361,535 | 2.9874 | 3.4061 | .10534 | .000168 | .02289 | yes |
@@ -117,7 +119,7 @@ Exact scale means multiply each valid finite Float32 by $2^k$ to obtain integers
 
 At 32-block size, sums of per-window median whole-window times across three trials were: zlib encode 0.771 s/decode 0.200 s; byte-shuffle+zlib 3.326/0.204 s; XOR+zlib 2.471/1.844 s. Timings include transform, dimensions/mask framing, CRC, compression or decode, but exclude source and file I/O. Separate per-window read times include GDAL `/vsicurl` I/O and source decode. Total analysis/trial elapsed time was 262.50 s.
 
-Codec pins are `zstandard==0.26.0` and `blosc2==4.18.0`; both are installed inside ignored `.venv`. Only modern five-window run was cancelled after quadratic container-index validation; no modern numeric-codec measurements are available. GTiff `COMPRESS` options omit Blosc, but Blosc2 Python API is installed. Prior LERC/LERC_ZSTD requests remain unverified: stored metadata lacks numeric `MAX_Z_ERROR`.
+Codec pins are `zstandard==0.26.0`, `blosc2==4.18.0`, and `pcodec==1.1.0`, installed inside ignored `.venv`. The initial modern five-window attempt failed in adaptive exact dispatch; the resumed final run completed and is recorded below. GTiff `COMPRESS` options still omit Blosc; the Blosc2 Python API is available. LERC/LERC_ZSTD configurations remain unverified because stored metadata lacks numeric `MAX_Z_ERROR`.
 
 ## Priority-1 offline range/receipt replay
 
@@ -210,3 +212,113 @@ One-cell update bytes are modeled, not measured. Cell `(250, 190)` changes 5 sam
 | 512 | 245,788 | 181 | 245,969 | 245,969 | 245,985 |
 
 Decision: keep flat summaries for further tests; defer the k² hierarchy because it showed no synthetic cell-decoding advantage; retain both shard layouts only as synthetic candidates. Proposed grouping name: Intelligent Slicing & Data Pruning. No P2 qualification or format selection; no LAB ID or IDEA added, and no existing IDEA is marked complete.
+
+## Increment 3 — final resumed five-window numerical screen
+
+Final result is status `completed`, `verified=true`, run ID `a46a5dd2cd6f489786e0a13908b60550`. HEAD validators matched before/after, and all five expected sample/mask hashes validated. The earlier failed attempt `7c237ecc412b4c13bebd2d474e51f843` had already fetched Currie block, Currie no-data, and Whitemark. The final run reused their validated prepared bytes and fetched only Kunanyi and Hobart once each; no window was fetched twice and no statewide read occurred.
+
+The final attempt promoted only to `increment3-specialized-numeric-evidence.json`; the preliminary `increment3-numeric-evidence.json` remains separate. Prepared raw Float32 and mask bytes, per-window hash/version manifest, and successful per-candidate results are under the ignored run-specific prepared directory.
+
+Initial candidate screening is labeled as a warm-up/round-trip preflight; its diagnostic timings are not timing medians. Raw/mask inputs remain resident in each worker; no disk/network cache is used inside worker loops. Every candidate has three timed repeats at block size 256. Other sizes are single screening samples, not medians; selected best-fixed and adaptive finalists also received repeats at other sizes.
+
+Complete container bytes summed across the five windows:
+
+| Candidate | 32 | 64 | 128 | 256 | 512 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| zlib | 26,630,663 | 26,352,103 | 26,500,723 | 26,794,319 | 27,068,128 |
+| byte-shuffle+zlib | 22,165,715 | 21,432,131 | 20,922,749 | 20,851,969 | 20,875,434 |
+| xor-previous+zlib | 25,194,468 | 24,569,867 | 24,450,804 | 24,443,683 | 24,496,550 |
+| zstd | 26,723,185 | 26,553,195 | 26,816,022 | 27,000,438 | 27,172,715 |
+| byte-shuffle+zstd | 22,348,637 | 21,801,535 | 21,775,635 | 21,142,181 | 21,144,570 |
+| xor-previous+zstd | 24,584,150 | 23,990,041 | 23,801,398 | 23,952,416 | 23,807,435 |
+| xor-horizontal+zstd | 24,722,419 | 24,054,247 | 23,827,041 | 23,959,643 | 23,807,564 |
+| xor-vertical+zstd | 24,566,177 | 23,887,750 | 23,645,372 | 23,776,625 | 23,607,773 |
+| blosc2-zstd | 26,986,920 | 26,614,974 | 26,819,946 | 26,997,744 | 27,199,361 |
+| blosc2-shuffle+zstd | 21,999,663 | 21,231,535 | 20,975,841 | 20,848,167 | 20,916,752 |
+| blosc2-bitshuffle+zstd | 22,672,875 | 21,854,004 | 21,986,561 | 21,400,771 | 21,424,961 |
+| pco | 19,328,404 | 18,660,297 | 18,375,847 | 18,385,947 | 18,478,640 |
+| numeric-exact+fallback | 23,085,465 | 23,499,294 | 24,353,959 | 25,485,468 | 26,582,772 |
+| adaptive-best-per-block | 19,323,267 | 18,657,473 | 18,367,763 | 18,377,055 | 18,472,278 |
+
+Pco used version 1.1.0, `f32`, compression level 8, auto mode/delta, exactly one page per block, and byte-shuffle+zstd fallback only on bitwise mismatch. It accepted every block exactly and used no fallback. Across all five windows, accepted block counts at 32/64/128/256/512 were 6,656/1,664/416/104/37. Complete frame/container sizes include Pco header/meta/page, masks, dimensions, indexes, and checksums. Pco at size 256 totaled 18,385,947 B, above the existing five-window Predictor3+ZSTD GeoTIFF baseline of 13,457,900 B. This is benchmark evidence only, not a format selection or qualification.
+
+The matrix took 708.16 s including source reads and workers. Full worker logs, attempt/candidate outputs, and prepared inputs remain in ignored run-scoped diagnostics storage.
+
+Source ETag remained `"5a34ece2ace7a74a7f0bf4c8a868acc3-5672"`; Last-Modified remained `Wed, 29 Nov 2023 03:50:05 GMT`; Content-Length remained 95,158,170,064 B. All five expected sample/mask window hashes matched. Prepared reuse was Currie 512 block, Currie no-data window, and Whitemark pilot window. Kunanyi/Mt Wellington and Hobart urban-coordinate DEM were fetched once in the resumed run; the first three were not fetched again.
+
+All 14 candidate categories completed across five windows without worker failures. The initial warm-up/preflight was one pass for each candidate × window × block size (350 passes), including exact container/index round-trip validation. At block size 256, every candidate/window had three timing trials; selected fixed finalists repeated at other sizes and adaptive repeated at all sizes. Other candidate/block-size results are single screening samples, not medians. Sample/mask inputs were resident in worker memory; worker loops used no disk/network cache.
+
+The numeric-exact+fallback candidate accepted 5,761 blocks and rejected 1,235 across all windows and block sizes. Every rejection was due to masked, non-finite, or negative-zero samples. Fallback counts by block size 32/64/128/256/512 were: ZSTD 746/170/36/0/0; Pco 133/51/18/18/7; Blosc2 shuffle 1/5/11/4/1; byte-shuffle+ZSTD 11/10/1/0/0; XOR horizontal+ZSTD 3/2/2/0/0; XOR vertical+ZSTD 0/3/0/0/0; byte-shuffle+zlib 1/1/0/0/0. Pco itself was bitwise exact for every tested block and had zero fallbacks.
+
+At block size 256, table reports median per-window 3-trial encode wall/CPU and decode wall seconds; RSS is maximum child-process high-water RSS across the five windows (KiB). It includes worker interpreter/input/container buffers, not parent GDAL RSS.
+
+| Candidate | Complete bytes | Encode wall / CPU s | Decode wall s | Worker peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| zlib | 26,794,319 | 0.246046 / 0.245949 | 0.031137 | 173,556 |
+| byte-shuffle+zlib | 20,851,969 | 0.784046 / 0.783050 | 0.021404 | 173,812 |
+| xor-previous+zlib | 24,443,683 | 0.965625 / 0.921069 | 0.434689 | 174,068 |
+| zstd | 27,000,438 | 0.013539 / 0.013469 | 0.008637 | 174,068 |
+| byte-shuffle+zstd | 21,142,181 | 0.689848 / 0.689457 | 0.009328 | 174,068 |
+| xor-previous+zstd | 23,952,416 | 0.418955 / 0.418569 | 0.412155 | 174,068 |
+| xor-horizontal+zstd | 23,959,643 | 0.522070 / 0.521550 | 0.689267 | 174,068 |
+| xor-vertical+zstd | 23,776,625 | 0.486326 / 0.486003 | 0.690731 | 174,324 |
+| blosc2-zstd | 26,997,744 | 0.023011 / 0.023009 | 0.008735 | 174,324 |
+| blosc2-shuffle+zstd | 20,848,167 | 0.046972 / 0.046942 | 0.004709 | 174,324 |
+| blosc2-bitshuffle+zstd | 21,400,771 | 0.040196 / 0.040196 | 0.006821 | 174,324 |
+| pco | 18,385,947 | 0.073763 / 0.073621 | 0.007297 | 174,580 |
+| numeric-exact+fallback | 25,485,468 | 3.078568 / 3.061928 | 3.002230 | 216,948 |
+| adaptive-best-per-block | 18,377,055 | 0.074364 / 0.074284 | 0.007220 | 175,092 |
+
+Evidence promotion succeeded only to `increment3-specialized-numeric-evidence.json`; the preliminary `increment3-numeric-evidence.json` was not overwritten. No format was selected or qualified; Pco and other codecs remain experimental.
+
+## External FPcompress CPU experiment — separate, unqualified
+
+Source was pinned to commit `97f037249bd28682bfd83462ea1129e14df36d81` (BSD-3-Clause). The experiment used the five already prepared and hash-verified windows; no network access. One unmeasured warm-up ran per codec/window, followed by three measured compression/decompression trials per codec/window. All 30 measured Float32 decodes were bitwise exact; masks remained separate and unchanged.
+
+All four local CPU binaries compiled successfully and were used by the measured trials. The retained command record has exact invocations; its local absolute output prefix is omitted here:
+
+```sh
+OMP_NUM_THREADS=1 g++ -O3 -march=native -fopenmp -I. -std=c++17 -o <run-local>/bin/ratio-cpu-compress.exe ratio-compressor-single.cpp
+OMP_NUM_THREADS=1 g++ -O3 -march=native -fopenmp -I. -std=c++17 -o <run-local>/bin/ratio-cpu-decompress.exe ratio-decompressor-single.cpp
+OMP_NUM_THREADS=1 g++ -O3 -march=native -fopenmp -I. -std=c++17 -o <run-local>/bin/speed-cpu-compress.exe speed-compressor-single.cpp
+OMP_NUM_THREADS=1 g++ -O3 -march=native -fopenmp -I. -std=c++17 -o <run-local>/bin/speed-cpu-decompress.exe speed-decompressor-single.cpp
+```
+
+Observed build requirements were `g++`, C++17, OpenMP, and the recorded `-O3 -march=native` flags. The compiler version and compile duration were not retained. Only this Linux x86_64 CPU build was tested; portable-build, maintenance, and cross-platform claims remain unassessed.
+
+FPcompress streams include their header: a uint32 raw byte count plus one uint16 size entry per 16 KiB chunk. Header bytes below include the size table (4 + 2×chunk count); there were no checksum/trailer or outer Lab-container bytes. Raw masks and per-window JSON were counted separately. The 6,799 B prepared manifest was counted once in aggregate totals.
+
+| Window | Chunks | Header B | Raw mask B | Window JSON B | SPratio stream B | SPratio window complete B | SPspeed stream B | SPspeed window complete B |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Currie 512 block | 64 | 132 | 262,144 | 862 | 604,975 | 867,981 | 692,820 | 955,826 |
+| Currie no-data window | 400 | 804 | 1,638,400 | 878 | 3,448,175 | 5,087,453 | 4,400,740 | 6,040,018 |
+| Whitemark pilot window | 400 | 804 | 1,638,400 | 879 | 2,537,263 | 4,176,542 | 3,653,332 | 5,292,611 |
+| Kunanyi/Mt Wellington | 400 | 804 | 1,638,400 | 810 | 3,007,091 | 4,646,301 | 3,433,828 | 5,073,038 |
+| Hobart urban-coordinate DEM | 400 | 804 | 1,638,400 | 843 | 3,931,508 | 5,570,751 | 4,418,500 | 6,057,743 |
+
+Window-complete size is stream + raw mask + window JSON. Including the shared manifest once, SPratio totaled 20,355,827 B and SPspeed 23,426,035 B. The raw sample + mask + per-window JSON + shared-manifest baseline was 34,089,791 B.
+
+| Mode | Window | Codec encode/decode median s | External user CPU median s | Compress/decompress RSS median KiB |
+| --- | --- | ---: | ---: | ---: |
+| SPratio | Currie 512 block | 0.001848 / 0.002232 | 0.00 / 0.00 | 5,872 / 4,432 |
+| SPratio | Currie no-data window | 0.012053 / 0.014797 | 0.01 / 0.02 | 21,940 / 12,532 |
+| SPratio | Whitemark pilot window | 0.011409 / 0.014091 | 0.01 / 0.02 | 21,944 / 11,668 |
+| SPratio | Kunanyi/Mt Wellington | 0.010528 / 0.013366 | 0.00 / 0.02 | 21,992 / 12,120 |
+| SPratio | Hobart urban-coordinate DEM | 0.013039 / 0.014567 | 0.01 / 0.02 | 21,932 / 13,016 |
+| SPspeed | Currie 512 block | 0.001159 / 0.001252 | 0.00 / 0.00 | 5,832 / 4,452 |
+| SPspeed | Currie no-data window | 0.007781 / 0.007873 | 0.00 / 0.00 | 21,996 / 13,472 |
+| SPspeed | Whitemark pilot window | 0.007390 / 0.007938 | 0.00 / 0.01 | 21,936 / 12,748 |
+| SPspeed | Kunanyi/Mt Wellington | 0.007053 / 0.007792 | 0.00 / 0.01 | 21,972 / 12,540 |
+| SPspeed | Hobart urban-coordinate DEM | 0.007881 / 0.008020 | 0.00 / 0.01 | 21,892 / 13,500 |
+External OS wall time, taken from per-trial `elapsed_s` values and separate from codec-internal times:
+
+| Mode | Stage | Samples | Median s | Min s | Max s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| SPratio | Compress | 15 | 0.02 | 0.00 | 0.03 |
+| SPratio | Decompress | 15 | 0.03 | 0.00 | 0.04 |
+| SPspeed | Compress | 15 | 0.02 | 0.00 | 0.02 |
+| SPspeed | Decompress | 15 | 0.02 | 0.00 | 0.02 |
+
+The external OS timer is quantized to 0.01 s; 0.00 means below reported resolution, not zero work.
+
+Only this Linux x86_64 CPU run was tested. External user CPU values are rounded to 0.01 s by the runner; codec encode/decode medians are separate. The stream was decoded as a whole window; chunk random access was not verified. Build/compile, maintenance, portable-build, cross-platform performance, and platform-support claims remain unassessed. This external CPU experiment is separate from the indexed Lab container sizes above; it does not select or qualify a format.
