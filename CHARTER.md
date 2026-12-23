@@ -32,6 +32,10 @@ Every project has: a stable LAB ID, source idea ID(s), charter, problem statemen
 
 Discovery → Experiments → Reproducible benchmark → Qualification → Candidate handoff → TADA admission (separate decision). Non-graduation is a valid outcome.
 
+
+## STD-LCM-01 — cross-project lifecycle planning
+
+STD-LCM-01, Universal Installation and Lifecycle Management, applies retrospectively and prospectively to all TADA Labs development. Owners of LAB-001 and LAB-002 assess existing installation, upgrade, removal and recovery mechanisms, document gaps, and plan remediation through scoped maintenance. Project-level assessment and progress must be recorded before any release or integration. This planning grants no authority to install to, upgrade, uninstall from or deploy into parent TADA or production, or to change release scope. Lifecycle coverage remains unverified until each project records its assessment.
 ## Graduation evidence
 
 A proposed graduate must document functionality, fidelity, performance against fair baselines, memory/storage/compute budgets, random-access behaviour, failure modes, recoverability, licensing/provenance, standard interfaces, migration/rollback, and tests. A proposal to integrate is not itself approval to integrate.
