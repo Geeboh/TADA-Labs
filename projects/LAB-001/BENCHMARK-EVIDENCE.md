@@ -337,3 +337,74 @@ Prepared Currie no-data window: 1,280×1,280; grid `[130110,55654,1280,1280]`. V
 Pco container: 62 B header, 1,698 B metadata, 252 B index, 4 B global checksum. Result JSON contains each block's latency min/median/max and exactness hashes. Both full restores were sample-bitwise exact and mask-exact. Sample-mask equivalents/s equal median trial bytes/s divided by 5 B per equivalent (4 B Float32 sample + 1 B mask); derived, not an independent timing. Queries used warm in-memory data (`/vsimem`); physical I/O and cold-cache behavior are unknown. RSS was not measured. Keep harness for further testing; defer format choice; reject production-I/O claims.
 
 Command from `projects/LAB-001`: `timeout --signal=TERM 180s .venv/bin/python -B .runtime/diagnostics/p3-random-access/experiment.py > .runtime/diagnostics/p3-random-access/stdout.log 2> .runtime/diagnostics/p3-random-access/stderr.log` (exit 0; status in `.runtime/diagnostics/p3-random-access/terminal-status.txt`). Script: `.runtime/diagnostics/p3-random-access/experiment.py`; JSON: `.runtime/diagnostics/p3-random-access/result.json`. No network or new dependency. P3 remains exploratory and unqualified; no IDEA complete, no format selected.
+
+## P6 synthetic telemetry pilot — preliminary, unqualified
+
+Attempts 01–04 failed on harness defects. Attempt 05 query metrics were invalidated because missing finite values, including masked record 46 (11.28), were counted. Attempt 06 added a mask guard but stopped on an unsupported hard-coded expected count. Attempt 07 used an independent scalar reference and asserted that changing every masked sample to 1,000,000 leaves threshold counts and window summaries unchanged. Both checks passed; all candidate and fused query paths matched the independent answers.
+
+| Representation | Complete B | Retained last 25% B | Encode wall/CPU median ms | Decode wall/CPU median ms | Query wall/CPU median ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Compressed JSONL | 144,819 | 37,159 | 56.433 / 56.411 | 52.290 / 52.290 | 8.851 / 8.850 |
+| CLP-style template/variable prototype | 129,618 | 34,535 | 47.826 / 47.825 | 41.923 / 41.902 | 8.266 / 8.265 |
+| Separate Float32 + mask stream | 121,314 | 33,337 | 57.177 / 57.177 | 46.325 / 46.326 | 7.972 / 7.970 |
+
+Attempt 07 used one warm-up and three measured trials. Encode/decode/query throughput medians (records/s): JSONL 106,320 / 114,745 / 677,914; template 125,455 / 143,119 / 725,850; numeric 104,937 / 129,519 / 752,676. Min/median/max wall and CPU values are in the attempt-07 result JSON. The corrected independent answers: threshold 3.5 returned 2,345 samples / 2,345,000,000,000 ns; incident search found one record; twelve window summaries were emitted. All candidate index sizes are zero; every query scans records.
+
+The prototype uses 64 templates, a 602 B compressed dictionary, a 129,000 B variable stream, 6,000 unique IDs (54,000 raw ID bytes), and 11,060 B of template-code tokens. Metadata-only incident search skipped 32 template IDs, 3,000 rows, and 484,490 variable bytes; its one-match result was unchanged. Late/fused query wall/CPU medians (ms): JSONL 43.752 / 43.751; template 41.744 / 41.721; numeric 50.664 / 43.855. Each matched the scalar reference without materializing full records. The self-reported 1,010,651,136 B whole-process RSS remains unverified and excluded from conclusions.
+
+Attempt-05 artifacts remain under `projects/LAB-001/.runtime/diagnostics/p6-telemetry/attempt-05/`; attempt 06 failure logs and attempt-07 command/stdout/stderr/status/result are preserved in their respective directories. P6 remains open and unqualified; retain these as synthetic controls, defer architecture/CLP decisions, and make no operational or AI inference.
+
+### Actual CLP `clp-s` candidate — synthetic-only, not CLP qualification
+
+CLP v0.14.1 (Apache-2.0) was extracted project-locally and used with local OpenSSL 1.1 via `LD_LIBRARY_PATH`; no system install occurred. Security coverage was not assessed. For the original 6,000-record, 1,795,478 B fixture, three complete archive+metadata sizes were 84,206/84,208/84,210 B. Compress wall/CPU trials: 0.13/0.14/0.31 s and 0.03/0.03/0.03 s; search: 0.02/0.02/0.02 s and 0.01/0.01/0.01 s; decompress: 0.02/0.02/0.03 s and 0.01/0.02/0.02 s. Search returned 3,000 CURRENT matches. CLP event order was not preserved, but record_id restored all 6,000 records exactly, including Float32 bits and masks.
+
+The separate numeric-value variant used 6,000 records and 1,949,898 B of input; three archives were 102,138/102,138/102,139 B. Query `value > 3.5 AND value_present: true` matched exactly 2,345 IDs from the scalar reference. CLP itself provides no index or ordered storage in this experiment. Physical I/O and energy were not measured. P6 remains open and unqualified; no format or IDEA was selected.
+
+## P7 exact-reuse/delta pilot — blocked
+
+The required two-version base/target pair was absent from the Lab-only inventory already recorded for P4. No exact reuse, delta, Preflate, or VCDIFF experiment ran. P7 remains open; no parent data was accessed.
+
+## P8 scalar embedded pilot — synthetic, unqualified
+
+Four deterministic channels, each with 2,048 signed Int32 samples (8,192 total; seed 8807), include missing-value masks, resets, `INT32_MIN`/`INT32_MAX`, and a full-range signed delta. One warm-up and three measured trials covered each encode/decode path. Both representations round-tripped exactly; simulated interruption/resume after seven 128-sample chunks reconstructed the original bytes.
+
+| Representation | Complete bytes | Encode wall / CPU median s | Decode wall / CPU median s | Encode / decode samples/s median | First chunk readiness median ms | Resume suffix bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Raw Int32 + mask/reset | 50,064 | 0.001861 / 0.001861 | 0.004753 / 0.004753 | 4,403,016 / 1,723,389 | 0.0300 | 44,574 |
+| Block-local delta + signed varint | 35,389 | 0.005045 / 0.005045 | 0.007993 / 0.007993 | 1,623,772 / 1,024,898 | 0.0945 | 30,854 |
+
+The delta encoding saved 14,675 B (29.3%) on fixture. Complete sizes include 16 B global header, 64 × 14 B chunk headers, and 16,384 B mask/reset metadata; sample payloads 32,768 B raw and 18,093 B delta-varint. Complete bytes only simulated radio-byte proxy. Peak RSS is unknown; the script self-reported 1,087,868,928 B for the whole process, but this value is unverified and excluded from conclusions. First-chunk readiness local encode time, not radio readiness.
+
+Command from `projects/LAB-001`: `timeout --signal=TERM 180s .venv/bin/python -B .runtime/diagnostics/p8-embedded/experiment.py > .runtime/diagnostics/p8-embedded/stdout.log 2> .runtime/diagnostics/p8-embedded/stderr.log` (exit 0). Scalar raw/delta results above remain unchanged. Sprintz source at pinned upstream commit `a056cdb67d049669875ab5487359aca99ae873ea` is Apache-2.0 and was manually compiled with g++ 13.3.0 on x86_64; upstream does not document/support Linux. The first ASan-instrumented scalar 8-bit probe found an 8-byte heap write past a 1-byte allocation in `sprintz_decompress_delta_8b` at `cpp/Compress/sprintz_delta_lowdim.cpp:510`, allocated at line 477. Reject this decoder path for memory safety; no further executions. Artifacts are under `.runtime/diagnostics/p8-sprintz/`; no source or generated binary was committed. P8 qualification, S3 behavior, flash footprint, actual radio latency, and hardware energy remain open/unknown. No hardware or flashing was used; no architecture selected.
+
+## P9 seasonal detector pilot — synthetic, unqualified
+
+The deterministic 90-day hourly trace has 2,160 samples; its 24-hour profile was fit only on the first 60 days. The held-out 30 days include drift, 53 missing samples, four resets, two unusual-day events, and eight known anomaly hours. All four representations restored the complete Int32 values, masks, and reset flags exactly before detector scoring. Their held-out decision hashes matched.
+
+| Representation | Complete B | Encode wall/CPU median ms | Decode wall/CPU median ms | Query wall/CPU median ms | Encode/decode samples/s | TP/FP/FN; event delay h |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Raw + Zstandard | 3,414 | 0.295 / 0.296 | 0.218 / 0.219 | 0.185 / 0.185 | 7,312,466 / 9,894,731 | 8/0/0; 0,0 |
+| Delta + Zstandard | 2,625 | 1.128 / 1.128 | 1.327 / 1.327 | 0.189 / 0.190 | 1,914,705 / 1,627,717 | 8/0/0; 0,0 |
+| XOR + Zstandard | 3,611 | 0.635 / 0.635 | 1.064 / 1.064 | 0.192 / 0.192 | 3,403,633 / 2,030,787 | 8/0/0; 0,0 |
+| Seasonal residual + Zstandard | 2,708 | 0.479 / 0.479 | 0.613 / 0.614 | 0.184 / 0.184 | 4,511,212 / 3,520,868 | 8/0/0; 0,0 |
+
+Each candidate used one warm-up and three measured trials. Min/median/max wall and CPU values are in the result JSON. A late/fused seasonal-residual path computed the same detector decisions without restoring the full trace: setup wall/CPU median 0.003305/0.003356 ms; query wall/CPU median 0.169/0.169 ms. GNU `time -v` reported 16,004 KiB peak RSS for the whole timed command, not per representation.
+
+This is synthetic warm in-process evidence, not CURRENT/SYNAPSE data, an operational control or AI claim. No real-data or anomaly-performance inference is supported. Keep P9 open and unqualified; retain candidates as controls and defer architecture selection. The run used existing Zstandard 0.26.0 only; no new dependency.
+
+Command from `projects/LAB-001`: `/usr/bin/time -v timeout --signal=TERM 180s sh -c '.venv/bin/python -B .runtime/diagnostics/p9-seasonal/experiment.py > .runtime/diagnostics/p9-seasonal/stdout.log 2> .runtime/diagnostics/p9-seasonal/stderr.log'` (exit 0). Script, command, stdout/stderr, result JSON, status, and RSS output are preserved in `.runtime/diagnostics/p9-seasonal/`.
+
+## P10 numeric-exact profile — one accepted prepared block
+
+The prepared Currie 512×512 input passed sample/mask SHA-256 validation. One accepted 256×256 block at `(0,0)` (65,536 valid samples; block SHA-256 `ebf463a99b786f092806f0916104c29a1613c20f46460de76966dd580157fab9`) was encoded and decoded with `numeric_exact` and Pco on identical bytes/mask. Both round-tripped bitwise exactly. One warm-up and three timed trials were separate from one cProfile encode and decode.
+
+| Candidate | Complete block bytes | Encode wall / CPU median ms | Decode wall / CPU median ms | Encode / decode samples/s |
+| --- | ---: | ---: | ---: | ---: |
+| numeric_exact + external raw mask | 286,751 | 201.732 / 201.235 | 201.203 / 201.069 | 324,867 / 325,721 |
+| Pco frame (mask included) | 211,918 | 2.863 / 2.863 | 0.285 / 0.285 | 22,893,473 / 230,139,840 |
+
+The exact frame alone was 221,215 B plus 65,536 B external mask; Pco included its mask in the frame. cProfile cumulative hotspots were `_pack_unsigned` (0.221 s encode), `_unpack_unsigned` (0.238 s decode), and `_predict`/`_inverse` (0.037/0.036 s); profile-instrumented times are not the timed medians. Min/max trial values and full top-function tables are in `.runtime/diagnostics/p10-profile/result.json` and `numeric_exact_cprofile.txt`.
+
+Context: existing five-window 256-block screening reported Pco at 18,385,947 B, 0.073763 s encode, 0.007297 s decode; `numeric-exact+fallback` at 25,485,468 B, 3.078568 s encode, 3.002230 s decode. That fallback candidate was not selected. The one-block slow path is unselected and uncompetitive; no end-to-end deployed hotspot justifies native optimization. P10 is profiling evidence only; no native build, format selection, or IDEA completion.
+
+Command from `projects/LAB-001`: `timeout --signal=TERM 120s .venv/bin/python -B .runtime/diagnostics/p10-profile/experiment.py` (exit 0). Script, command, stdout/stderr, binary profiles, text profile, JSON, and status are under `.runtime/diagnostics/p10-profile/`. No network or new dependency.

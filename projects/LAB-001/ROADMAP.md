@@ -105,3 +105,26 @@ The resumed final five-window screen completed with validated source HEAD and sa
 Network-free random reads on the prepared Currie window preserved Float32 bits and masks across nine Pco/GTiff blocks. Warm `/vsimem` results do not support production I/O claims or format selection; benchmark evidence records measurements and artifacts. No IDEA is complete.
 
 This is unqualified screening, not format selection or P3 qualification. The external FPcompress CPU pilot used five verified windows and bitwise-exact Float32 decode. Its local binaries compiled with `g++`, C++17, OpenMP, `-O3 -march=native`; only Linux x86_64 was built. Compiler version and compile time were not retained; portable builds, maintenance, platform support, and random-chunk access remain unassessed. Current libtiff inspection reads tags 259 and 42112; no safe LERC-specific accessor exposed numeric `MAX_Z_ERROR`, so stored values cannot be independently verified. No unsafe `ctypes` calls or undocumented offsets were used. No LAB ID or IDEA changed, and no approved capability is marked complete.
+
+## Priority-4 vector-tile comparison — open
+Lab-only read-only inventory found no local OSM PBF, MVT/MLT, or tile artifacts and no pinned compatible renderer/client; no remote data was fetched. Equal-geography/zoom MVT-vs-MLT, update, render, and fidelity measurements were not run.
+Next bounded action: identify/acquire two authorized versioned OSM snapshots and pinned client metadata, verify identical geography, feature semantics, and zoom locally, then compare. P4 remains open; no IDEA IDs or statuses changed.
+
+## Priority-5 EOX payload deduplication — blocked
+Lab-only search found no EOX 2016 payload archive, MBTiles/SQLite store, JPEG payloads, or served-key inventory. Incidental GeoTIFF JPEG-option text and the FPcompress archive are not P5 data. No parent/live records or downloads were inspected. Coordinate-to-digest deduplication, exact payload sharing, Tessera, and whole-MBTiles reconstruction were not measured.
+Next bounded action: stage or identify an authorized Lab-owned EOX sample and matching served-key, status, attribution, and version records; verify hashes and byte equality before any sharing. P5 remains open; no IDEA IDs or statuses changed.
+
+## Priority-6 synthetic telemetry pilot — open, unqualified
+Attempt 07 corrected missing-value handling and checked all query paths against an independent scalar reference. Synthetic CLP v0.14.1 (`clp-s`, Apache-2.0) produced 84,206–84,210 B archives for the original 6,000-record fixture; event order was not preserved, though record_id restored all records exactly. The separate numeric-value variant matched 2,345 scalar-reference IDs. CLP had no index/ordered storage here; physical I/O, energy, and security coverage remain unassessed. P6 stays open and unqualified; no format or IDEA selected.
+
+## Priority-7 exact reuse/delta pilot — blocked
+The required two-version base/target pair is absent from the Lab-only inventory recorded for P4. No exact reuse, delta, Preflate, or VCDIFF experiment ran; P7 remains open.
+
+## Priority-8 scalar embedded pilot — unqualified
+An 8,192-sample synthetic raw Int32 control and block-local delta/signed-varint candidate round-tripped and resumed exactly; delta saved 14,675 B but was slower in the scalar run. Sprintz commit `a056cdb67d049669875ab5487359aca99ae873ea` (Apache-2.0) was manually compiled with g++ 13.3.0 on x86_64; upstream does not document/support Linux. The first ASan scalar 8-bit probe found an 8-byte heap write past a 1-byte allocation in `sprintz_decompress_delta_8b` (`cpp/Compress/sprintz_delta_lowdim.cpp:510`, allocation line 477). Reject that decoder path for memory safety; no further executions. P8/Sprintz qualification, S3, flash footprint, radio latency, and hardware energy remain open/unknown; no architecture selected.
+
+## Priority-9 seasonal detector pilot — synthetic, unqualified
+The synthetic 90-day trace used a 60-day training profile and 30-day held-out set. All four Zstandard representations restored exactly and matched detector decisions; the held-out threshold pilot found 8 TP, 0 FP, 0 FN. No CURRENT/SYNAPSE data or operational claim; P9 remains open and no architecture is selected.
+
+## Priority-10 numeric-exact profiling — exploratory
+One accepted prepared block showed `numeric_exact` slower and larger than Pco; the five-window numeric-exact+fallback candidate remains unselected. No deployed end-to-end hotspot justifies native optimization. See profile evidence; no IDEA or format completion.
