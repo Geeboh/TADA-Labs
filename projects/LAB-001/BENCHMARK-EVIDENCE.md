@@ -78,3 +78,43 @@ The `NONE` candidate is independently verified by libtiff tag 259=1. Predictor=3
 | ZSTD | ok 5 | 20,336,565 | 2.9838 | 3.4019 | .05484 | .000169 | .01030 | yes |
 
 Byte counts are complete-representation sizes. Sample rates are weighted across all five windows. Encode/write, reopen and decode/read values are medians of five window medians; all three output trials were separately reopened, decoded and validated for samples, masks, 512×512 blocks and metadata. Per-window trial ranges are in ignored JSON evidence. Payload and pure-codec timings are unavailable. Source-open is separate; source acquisition plus window read/decode is fused; GTiff encode plus write/finalize is fused. Cache cold/warm state unknown. Aggregate CPU 10.155 s and peak RSS 705,640 KiB are not per-codec.
+
+## Increment 3 — bounded numerical screening
+
+Final run covered all five predefined windows with bounded reads only; no statewide read. Sample and mask SHA-256 values matched expected benchmark hashes. HEAD ETag, Last-Modified, and Content-Length stayed unchanged. GDAL 3.13.3; analysis and trial elapsed time: 262.50 s.
+
+Measured complete sizes include each Float32 block frame's width/height, compressed sample payload, raw mask payload, and CRC. Adaptive adds one codec-choice byte per complete block frame and chooses the smallest frame per block.
+
+| Block | Raw + zlib | Byte shuffle + zlib | Previous-word XOR + zlib | Adaptive |
+| ---: | ---: | ---: | ---: | ---: |
+| 32 | 26,426,360 | 21,961,412 | 24,990,165 | 21,961,638 |
+| 64 | 26,287,576 | 21,367,604 | 24,505,340 | 21,367,326 |
+| 128 | 26,471,140 | 20,893,166 | 24,421,221 | 20,892,854 |
+| 256 | 26,773,472 | 20,831,122 | 24,422,836 | 20,831,226 |
+| 512 | 27,049,157 | 20,856,463 | 24,477,579 | 20,856,499 |
+
+Byte shuffle reached its smallest total at 256 blocks; adaptive was effectively tied and showed no meaningful gain. Smaller blocks paid more framing overhead. All sizes include block dimensions, raw mask bytes, and checksum.
+
+Final follow-up captures valid-only min/max, valid/nodata counts, Float32 exponent histogram, mantissa popcount and trailing-zero histograms, horizontal/vertical and second-order differences, XOR residual summaries and exact symbol entropy, plus exact power-of-two integer scaling and minimum signed width. Details by window are in `increment3-numeric-evidence.json`. Difference formulas are forward adjacent H/V, then `a - 2b + c` across triples; XOR entropy is over exact adjacent 32-bit word-XOR symbols. Nodata samples are excluded from numeric anatomy; raw masks are retained separately and encoded into every block frame.
+
+These remain zlib screens, not Zstandard or Blosc measurements. Byte shuffle and previous-word XOR are reversible preprocessing transforms followed by zlib. GTiff reports ZSTD in local `COMPRESS` options; Blosc is absent. No Zstd/Blosc numeric screen, timing comparison, random-window index, global container metadata, or per-codec GeoTIFF parity was measured. Increment 3 remains incomplete; these results support no codec recommendation.
+
+### Final bounded follow-up
+
+The final run read each of the same five bounded windows once. Expected sample/mask hashes matched; HEAD validators stayed unchanged. It emitted block size 32 results, valid-only anatomy, and three repeated in-memory encode/decode trials per numeric candidate and block size. No statewide fetch occurred.
+
+Raw masks total 6,815,744 bytes and are reported separately, but each complete frame also contains its own mask payload. Across sizes 32/64/128/256/512, fully nodata blocks: 731/167/34/7/1; partly masked: 164/75/34/15/7; constant-valid blocks: 1/0/0/0/0. “Sparse mask block” means fully or partly masked.
+
+| Window | Valid / nodata | Valid min..max | Exact scale | Signed bits |
+| --- | ---: | ---: | ---: | ---: |
+| Currie 512 block | 262,144 / 0 | 4.05637..56.35696 | $2^{21}$ | 28 |
+| Currie no-data window | 1,397,904 / 240,496 | -0.57884..62.58557 | $2^{39}$ | 46 |
+| Whitemark pilot window | 1,041,176 / 597,224 | -1.45728..20.54440 | $2^{38}$ | 44 |
+| Kunanyi/Mt Wellington | 1,638,400 / 0 | 518.65430..1270.04492 | $2^{14}$ | 26 |
+| Hobart urban-coordinate DEM | 1,638,400 / 0 | -27.46193..133.33588 | $2^{37}$ | 46 |
+
+Exact scale means multiply each valid finite Float32 by $2^k$ to obtain integers. Full 256-bin exponent and 24-bin mantissa/trailing-zero histograms, per-window H/V/second-order summaries and XOR entropy are retained in JSON.
+
+At 32-block size, sums of per-window median whole-window times across three trials were: zlib encode 0.771 s/decode 0.200 s; byte-shuffle+zlib 3.326/0.204 s; XOR+zlib 2.471/1.844 s. Timings include transform, dimensions/mask framing, CRC, compression or decode, but exclude source and file I/O. Separate per-window read times include GDAL `/vsicurl` I/O and source decode. Total analysis/trial elapsed time was 262.50 s.
+
+Local GTiff `COMPRESS` options include ZSTD but not Blosc. Numeric screening used Python zlib only. No dependencies were installed. All results remain experimental and do not compare codec throughput to the existing GeoTIFF benchmark.
