@@ -1,12 +1,27 @@
 """Deterministic Float32 characterization and framed lossless screening."""
 
+import importlib.metadata
+import json
 import math
 import struct
+import time
 import zlib
 from collections import Counter
 _HEADER = struct.Struct("<4sBIIIII")
-_MAGIC = b"LNS1"
-_CODEC_IDS = {"zlib": 0, "byte-shuffle+zlib": 1, "xor-previous+zlib": 2}
+_MAGIC = b"LNS2"
+_CANDIDATE_IDS = {
+    "zlib": 0, "byte-shuffle+zlib": 1, "xor-previous+zlib": 2,
+    "zstd": 3, "byte-shuffle+zstd": 4, "xor-previous+zstd": 5,
+    "xor-horizontal+zstd": 6, "xor-vertical+zstd": 7,
+    "blosc2-zstd": 8, "blosc2-shuffle+zstd": 9, "blosc2-bitshuffle+zstd": 10,
+    "numeric-exact": 11,
+    "pco": 12,
+}
+_PCO_PAYLOAD_HEADER = struct.Struct("<4sIII")
+_PCO_PAYLOAD_MAGIC = b"PCO1"
+_CONTAINER_HEADER = struct.Struct("<4sHIIIIQQQQQ")
+_CONTAINER_MAGIC = b"LNC1"
+_INDEX_ENTRY = struct.Struct("<IIIIQI")
 
 
 def _entropy(counts, count):
@@ -171,14 +186,160 @@ def _unshuffle(raw):
     return bytes(out)
 
 
-def _frame(codec, width, height, payload, mask):
+def _xor_horizontal(raw, width, height):
+    words = struct.unpack("<" + "I" * (width * height), raw)
+    out = bytearray(len(raw))
+    for y in range(height):
+        for x in range(width):
+            index = y * width + x
+            struct.pack_into("<I", out, index * 4, words[index] ^ (words[index - 1] if x else 0))
+    return bytes(out)
+
+
+def _unxor_horizontal(raw, width, height):
+    del height
+    words = struct.unpack("<" + "I" * (len(raw) // 4), raw)
+    out = bytearray(len(raw))
+    for index, delta in enumerate(words):
+        previous = struct.unpack_from("<I", out, (index - 1) * 4)[0] if index % width else 0
+        struct.pack_into("<I", out, index * 4, delta ^ previous)
+    return bytes(out)
+
+
+def _xor_vertical(raw, width, height):
+    words = struct.unpack("<" + "I" * (width * height), raw)
+    out = bytearray(len(raw))
+    for index, word in enumerate(words):
+        struct.pack_into("<I", out, index * 4, word ^ (words[index - width] if index >= width else 0))
+    return bytes(out)
+
+
+def _unxor_vertical(raw, width, height):
+    words = struct.unpack("<" + "I" * (len(raw) // 4), raw)
+    out = bytearray(len(raw))
+    for index, delta in enumerate(words):
+        previous = struct.unpack_from("<I", out, (index - width) * 4)[0] if index >= width else 0
+        struct.pack_into("<I", out, index * 4, delta ^ previous)
+    return bytes(out)
+
+def candidate_configs():
+    import blosc2
+    import zstandard
+    import pcodec
+    return {
+        "zlib": {"wrapper": "python-zlib", "level": 6, "filter": "none"},
+        "byte-shuffle+zlib": {"wrapper": "python-zlib", "level": 6, "filter": "byte-shuffle"},
+        "xor-previous+zlib": {"wrapper": "python-zlib", "level": 6, "filter": "xor-previous-word"},
+        "zstd": {"wrapper": "zstandard", "version": zstandard.__version__,
+                 "library_version": zstandard.ZSTD_VERSION, "level": 3, "filter": "none",
+                 "write_checksum": False, "write_content_size": True},
+        "byte-shuffle+zstd": {"wrapper": "zstandard", "version": zstandard.__version__,
+                              "library_version": zstandard.ZSTD_VERSION, "level": 3,
+                              "filter": "byte-shuffle", "write_checksum": False,
+                              "write_content_size": True},
+        "xor-previous+zstd": {"wrapper": "zstandard", "version": zstandard.__version__,
+                              "library_version": zstandard.ZSTD_VERSION, "level": 3,
+                              "filter": "xor-previous-word", "write_checksum": False,
+                              "write_content_size": True},
+        "xor-horizontal+zstd": {"wrapper": "zstandard", "version": zstandard.__version__,
+                                "library_version": zstandard.ZSTD_VERSION, "level": 3,
+                                "filter": "xor-left-word", "write_checksum": False,
+                                "write_content_size": True},
+        "xor-vertical+zstd": {"wrapper": "zstandard", "version": zstandard.__version__,
+                              "library_version": zstandard.ZSTD_VERSION, "level": 3,
+                              "filter": "xor-above-word", "write_checksum": False,
+                              "write_content_size": True},
+        "blosc2-zstd": {"wrapper": "blosc2", "version": blosc2.__version__,
+                        "library_version": blosc2.blosclib_version, "codec": "ZSTD",
+                        "clevel": 5, "typesize": 4, "filter": "NOFILTER", "nthreads": 1},
+        "blosc2-shuffle+zstd": {"wrapper": "blosc2", "version": blosc2.__version__,
+                                "library_version": blosc2.blosclib_version, "codec": "ZSTD",
+                                "clevel": 5, "typesize": 4, "filter": "SHUFFLE", "nthreads": 1},
+        "blosc2-bitshuffle+zstd": {"wrapper": "blosc2", "version": blosc2.__version__,
+                                   "library_version": blosc2.blosclib_version, "codec": "ZSTD",
+                                   "clevel": 5, "typesize": 4, "filter": "BITSHUFFLE", "nthreads": 1},
+        "numeric-exact": {"wrapper": "LAB-001 numeric_exact", "predictor": "lorenzo",
+                          "max_bits": 64, "fallback": "smallest accepted bit-preserving frame"},
+        "pco": {
+            "wrapper": "pcodec.wrapped", "version": importlib.metadata.version("pcodec"),
+            "dtype": "f32", "compression_level": 8, "mode_spec": "auto",
+            "delta_spec": "auto", "paging_spec": "exact_page_sizes([block_sample_count])",
+            "pages_per_block": 1, "bitwise_roundtrip_required": True,
+            "fallback": "byte-shuffle+zstd",
+        },
+    }
+
+def _pco_encode_payload(raw):
+    import numpy as np
+    import pcodec
+
+    samples = np.frombuffer(raw, dtype=np.dtype("<f4"))
+    if not samples.flags.c_contiguous:
+        raise ValueError("Pco input must be contiguous Float32")
+    file_compressor = pcodec.wrapped.FileCompressor()
+    config = pcodec.ChunkConfig(
+        compression_level=8, mode_spec=pcodec.ModeSpec.auto(),
+        delta_spec=pcodec.DeltaSpec.auto(),
+        paging_spec=pcodec.PagingSpec.exact_page_sizes([samples.size]),
+    )
+    compressor_started = time.perf_counter()
+    chunk = file_compressor.chunk_compressor(samples, config)
+    compressor_seconds = time.perf_counter() - compressor_started
+    assembly_started = time.perf_counter()
+    header = file_compressor.write_header()
+    meta = chunk.write_meta()
+    counts = chunk.n_per_page()
+    if counts != [samples.size]:
+        raise ValueError("Pco must encode exactly one page per block")
+    page = chunk.write_page(0)
+    prefix = _PCO_PAYLOAD_HEADER.pack(
+        _PCO_PAYLOAD_MAGIC, len(header), len(meta), len(page)
+    )
+    payload = prefix + header + meta + page
+    assembly_seconds = time.perf_counter() - assembly_started
+    return payload, compressor_seconds, assembly_seconds, {
+        "pco_header_bytes": len(header), "pco_meta_bytes": len(meta),
+        "pco_page_bytes": len(page), "pco_payload_prefix_bytes": len(prefix),
+    }
+
+
+def _pco_decode_payload(payload, sample_count):
+    import numpy as np
+    import pcodec
+
+    if len(payload) < _PCO_PAYLOAD_HEADER.size:
+        raise ValueError("truncated Pco payload header")
+    magic, header_size, meta_size, page_size = _PCO_PAYLOAD_HEADER.unpack_from(payload)
+    expected = _PCO_PAYLOAD_HEADER.size + header_size + meta_size + page_size
+    if magic != _PCO_PAYLOAD_MAGIC or len(payload) != expected:
+        raise ValueError("invalid Pco payload lengths")
+    offset = _PCO_PAYLOAD_HEADER.size
+    header = payload[offset:offset + header_size]
+    offset += header_size
+    meta = payload[offset:offset + meta_size]
+    offset += meta_size
+    page = payload[offset:]
+    try:
+        decompressor, header_read = pcodec.wrapped.FileDecompressor.new(header)
+        chunk, meta_read = decompressor.chunk_decompressor(meta, dtype="f32")
+        samples = np.empty(sample_count, dtype=np.float32)
+        progress, page_read = chunk.read_page_into(page, sample_count, samples)
+    except (TypeError, ValueError, RuntimeError, OverflowError) as error:
+        raise ValueError("invalid Pco page") from error
+    if (header_read != len(header) or meta_read != len(meta) or page_read != len(page)
+            or progress.n_processed != sample_count or not progress.finished):
+        raise ValueError("incomplete Pco page decode")
+    return samples.view(np.uint8).tobytes()
+
+
+def _frame(candidate_id, width, height, payload, mask):
     count = width * height
-    header = _HEADER.pack(_MAGIC, codec, width, height, count * 4, len(mask), len(payload))
+    header = _HEADER.pack(_MAGIC, candidate_id, width, height, count * 4, len(mask), len(payload))
     body = header + payload + mask
     return body + struct.pack("<I", zlib.crc32(body))
 
 
-def screen_candidate(raw, name, width=None, height=None, mask=None, level=6):
+def screen_candidate_timed(raw, name, width=None, height=None, mask=None, level=6, encoded_payload=None):
     if len(raw) % 4:
         raise ValueError("Float32 byte length must be divisible by four")
     count = len(raw) // 4
@@ -190,34 +351,90 @@ def screen_candidate(raw, name, width=None, height=None, mask=None, level=6):
         mask = bytes([255]) * count
     if len(mask) != count:
         raise ValueError("mask length must match block dimensions")
-    if name == "zlib":
-        data = raw
-    elif name == "byte-shuffle+zlib":
-        data = _shuffle(raw)
-    elif name == "xor-previous+zlib":
-        data = _xor_previous(raw)
-    else:
+    if name not in _CANDIDATE_IDS:
         raise ValueError("unknown screening candidate")
-    return _frame(_CODEC_IDS[name], width, height, zlib.compress(data, level), mask)
+    if name == "numeric-exact":
+        if encoded_payload is None:
+            raise ValueError("numeric-exact requires an accepted exact frame")
+        payload = encoded_payload
+        prefilter_seconds = compressor_seconds = None
+        filter_scope = "numeric_exact predictor/pack performed by caller"
+    elif name == "pco":
+        payload, compressor_seconds, pco_assembly_seconds, pco_sizes = _pco_encode_payload(raw)
+        prefilter_seconds = None
+        filter_scope = "inside Pco FileCompressor; no separate prefilter API"
+        frame_started = time.perf_counter()
+        frame = _frame(_CANDIDATE_IDS[name], width, height, payload, mask)
+        frame_seconds = time.perf_counter() - frame_started
+        return frame, {
+            "prefilter_wall_seconds": None,
+            "compressor_wall_seconds": compressor_seconds,
+            "frame_assembly_wall_seconds": pco_assembly_seconds + frame_seconds,
+            "filter_scope": filter_scope,
+            **pco_sizes,
+        }
+    else:
+        internal_filter = name.startswith("blosc2-")
+        prefilter_started = time.perf_counter()
+        if name in ("byte-shuffle+zlib", "byte-shuffle+zstd"):
+            transformed = _shuffle(raw)
+        elif name in ("xor-previous+zlib", "xor-previous+zstd"):
+            transformed = _xor_previous(raw)
+        elif name == "xor-horizontal+zstd":
+            transformed = _xor_horizontal(raw, width, height)
+        elif name == "xor-vertical+zstd":
+            transformed = _xor_vertical(raw, width, height)
+        else:
+            transformed = raw
+        prefilter_seconds = None if internal_filter else time.perf_counter() - prefilter_started
+        compressor_started = time.perf_counter()
+        if name in ("zlib", "byte-shuffle+zlib", "xor-previous+zlib"):
+            payload = zlib.compress(transformed, level)
+        elif name in ("zstd", "byte-shuffle+zstd", "xor-previous+zstd",
+                      "xor-horizontal+zstd", "xor-vertical+zstd"):
+            import zstandard
+            payload = zstandard.ZstdCompressor(
+                level=3, write_checksum=False, write_content_size=True
+            ).compress(transformed)
+        else:
+            import blosc2
+            blosc2.set_nthreads(1)
+            filters = {
+                "blosc2-zstd": blosc2.Filter.NOFILTER,
+                "blosc2-shuffle+zstd": blosc2.Filter.SHUFFLE,
+                "blosc2-bitshuffle+zstd": blosc2.Filter.BITSHUFFLE,
+            }
+            payload = blosc2.compress(transformed, typesize=4, clevel=5,
+                                      filter=filters[name], codec=blosc2.Codec.ZSTD)
+        compressor_seconds = time.perf_counter() - compressor_started
+        filter_scope = "inside Blosc2 compressor" if internal_filter else "Python prefilter separate"
+    frame_started = time.perf_counter()
+    frame = _frame(_CANDIDATE_IDS[name], width, height, payload, mask)
+    frame_seconds = time.perf_counter() - frame_started
+    return frame, {
+        "prefilter_wall_seconds": prefilter_seconds,
+        "compressor_wall_seconds": compressor_seconds,
+        "frame_assembly_wall_seconds": frame_seconds,
+        "filter_scope": filter_scope,
+    }
 
-def screen(raw, width=None, height=None, mask=None, level=6):
-    """Return complete block frames with dimensions and validity masks."""
-    count = len(raw) // 4
-    width = count if width is None else width
-    height = 1 if height is None else height
-    if mask is None:
-        mask = bytes([255]) * count
-    return {name: screen_candidate(raw, name, width, height, mask, level)
-            for name in _CODEC_IDS}
+
+def screen_candidate(raw, name, width=None, height=None, mask=None, level=6, encoded_payload=None):
+    return screen_candidate_timed(raw, name, width, height, mask, level, encoded_payload)[0]
+def screen(raw, width=None, height=None, mask=None, candidates=None):
+    selected = tuple(name for name in _CANDIDATE_IDS if name != "numeric-exact") if candidates is None else candidates
+    return {name: screen_candidate(raw, name, width, height, mask) for name in selected}
+
 
 
 def decode(frame):
     if len(frame) < _HEADER.size + 4:
         raise ValueError("truncated frame")
     header = frame[:_HEADER.size]
-    magic, codec, width, height, raw_size, mask_size, payload_size = _HEADER.unpack(header)
-    if (magic != _MAGIC or codec not in (0, 1, 2) or width <= 0 or height <= 0
-            or raw_size != width * height * 4 or mask_size != width * height):
+    magic, candidate_id, width, height, raw_size, mask_size, payload_size = _HEADER.unpack(header)
+    if (magic != _MAGIC or candidate_id not in _CANDIDATE_IDS.values()
+            or width <= 0 or height <= 0 or raw_size != width * height * 4
+            or mask_size != width * height):
         raise ValueError("invalid frame metadata")
     expected = _HEADER.size + payload_size + mask_size + 4
     if len(frame) != expected:
@@ -227,17 +444,164 @@ def decode(frame):
     mask = frame[payload_end:-4]
     if struct.unpack("<I", frame[-4:])[0] != zlib.crc32(header + payload + mask):
         raise ValueError("frame checksum mismatch")
-    try:
-        inflater = zlib.decompressobj()
-        data = inflater.decompress(payload, raw_size + 1)
-        if len(data) > raw_size or not inflater.eof or inflater.unused_data or inflater.unconsumed_tail:
-            raise ValueError("decoded size mismatch")
-    except zlib.error as error:
-        raise ValueError("invalid compressed payload") from error
+    name = next(name for name, value in _CANDIDATE_IDS.items() if value == candidate_id)
+    if candidate_id <= 2:
+        try:
+            inflater = zlib.decompressobj()
+            data = inflater.decompress(payload, raw_size + 1)
+            if (len(data) > raw_size or not inflater.eof or inflater.unused_data
+                    or inflater.unconsumed_tail):
+                raise ValueError("decoded size mismatch")
+        except zlib.error as error:
+            raise ValueError("invalid compressed payload") from error
+        if name == "byte-shuffle+zlib":
+            data = _unshuffle(data)
+        elif name == "xor-previous+zlib":
+            data = _unxor_previous(data)
+    elif candidate_id <= 7:
+        import zstandard
+        try:
+            data = zstandard.ZstdDecompressor().decompress(
+                payload, max_output_size=raw_size, allow_extra_data=False
+            )
+        except zstandard.ZstdError as error:
+            raise ValueError("invalid compressed payload") from error
+        if name == "byte-shuffle+zstd":
+            data = _unshuffle(data)
+        elif name == "xor-previous+zstd":
+            data = _unxor_previous(data)
+        elif name == "xor-horizontal+zstd":
+            data = _unxor_horizontal(data, width, height)
+        elif name == "xor-vertical+zstd":
+            data = _unxor_vertical(data, width, height)
+    elif candidate_id <= 10:
+        import blosc2
+        data_buffer = bytearray(raw_size)
+        try:
+            result = blosc2.decompress(payload, dst=data_buffer)
+        except (ValueError, BufferError) as error:
+            raise ValueError("invalid compressed payload") from error
+        if result is not None:
+            raise ValueError("unexpected decompressor output")
+        data = bytes(data_buffer)
+    elif candidate_id == _CANDIDATE_IDS["pco"]:
+        data = _pco_decode_payload(payload, width * height)
+    else:
+        import numeric_exact
+        decoded = numeric_exact.decode(payload)
+        if (decoded["width"], decoded["height"]) != (width, height):
+            raise ValueError("exact frame dimensions disagree")
+        data = decoded["sample"]
     if len(data) != raw_size:
         raise ValueError("decoded size mismatch")
-    if codec == 1:
-        data = _unshuffle(data)
-    elif codec == 2:
-        data = _unxor_previous(data)
-    return {"width": width, "height": height, "sample": data, "mask": mask}
+    return {"candidate": name, "candidate_id": candidate_id, "width": width,
+            "height": height, "sample": data, "mask": mask}
+
+
+def build_container(width, height, block_size, metadata, blocks):
+    if width <= 0 or height <= 0 or block_size <= 0:
+        raise ValueError("dataset dimensions and block size must be positive")
+    blocks_per_row = (width + block_size - 1) // block_size
+    blocks_per_column = (height + block_size - 1) // block_size
+    if len(blocks) != blocks_per_row * blocks_per_column:
+        raise ValueError("container blocks do not cover dataset dimensions")
+    if not isinstance(metadata.get("candidate_configs"), dict):
+        raise ValueError("container metadata must include candidate configurations")
+    metadata_bytes = json.dumps(metadata, sort_keys=True, separators=(",", ":")).encode()
+    metadata_offset = _CONTAINER_HEADER.size
+    index_offset = metadata_offset + len(metadata_bytes)
+    index_length = len(blocks) * _INDEX_ENTRY.size
+    data_offset = index_offset + index_length
+    frame_offset = data_offset
+    index = bytearray()
+    frames = bytearray()
+    coordinates = set()
+    for block_index, (x, y, frame) in enumerate(blocks):
+        decoded = decode(frame)
+        block_width, block_height = decoded["width"], decoded["height"]
+        expected_x = (block_index % blocks_per_row) * block_size
+        expected_y = (block_index // blocks_per_row) * block_size
+        expected_width = min(block_size, width - expected_x)
+        expected_height = min(block_size, height - expected_y)
+        if (x, y, block_width, block_height) != (
+                expected_x, expected_y, expected_width, expected_height):
+            raise ValueError("block dimensions do not match container grid")
+        if decoded["candidate"] not in metadata["candidate_configs"]:
+            raise ValueError("block codec config missing from container metadata")
+        if (x, y) in coordinates:
+            raise ValueError("duplicate block index coordinates")
+        coordinates.add((x, y))
+        index.extend(_INDEX_ENTRY.pack(x, y, block_width, block_height, frame_offset, len(frame)))
+        frames.extend(frame)
+        frame_offset += len(frame)
+    header = _CONTAINER_HEADER.pack(
+        _CONTAINER_MAGIC, 1, width, height, block_size, len(blocks),
+        metadata_offset, len(metadata_bytes), index_offset, index_length, data_offset
+    )
+    body = header + metadata_bytes + index + frames
+    return body + struct.pack("<I", zlib.crc32(body))
+
+
+def _container_index(container):
+    if len(container) < _CONTAINER_HEADER.size + 4:
+        raise ValueError("truncated container")
+    if struct.unpack("<I", container[-4:])[0] != zlib.crc32(container[:-4]):
+        raise ValueError("container checksum mismatch")
+    (magic, version, width, height, block_size, count, metadata_offset, metadata_size,
+     index_offset, index_size, data_offset) = _CONTAINER_HEADER.unpack_from(container)
+    if (magic != _CONTAINER_MAGIC or version != 1 or min(width, height, block_size) <= 0
+            or metadata_offset != _CONTAINER_HEADER.size
+            or index_offset != metadata_offset + metadata_size
+            or index_size != count * _INDEX_ENTRY.size
+            or data_offset != index_offset + index_size or data_offset > len(container) - 4):
+        raise ValueError("invalid container metadata")
+    try:
+        metadata = json.loads(container[metadata_offset:index_offset])
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError("invalid dataset metadata") from error
+    if not isinstance(metadata, dict) or not isinstance(metadata.get("candidate_configs"), dict):
+        raise ValueError("container metadata must include candidate configurations")
+    blocks_per_row = (width + block_size - 1) // block_size
+    blocks_per_column = (height + block_size - 1) // block_size
+    if count != blocks_per_row * blocks_per_column:
+        raise ValueError("container index does not cover dataset dimensions")
+    blocks = []
+    cursor = data_offset
+    for index in range(count):
+        entry_offset = index_offset + index * _INDEX_ENTRY.size
+        x, y, block_width, block_height, frame_offset, frame_length = _INDEX_ENTRY.unpack_from(container, entry_offset)
+        expected_x = (index % blocks_per_row) * block_size
+        expected_y = (index // blocks_per_row) * block_size
+        expected_width = min(block_size, width - expected_x)
+        expected_height = min(block_size, height - expected_y)
+        if ((x, y, block_width, block_height) !=
+                (expected_x, expected_y, expected_width, expected_height)
+                or frame_offset != cursor or frame_length < _HEADER.size + 4
+                or frame_offset + frame_length > len(container) - 4):
+            raise ValueError("invalid block index")
+        cursor += frame_length
+        blocks.append((x, y, block_width, block_height, frame_offset, frame_length))
+    if cursor != len(container) - 4:
+        raise ValueError("container has trailing or unindexed bytes")
+    return {"width": width, "height": height, "block_size": block_size,
+            "metadata": metadata, "blocks": blocks,
+            "header_bytes": _CONTAINER_HEADER.size,
+            "metadata_offset": metadata_offset, "metadata_length": metadata_size,
+            "index_offset": index_offset, "index_length": index_size,
+            "data_offset": data_offset, "global_checksum_bytes": 4}
+
+
+def _decode_container_block(container, layout, index):
+    if index < 0 or index >= len(layout["blocks"]):
+        raise IndexError("block index out of range")
+    x, y, width, height, offset, length = layout["blocks"][index]
+    block = decode(container[offset:offset + length])
+    if (block["width"], block["height"]) != (width, height):
+        raise ValueError("block dimensions disagree with container index")
+    if block["candidate"] not in layout["metadata"]["candidate_configs"]:
+        raise ValueError("block codec config missing from container metadata")
+    return {"x": x, "y": y, **block}
+
+
+def decode_container_block(container, index):
+    return _decode_container_block(container, _container_index(container), index)

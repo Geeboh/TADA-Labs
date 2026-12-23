@@ -50,7 +50,7 @@ class SyntheticReader:
                         body, hashlib.sha256(body).hexdigest())
 
 
-def validate(response, identity, start, end):
+def validate(response, identity, start, end, digest_metrics=None):
     if response.status != 206:
         raise ValueError("range status must be 206")
     if response.etag != identity.etag or response.version != identity.version:
@@ -61,9 +61,31 @@ def validate(response, identity, start, end):
         raise ValueError("Content-Range mismatch")
     if len(response.body) != end - start:
         raise ValueError("range body length mismatch")
-    if hashlib.sha256(response.body).hexdigest() != response.digest:
+    computed_digest = hashlib.sha256(response.body).hexdigest()
+    if digest_metrics is not None:
+        digest_metrics["digest_checks"] += 1
+        digest_metrics["digest_input_bytes"] += len(response.body)
+        digest_metrics["computed_digest"] = computed_digest
+    if computed_digest != response.digest:
         raise ValueError("range body digest mismatch")
     return response.body
+def _returned_range(content_range):
+    try:
+        unit, value = content_range.split(" ", 1)
+        bounds, total = value.split("/", 1)
+        start, inclusive_end = (int(part) for part in bounds.split("-", 1))
+        int(total)
+    except (AttributeError, ValueError):
+        return None
+    if unit != "bytes" or start < 0 or inclusive_end < start:
+        return None
+    return [start, inclusive_end + 1]
+def _identity_record(identity):
+    return {
+        "provider": identity.provider, "version": identity.version,
+        "etag": identity.etag, "object_bytes": identity.object_bytes,
+    }
+
 
 
 def _merge(spans):
@@ -177,6 +199,58 @@ def replay(queries, identity, strategy="unchanged", block_size=8, cache=None,
     reader, successful, failed_body, failed_attempt, results = SyntheticReader(identity), 0, 0, 0, {}
     wall_started, cpu_started, first_answer_seconds = time.perf_counter(), time.process_time(), None
     fetched, overrides = [], {} if response_overrides is None else response_overrides
+    request_records, digest_checks, digest_input_bytes = [], 0, 0
+    per_query = [
+        {
+            "id": ids[index], "identity": _identity_record(identity),
+            "requested_range": [start, end], "request_count": 0, "body_bytes": 0,
+            "shared_digest_checks": 0, "shared_digest_input_bytes": 0,
+            "cache_hit_bytes": 0,
+            "delivered_bytes": 0, "delivered": False,
+        }
+        for index, (start, end) in enumerate(queries)
+    ]
+
+    def request(start, end, members, response):
+        nonlocal digest_checks, digest_input_bytes
+        if response is None:
+            response = reader.read(start, end)
+        else:
+            reader.requests += 1
+        digest_metrics = {"digest_checks": 0, "digest_input_bytes": 0}
+        try:
+            body = validate(response, identity, start, end, digest_metrics)
+            validation_result = "verified"
+        except ValueError as error:
+            body = None
+            validation_result = f"rejected: {error}"
+        digest_checks += digest_metrics["digest_checks"]
+        digest_input_bytes += digest_metrics["digest_input_bytes"]
+        request_records.append({
+            "request_index": len(request_records),
+            "source_identity": _identity_record(identity),
+            "requested_range": [start, end],
+            "returned_range": _returned_range(response.content_range),
+            "status": response.status, "digest": response.digest,
+            "computed_digest": digest_metrics.get("computed_digest"),
+            "retry_count": 0, "consuming_query_ids": [ids[index] for index in members],
+            "validation_result": validation_result,
+            "digest_checks": digest_metrics["digest_checks"],
+            "digest_input_bytes": digest_metrics["digest_input_bytes"],
+            "response_body_bytes": len(response.body),
+            "validated_body_bytes": len(body) if body is not None else 0,
+        })
+        for index in members:
+            counter = per_query[index]
+            counter["request_count"] += 1
+            counter["shared_digest_checks"] += digest_metrics["digest_checks"]
+            counter["shared_digest_input_bytes"] += digest_metrics["digest_input_bytes"]
+            if body is not None:
+                query_start, query_end = queries[index]
+                counter["body_bytes"] += max(
+                    0, min(end, query_end) - max(start, query_start)
+                )
+        return body, response
     if strategy == "coalesce":
         ordered = _coalesced_groups(queries, assumed_request_latency_seconds,
                                     assumed_transfer_bytes_per_second,
@@ -192,16 +266,12 @@ def replay(queries, identity, strategy="unchanged", block_size=8, cache=None,
             for index in members:
                 failed = False
                 gaps = _uncovered(spans, *queries[index])
+                fetched_for_query = 0
                 for gap_index, (gap_start, gap_end) in enumerate(gaps):
                     response = overrides.get((index, gap_index),
                                              overrides.get(index) if gap_index == 0 else None)
-                    if response is None:
-                        response = reader.read(gap_start, gap_end)
-                    else:
-                        reader.requests += 1
-                    try:
-                        body = validate(response, identity, gap_start, gap_end)
-                    except ValueError:
+                    body, response = request(gap_start, gap_end, [index], response)
+                    if body is None:
                         failed_body += len(response.body)
                         failed_attempt += gap_end - gap_start
                         failed = True
@@ -209,23 +279,22 @@ def replay(queries, identity, strategy="unchanged", block_size=8, cache=None,
                     successful += len(body)
                     fetched.append((gap_start, gap_end))
                     spans[:] = _merge(spans + [(gap_start, gap_end, body)])
+                    fetched_for_query += gap_end - gap_start
                 results[index] = None if failed else _coverage(spans, *queries[index])
                 if not failed:
                     results[index] = _coverage(spans, *queries[index])
                     delivered.append(queries[index])
-                    newly_fetched_answer_bytes += sum(gap_end - gap_start
-                                                       for gap_start, gap_end in gaps)
+                    newly_fetched_answer_bytes += fetched_for_query
+                    query_bytes = queries[index][1] - queries[index][0]
+                    per_query[index]["cache_hit_bytes"] = query_bytes - fetched_for_query
+                    per_query[index]["delivered_bytes"] = query_bytes
+                    per_query[index]["delivered"] = True
                     if first_answer_seconds is None:
                         first_answer_seconds = time.perf_counter() - wall_started
             continue
         response = overrides.get(members[0])
-        if response is None:
-            response = reader.read(start, end)
-        else:
-            reader.requests += 1
-        try:
-            body = validate(response, identity, start, end)
-        except ValueError:
+        body, response = request(start, end, members, response)
+        if body is None:
             failed_body += len(response.body)
             failed_attempt += end - start
             for index in members:
@@ -240,6 +309,8 @@ def replay(queries, identity, strategy="unchanged", block_size=8, cache=None,
             results[index] = body[qstart-start:qend-start]
             newly_fetched_answer_bytes += qend - qstart
             delivered.append(queries[index])
+            per_query[index]["delivered_bytes"] = qend - qstart
+            per_query[index]["delivered"] = True
     requested = _merge_intervals(queries)
     fetched_union = _merge_intervals(fetched)
     useful = _intersection_size(fetched_union, delivered)
@@ -255,9 +326,12 @@ def replay(queries, identity, strategy="unchanged", block_size=8, cache=None,
         "newly_fetched_useful_bytes": useful,
         "delivered_unique_bytes": delivered_unique,
         "results": [results.get(i) for i in range(len(queries))],
+        "per_query_counters": per_query, "request_records": request_records,
+        "per_query_digest_scope": "shared response costs; non-additive across consuming queries",
         "queries": tuple({"id": ids[i], "identity": identity, "start": s, "end": e}
                          for i, (s, e) in enumerate(queries)),
         "requests": reader.requests, "retries": 0, "successful_body_bytes": successful,
+        "digest_checks": digest_checks, "digest_input_bytes": digest_input_bytes,
         "decoder_input_bytes": None, "blocks_touched": None,
         "materialized_samples_and_masks": None,
         "unique_requested_bytes": _union_size(requested),
@@ -309,24 +383,31 @@ def main():
             result = replay(queries, identity, policy, query_ids=ids)
             digests[policy] = [None if data is None else hashlib.sha256(data).hexdigest()
                                for data in result["results"]]
-            counters = ("requests", "retries", "decoder_input_bytes", "blocks_touched",
-                        "materialized_samples_and_masks", "successful_body_bytes", "unique_requested_bytes",
-                        "unique_fetched_bytes", "useful_unique_fetched_bytes",
-                        "cache_hit_bytes", "newly_fetched_useful_bytes", "delivered_unique_bytes",
-                        "overlapping_body_bytes", "gap_overfetch_bytes", "failed_transfer_bytes",
-                        "failed_attempted_range_bytes", "physical_io_bytes",
-                        "coalescing_assumptions", "synthetic_elapsed_wall_seconds",
-                        "synthetic_process_cpu_seconds", "first_verified_answer_seconds",
-                        "cache_payload_bytes")
+            counters = (
+                "requests", "retries", "digest_checks", "digest_input_bytes",
+                "request_records", "per_query_counters", "decoder_input_bytes", "blocks_touched",
+                "materialized_samples_and_masks", "successful_body_bytes", "unique_requested_bytes",
+                "unique_fetched_bytes", "useful_unique_fetched_bytes",
+                "cache_hit_bytes", "newly_fetched_useful_bytes", "delivered_unique_bytes",
+                "overlapping_body_bytes", "gap_overfetch_bytes", "failed_transfer_bytes",
+                "failed_attempted_range_bytes", "physical_io_bytes",
+                "coalescing_assumptions", "synthetic_elapsed_wall_seconds",
+                "synthetic_process_cpu_seconds", "first_verified_answer_seconds",
+                "cache_payload_bytes",
+            )
             runs[policy] = {key: result[key] for key in counters}
         shared_cache = {}
         cold = replay(queries, identity, "reuse", query_ids=ids, cache=shared_cache)
         warm = replay(queries, identity, "reuse", query_ids=ids, cache=shared_cache)
         warm_comparison = {
-            "cold": {key: cold[key] for key in ("requests", "successful_body_bytes",
-                "cache_hit_bytes", "delivered_unique_bytes", "cache_payload_bytes")},
-            "warm": {key: warm[key] for key in ("requests", "successful_body_bytes",
-                "cache_hit_bytes", "delivered_unique_bytes", "cache_payload_bytes")},
+            "cold": {key: cold[key] for key in (
+                "requests", "successful_body_bytes", "digest_checks", "digest_input_bytes",
+                "cache_hit_bytes", "delivered_unique_bytes", "cache_payload_bytes",
+            )},
+            "warm": {key: warm[key] for key in (
+                "requests", "successful_body_bytes", "digest_checks", "digest_input_bytes",
+                "cache_hit_bytes", "delivered_unique_bytes", "cache_payload_bytes",
+            )},
         }
         reports[family] = {
             "queries": [{"id": ids[i], "start": start, "end": end}
