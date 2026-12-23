@@ -7,5 +7,16 @@ numpy==2.5.4
 pcodec==1.1.0
 threadpoolctl==3.8.0
 zstandard==0.26.0
+# Matplotlib 3.11.2 and pinned transitive runtime closure for the P7 probe.
+contourpy==1.4.0
+cycler==0.12.1
+fonttools==4.69.1
+kiwisolver==1.5.1
+matplotlib==3.11.2
+packaging==26.3
+pillow==10.2.0
+pyparsing==3.3.3
+python-dateutil==2.8.2
+six==1.16.0
 # System-provided, not installed or upgraded through pip:
 GDAL==3.13.3

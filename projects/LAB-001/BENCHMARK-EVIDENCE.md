@@ -67,7 +67,7 @@ GDAL 3.13.3; libtiff 4.5.1. Source validators stable. Five windows; 35 candidate
 
 The `NONE` candidate is independently verified by libtiff tag 259=1. Predictor=3 was stored and matched. LERC and LERC_ZSTD have tag 259=34887 and `COMPRESSION_REVERSIBILITY=LOSSLESS`, but no numeric `MAX_Z_ERROR`; configuration remains unverified. LERC 0.25 controls recorded explicit `MAX_Z_ERROR=0.25` and were non-exact.
 
-Current libtiff inspection reads tags 259 and 42112. No safe LERC-specific accessor exposed numeric `MAX_Z_ERROR`, so stored values cannot be independently verified. No unsafe `ctypes` calls or undocumented offsets were used; LERC qualification remains open.
+The local libtiff probe reads only standard compression tag 259. GDAL custom tag 42112 is no longer read through the unsafe variadic ctypes probe. Numeric `MAX_Z_ERROR` remains independently unverified; no undocumented offsets are used, and LERC qualification remains open.
 
 | Candidate | Status (5 windows) | Total complete bytes | B/total sample | B/valid sample | Encode/write median (s) | Reopen median (s) | Decode/read median (s) | Exact samples |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |

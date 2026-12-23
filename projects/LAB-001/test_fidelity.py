@@ -123,11 +123,12 @@ class FidelityRoundTripTests(unittest.TestCase):
                         tag_evidence = read_libtiff_metadata(path)
                         if tag_evidence.get("available"):
                             self.assertEqual(tag_evidence["compression_tag_259"], 34887)
-                            metadata = tag_evidence["gdal_metadata_tag_42112"]
-                            if error == "0":
-                                self.assertEqual(metadata.get("COMPRESSION_REVERSIBILITY"), "LOSSLESS")
-                            else:
-                                self.assertEqual(metadata.get("MAX_Z_ERROR"), "0.25")
+                        stored_error = structure.get("MAX_Z_ERROR")
+                        if stored_error is not None:
+                            self.assertEqual(float(stored_error), float(error))
+                        reversibility = structure.get("COMPRESSION_REVERSIBILITY")
+                        if error == "0" and reversibility is not None:
+                            self.assertEqual(reversibility, "LOSSLESS")
                         exact = decoded.GetRasterBand(1).ReadRaster(0, 0, 32, 32, buf_type=gdal.GDT_Float32) == raw
                         decoded = None
                         records.append({"candidate": name, "status": "exact" if exact else "non_exact"})

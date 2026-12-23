@@ -10,7 +10,7 @@ TADA Labs is an independent research, experimentation, and incubation project as
 
 The original idea and IDEA-034A–P roadmap are approved for incubation. Implementation findings, benchmarks, and integration decisions must remain evidence-based; approval of the research agenda does not certify a particular codec, format, or deployment.
 
-## Next after LAB-001
+## Next LAB-002 — queued after LAB-001
 
 **[LAB-002 / IDEA-042 — TESSERA: Contextual & Predictive Imagery Compression](projects/LAB-002/CHARTER.md)**
 

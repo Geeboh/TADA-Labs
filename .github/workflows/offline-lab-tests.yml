@@ -1,0 +1,81 @@
+name: Offline LAB regression
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  local-fixtures:
+    name: Offline suites and P7 exactness smoke
+    env:
+      PYTHONFAULTHANDLER: "1"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up pinned scientific runtime
+        uses: mamba-org/setup-micromamba@f457c30a868e4760d3a6fcea5f25dc655b8edf39 # v3
+        with:
+          environment-name: lab-ci
+          micromamba-version: '2.0.5-0'
+          init-shell: bash
+          cache-environment: false
+          cache-downloads: false
+          create-args: >-
+            python=3.12
+            gdal=3.13.3
+            numpy=2.5.4
+            matplotlib=3.11.2
+            pip
+
+      - name: Verify runtime pins
+        shell: bash -el {0}
+        run: |
+          python - <<'PY'
+          import sys
+          import matplotlib
+          import numpy
+          from osgeo import gdal
+
+          assert sys.version_info[:2] == (3, 12), sys.version
+          assert numpy.__version__ == "2.5.4", numpy.__version__
+          assert matplotlib.__version__ == "3.11.2", matplotlib.__version__
+          assert gdal.VersionInfo("--version").startswith("GDAL 3.13.3"), gdal.VersionInfo("--version")
+          print("Python", sys.version.split()[0])
+          print("NumPy", numpy.__version__)
+          print("Matplotlib", matplotlib.__version__)
+          print(gdal.VersionInfo("--version"))
+          PY
+
+      - name: Install pinned LAB-001 Python requirements
+        shell: bash -el {0}
+        run: |
+          python -m pip install \
+            -r projects/LAB-001/requirements.txt \
+            -c projects/LAB-001/requirements.lock
+
+      - name: Run LAB-001 unit tests
+        shell: bash -el {0}
+        run: (cd projects/LAB-001 && python -B -m unittest discover -v)
+
+      - name: Run LAB-002 root tests
+        shell: bash -el {0}
+        run: (cd projects/LAB-002 && python -B -m unittest discover -v)
+
+      - name: Run constant-block pilot tests
+        shell: bash -el {0}
+        run: >-
+          (cd projects/LAB-002/research/constant-block-pilot &&
+          python -B -m unittest discover -v)
+
+      - name: Run P7 full exactness smoke
+        shell: bash -el {0}
+        run: |
+          output="$(python -B projects/LAB-001/research/adaptive-terrain-predictors/tada_predictor_probe.py --full)"
+          printf '%s\n' "$output"
+          grep -Fxq '280 exact round trips' <<< "$output"
