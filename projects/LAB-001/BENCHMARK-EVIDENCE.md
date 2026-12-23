@@ -117,4 +117,30 @@ Exact scale means multiply each valid finite Float32 by $2^k$ to obtain integers
 
 At 32-block size, sums of per-window median whole-window times across three trials were: zlib encode 0.771 s/decode 0.200 s; byte-shuffle+zlib 3.326/0.204 s; XOR+zlib 2.471/1.844 s. Timings include transform, dimensions/mask framing, CRC, compression or decode, but exclude source and file I/O. Separate per-window read times include GDAL `/vsicurl` I/O and source decode. Total analysis/trial elapsed time was 262.50 s.
 
-Local GTiff `COMPRESS` options include ZSTD but not Blosc. Numeric screening used Python zlib only. No dependencies were installed. All results remain experimental and do not compare codec throughput to the existing GeoTIFF benchmark.
+Codec pins are `zstandard==0.26.0` and `blosc2==4.18.0`; both are installed inside ignored `.venv`. Only modern five-window run was cancelled after quadratic container-index validation; no modern numeric-codec measurements are available. GTiff `COMPRESS` options omit Blosc, but Blosc2 Python API is installed. Prior LERC/LERC_ZSTD requests remain unverified: stored metadata lacks numeric `MAX_Z_ERROR`.
+
+## Priority-1 offline range/receipt replay
+
+Replay covered 9 query families × 4 policies using synthetic bytes/output. All outputs matched exactly; all 18 intervals preserved original order and pinned source identity. This models trace behavior, not historical transfer savings or production behavior.
+
+| Policy | Requests | Body B | Unique useful B | Overlap B | Gap B | Cache payload B | Cache hits B | Failed body B |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Unchanged | 18 | 22,688,076 | 11,368,614 | 11,319,462 | 0 | 0 | 0 | 0 |
+| Reuse | 10 | 11,368,614 | 11,368,614 | 0 | 0 | 11,368,614 | 11,319,462 | 0 |
+| Coalesce | 6 | 11,368,614 | 11,368,614 | 0 | 0 | 0 | 0 | 0 |
+| Block order | 18 | 22,688,076 | 11,368,614 | 11,319,462 | 0 | 0 | 0 | 0 |
+
+Single synthetic sample, no warmup:
+
+| Policy | Wall s | CPU s | First answer s |
+| --- | ---: | ---: | ---: |
+| Unchanged | 3.422766 | 3.416647 | 0.001801 |
+| Reuse | 1.683726 | 1.682988 | 0.001505 |
+| Coalesce | 1.685613 | 1.684816 | 0.001552 |
+| Block order | 3.345164 | 3.343165 | 0.001436 |
+
+Cold run: 10 requests, 11,368,614 B body/cache payload, 11,319,462 cache-hit B. Warm run: 0 requests, 0 body B, 11,368,614 cached B, 22,688,076 cache-hit B. Whole CLI process high-water RSS was 801,955,840 B, not per policy. Decoder metrics were unavailable. Physical I/O and historical timing remain unknown.
+
+Prior receipt-size targets reproduced under parent-contract-shaped synthetic JSON, consecutive 4 KiB offsets, and the user's assumed 798 B empty-array envelope: 879,434,274 B cumulative, 1,762,650 B last, and 2,097,180 B for 11,890 entries. Full-object digest is explicitly `null`. Separate `compare_strategies()` output reports synthetic values: batches 1,762,853 B; generated 37,603,486 B; retained 4,075,048 B; 2,002 objects; 10,000 records revalidated; 3,001 writes; 2,002 recovery reads. Reported 21.331038946525887× write amplification is calculated from this synthetic model. Physical I/O remains unknown; no production receipt history is claimed.
+
+Decision: adopt this offline replay/accounting harness for further testing; defer cache/coalescing and durable-receipt architecture choices because physical I/O and historical payload timings are unmeasured; reject production-savings claims from synthetic output. No IDEA is complete.
