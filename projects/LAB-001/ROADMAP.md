@@ -79,3 +79,9 @@ Prepare compatibility contracts for NEXUS and RESILIENCE; explicitly include the
 ## Initial priority
 
 IDEA-034A/B/C/K first: format and precision audit, numerical benchmark suite, optimized GeoTIFF baseline, and analytical fidelity. Next benchmark candidates: LERC_ZSTD, predictor+ZSTD, Blosc2+Bitshuffle and lossless predictive residuals. Follow evidence, not presumed compression improvements.
+
+## Priority-1 offline replay checkpoint
+
+Range replay used synthetic bytes across nine query families and four policies. Outputs matched exactly; replay preserved all 18 interval boundaries/order and pinned source identity. Timings were single-sample with no warmup. Whole-CLI high-water RSS was 801,955,840 B, not per policy. Cold/warm cache counts are model outputs; physical I/O, historical timing, and decoder metrics remain unknown. No production savings are claimed.
+
+Receipt-size targets and `compare_strategies()` counters are synthetic. Full-object SHA-256 is `null`. Generated/retained/write-amplification values describe model outputs, not production receipts or physical I/O. IDEA-034A–P register/status and prior GeoTIFF baseline remain unchanged; no capability is marked complete.
