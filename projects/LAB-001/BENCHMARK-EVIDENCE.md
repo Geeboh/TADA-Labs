@@ -131,6 +131,8 @@ Replay covered 9 query families × 4 policies using synthetic bytes/output. All 
 | Reuse | 10 | 11,368,614 | 11,368,614 | 0 | 0 | 11,368,614 | 11,319,462 | 0 |
 | Coalesce | 6 | 11,368,614 | 11,368,614 | 0 | 0 | 0 | 0 | 0 |
 | Block order | 18 | 22,688,076 | 11,368,614 | 11,319,462 | 0 | 0 | 0 | 0 |
+Synthetic regression logs four ordered requests with identities, half-open ranges, status, digest validation, zero retries, and consumers. Source A: unchanged body/digest input 28 B; reuse 16 B and 12 cache-hit B. Reuse saves 12 body B, 12 digest-input B, and one digest check. Outputs match. Source B separately fetches and verifies `[0,8)`. Per-query shared digest values are non-additive references; request records list consumers. Counters are synthetic; physical I/O and real timing remain unknown.
+CLI `/usr/bin/python3 -B range_replay.py`: exit 0; output saved at ignored `.runtime/diagnostics/p1-shared-digest-replay.json`. Tests verify the ordered-fixture values above and independent source-B fetch. CLI retained-trace outputs matched exactly.
 
 Single synthetic sample, no warmup:
 
