@@ -67,6 +67,8 @@ GDAL 3.13.3; libtiff 4.5.1. Source validators stable. Five windows; 35 candidate
 
 The `NONE` candidate is independently verified by libtiff tag 259=1. Predictor=3 was stored and matched. LERC and LERC_ZSTD have tag 259=34887 and `COMPRESSION_REVERSIBILITY=LOSSLESS`, but no numeric `MAX_Z_ERROR`; configuration remains unverified. LERC 0.25 controls recorded explicit `MAX_Z_ERROR=0.25` and were non-exact.
 
+Current libtiff inspection reads tags 259 and 42112. No safe LERC-specific accessor exposed numeric `MAX_Z_ERROR`, so stored values cannot be independently verified. No unsafe `ctypes` calls or undocumented offsets were used; LERC qualification remains open.
+
 | Candidate | Status (5 windows) | Total complete bytes | B/total sample | B/valid sample | Encode/write median (s) | Reopen median (s) | Decode/read median (s) | Exact samples |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | DEFLATE | ok 5 | 20,361,535 | 2.9874 | 3.4061 | .10534 | .000168 | .02289 | yes |
@@ -117,7 +119,7 @@ Exact scale means multiply each valid finite Float32 by $2^k$ to obtain integers
 
 At 32-block size, sums of per-window median whole-window times across three trials were: zlib encode 0.771 s/decode 0.200 s; byte-shuffle+zlib 3.326/0.204 s; XOR+zlib 2.471/1.844 s. Timings include transform, dimensions/mask framing, CRC, compression or decode, but exclude source and file I/O. Separate per-window read times include GDAL `/vsicurl` I/O and source decode. Total analysis/trial elapsed time was 262.50 s.
 
-Codec pins are `zstandard==0.26.0` and `blosc2==4.18.0`; both are installed inside ignored `.venv`. Only modern five-window run was cancelled after quadratic container-index validation; no modern numeric-codec measurements are available. GTiff `COMPRESS` options omit Blosc, but Blosc2 Python API is installed. Prior LERC/LERC_ZSTD requests remain unverified: stored metadata lacks numeric `MAX_Z_ERROR`.
+Codec pins are `zstandard==0.26.0`, `blosc2==4.18.0`, and `pcodec==1.1.0`, installed inside ignored `.venv`. The initial modern five-window attempt failed in adaptive exact dispatch; the resumed final run completed and is recorded below. GTiff `COMPRESS` options still omit Blosc; the Blosc2 Python API is available. LERC/LERC_ZSTD configurations remain unverified because stored metadata lacks numeric `MAX_Z_ERROR`.
 
 ## Priority-1 offline range/receipt replay
 
@@ -129,6 +131,8 @@ Replay covered 9 query families × 4 policies using synthetic bytes/output. All 
 | Reuse | 10 | 11,368,614 | 11,368,614 | 0 | 0 | 11,368,614 | 11,319,462 | 0 |
 | Coalesce | 6 | 11,368,614 | 11,368,614 | 0 | 0 | 0 | 0 | 0 |
 | Block order | 18 | 22,688,076 | 11,368,614 | 11,319,462 | 0 | 0 | 0 | 0 |
+Synthetic regression logs four ordered requests with identities, half-open ranges, status, digest validation, zero retries, and consumers. Source A: unchanged body/digest input 28 B; reuse 16 B and 12 cache-hit B. Reuse saves 12 body B, 12 digest-input B, and one digest check. Outputs match. Source B separately fetches and verifies `[0,8)`. Per-query shared digest values are non-additive references; request records list consumers. Counters are synthetic; physical I/O and real timing remain unknown.
+CLI `/usr/bin/python3 -B range_replay.py`: exit 0; output saved at ignored `.runtime/diagnostics/p1-shared-digest-replay.json`. Tests verify the ordered-fixture values above and independent source-B fetch. CLI retained-trace outputs matched exactly.
 
 Single synthetic sample, no warmup:
 
@@ -144,3 +148,263 @@ Cold run: 10 requests, 11,368,614 B body/cache payload, 11,319,462 cache-hit B. 
 Prior receipt-size targets reproduced under parent-contract-shaped synthetic JSON, consecutive 4 KiB offsets, and the user's assumed 798 B empty-array envelope: 879,434,274 B cumulative, 1,762,650 B last, and 2,097,180 B for 11,890 entries. Full-object digest is explicitly `null`. Separate `compare_strategies()` output reports synthetic values: batches 1,762,853 B; generated 37,603,486 B; retained 4,075,048 B; 2,002 objects; 10,000 records revalidated; 3,001 writes; 2,002 recovery reads. Reported 21.331038946525887× write amplification is calculated from this synthetic model. Physical I/O remains unknown; no production receipt history is claimed.
 
 Decision: adopt this offline replay/accounting harness for further testing; defer cache/coalescing and durable-receipt architecture choices because physical I/O and historical payload timings are unmeasured; reject production-savings claims from synthetic output. No IDEA is complete.
+
+## Priority-2 synthetic query and raw-shard experiment — unqualified
+
+This is an offline synthetic 256×192 Float32 grid in local pixel coordinates. It is not a real TADA sample. Physical I/O was not measured.
+
+| Workload | Threshold | Matches / cells | Match fraction | Scalar sample + mask decoded |
+| --- | ---: | ---: | ---: | ---: |
+| High-match-fraction | -1000 | 46,441 / 49,152 | 94.5% | 245,760 B |
+| Low-match-fraction | 10,000 | 1 / 49,152 | 0.002% | 245,760 B |
+
+Scalar scanned 49,152 cells for each threshold. Flat-block and hierarchy results matched scalar exactly. Each indexed query hashed the full source in process, validating 245,760 B; physical I/O is unknown. Flat-block and hierarchy decoded the same number of sample/mask cells at every size; hierarchy gave no additional cell reduction.
+
+| Leaf/block size | Index B | Build wall/CPU s | High-match flat/hierarchy cells (sample+mask B) | Low-match flat/hierarchy cells (sample+mask B) | Flat blocks touched/pruned, high/low | Hierarchy nodes touched/pruned, high/low |
+| ---: | ---: | ---: | ---: | ---: | --- | --- |
+| 64 | 2,791 | 0.045550 / 0.045471 | 45,056 (225,280 B) | 4,096 (20,480 B) | 12/0; 12/11 | 17/0; 9/6 |
+| 128 | 989 | 0.045872 / 0.045806 | 49,152 (245,760 B) | 16,384 (81,920 B) | 4/0; 4/3 | 5/0; 5/3 |
+| 256 | 390 | 0.044476 / 0.044407 | 49,152 (245,760 B) | 49,152 (245,760 B) | 1/0; 1/0 | 1/0; 1/0 |
+| 512 | 390 | 0.043754 / 0.043753 | 49,152 (245,760 B) | 49,152 (245,760 B) | 1/0; 1/0 | 1/0; 1/0 |
+
+These are local single-run build timings; there was no warmup or median. Query-process lifetime high-water RSS was 818,003,968 B, not operation-local.
+
+Raw shard layouts below are uncompressed. `Independent` stores checksummed records; `Packed` stores a contiguous payload plus an index. Sizes include source version/hash, per-block SHA-256 catalog, manifest, headers, offsets, masks and checksums.
+
+| Block size | Independent / packed complete bytes | Source metadata B | Header B, independent/packed | Index B, independent/packed |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 246,805 / 246,821 | 683 | 26 / 30 | 0 / 348 |
+| 128 | 246,197 / 246,213 | 299 | 26 / 30 | 0 / 124 |
+| 256 | 245,969 / 245,985 | 155 | 26 / 30 | 0 / 40 |
+| 512 | 245,969 / 245,985 | 155 | 26 / 30 | 0 / 40 |
+
+| Polygon | Query cells / matches | Block size | Selected block bytes, independent/packed | Total read bytes, independent/packed | Read amplification, independent/packed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Small | 256 / 160 | 64 | 20,508 / 20,480 | 21,217 / 21,541 | 16.576× / 16.829× |
+| Small | 256 / 160 | 128 | 81,948 / 81,920 | 82,273 / 82,373 | 64.276× / 64.354× |
+| Small | 256 / 160 | 256 | 245,788 / 245,760 | 245,969 / 245,985 | 192.163× / 192.176× |
+| Small | 256 / 160 | 512 | 245,788 / 245,760 | 245,969 / 245,985 | 192.163× / 192.176× |
+| Full with hole/island | 47,980 / 23,174 | 64 | 246,096 / 245,760 | 246,805 / 246,821 | 1.0288× / 1.0288× |
+| Full with hole/island | 47,980 / 23,174 | 128 | 245,872 / 245,760 | 246,197 / 246,213 | 1.0262× / 1.0263× |
+| Full with hole/island | 47,980 / 23,174 | 256 | 245,788 / 245,760 | 245,969 / 245,985 | 1.0253× / 1.0254× |
+| Full with hole/island | 47,980 / 23,174 | 512 | 245,788 / 245,760 | 245,969 / 245,985 | 1.0253× / 1.0254× |
+
+For empty geometry, metadata/header/index are still read; read amplification is `None` because useful-byte denominator is zero. Whole-process high-water RSS for this one-sample shard comparison was 866,635,776 B, not per-query.
+
+Query wall/CPU timings below are one local run per case, with no warmup or median:
+
+| Polygon | Block | Wall s, independent/packed | CPU s, independent/packed |
+| --- | ---: | ---: | ---: |
+| Small | 64 | 0.007714 / 0.007713 | 0.007713 / 0.007713 |
+| Small | 128 | 0.028791 / 0.028737 | 0.028790 / 0.028736 |
+| Small | 256 | 0.084749 / 0.085526 | 0.084726 / 0.085524 |
+| Small | 512 | 0.086345 / 0.084749 | 0.086253 / 0.084694 |
+| Full with hole/island | 64 | 0.195779 / 0.195570 | 0.195617 / 0.195375 |
+| Full with hole/island | 128 | 0.211305 / 0.209831 | 0.211236 / 0.209805 |
+| Full with hole/island | 256 | 0.206205 / 0.205812 | 0.206177 / 0.205674 |
+| Full with hole/island | 512 | 0.209991 / 0.209556 | 0.209599 / 0.209355 |
+
+One-cell update bytes are modeled, not measured. Cell `(250, 190)` changes 5 sample+mask bytes. Separate-object estimate assumes an independent record object plus a shared metadata object; full-container estimates assume each in-memory container is rewritten as one object. No filesystem object or physical write was used.
+
+| Block size | Independent record COW B | Shared metadata COW B | Independent separate-object total B | Independent full-container COW B | Packed full-container COW B |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 20,508 | 709 | 21,217 | 246,805 | 246,821 |
+| 128 | 40,988 | 325 | 41,313 | 246,197 | 246,213 |
+| 256 | 245,788 | 181 | 245,969 | 245,969 | 245,985 |
+| 512 | 245,788 | 181 | 245,969 | 245,969 | 245,985 |
+
+Decision: keep flat summaries for further tests; defer the k² hierarchy because it showed no synthetic cell-decoding advantage; retain both shard layouts only as synthetic candidates. Proposed grouping name: Intelligent Slicing & Data Pruning. No P2 qualification or format selection; no LAB ID or IDEA added, and no existing IDEA is marked complete.
+
+## Increment 3 — final resumed five-window numerical screen
+
+Final result is status `completed`, `verified=true`, run ID `a46a5dd2cd6f489786e0a13908b60550`. HEAD validators matched before/after, and all five expected sample/mask hashes validated. The earlier failed attempt `7c237ecc412b4c13bebd2d474e51f843` had already fetched Currie block, Currie no-data, and Whitemark. The final run reused their validated prepared bytes and fetched only Kunanyi and Hobart once each; no window was fetched twice and no statewide read occurred.
+
+The final attempt promoted only to `increment3-specialized-numeric-evidence.json`; the preliminary `increment3-numeric-evidence.json` remains separate. Prepared raw Float32 and mask bytes, per-window hash/version manifest, and successful per-candidate results are under the ignored run-specific prepared directory.
+
+Initial candidate screening is labeled as a warm-up/round-trip preflight; its diagnostic timings are not timing medians. Raw/mask inputs remain resident in each worker; no disk/network cache is used inside worker loops. Every candidate has three timed repeats at block size 256. Other sizes are single screening samples, not medians; selected best-fixed and adaptive finalists also received repeats at other sizes.
+
+Complete container bytes summed across the five windows:
+
+| Candidate | 32 | 64 | 128 | 256 | 512 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| zlib | 26,630,663 | 26,352,103 | 26,500,723 | 26,794,319 | 27,068,128 |
+| byte-shuffle+zlib | 22,165,715 | 21,432,131 | 20,922,749 | 20,851,969 | 20,875,434 |
+| xor-previous+zlib | 25,194,468 | 24,569,867 | 24,450,804 | 24,443,683 | 24,496,550 |
+| zstd | 26,723,185 | 26,553,195 | 26,816,022 | 27,000,438 | 27,172,715 |
+| byte-shuffle+zstd | 22,348,637 | 21,801,535 | 21,775,635 | 21,142,181 | 21,144,570 |
+| xor-previous+zstd | 24,584,150 | 23,990,041 | 23,801,398 | 23,952,416 | 23,807,435 |
+| xor-horizontal+zstd | 24,722,419 | 24,054,247 | 23,827,041 | 23,959,643 | 23,807,564 |
+| xor-vertical+zstd | 24,566,177 | 23,887,750 | 23,645,372 | 23,776,625 | 23,607,773 |
+| blosc2-zstd | 26,986,920 | 26,614,974 | 26,819,946 | 26,997,744 | 27,199,361 |
+| blosc2-shuffle+zstd | 21,999,663 | 21,231,535 | 20,975,841 | 20,848,167 | 20,916,752 |
+| blosc2-bitshuffle+zstd | 22,672,875 | 21,854,004 | 21,986,561 | 21,400,771 | 21,424,961 |
+| pco | 19,328,404 | 18,660,297 | 18,375,847 | 18,385,947 | 18,478,640 |
+| numeric-exact+fallback | 23,085,465 | 23,499,294 | 24,353,959 | 25,485,468 | 26,582,772 |
+| adaptive-best-per-block | 19,323,267 | 18,657,473 | 18,367,763 | 18,377,055 | 18,472,278 |
+
+Pco used version 1.1.0, `f32`, compression level 8, auto mode/delta, exactly one page per block, and byte-shuffle+zstd fallback only on bitwise mismatch. It accepted every block exactly and used no fallback. Across all five windows, accepted block counts at 32/64/128/256/512 were 6,656/1,664/416/104/37. Complete frame/container sizes include Pco header/meta/page, masks, dimensions, indexes, and checksums. Pco at size 256 totaled 18,385,947 B, above the existing five-window Predictor3+ZSTD GeoTIFF baseline of 13,457,900 B. This is benchmark evidence only, not a format selection or qualification.
+
+The matrix took 708.16 s including source reads and workers. Full worker logs, attempt/candidate outputs, and prepared inputs remain in ignored run-scoped diagnostics storage.
+
+Source ETag remained `"5a34ece2ace7a74a7f0bf4c8a868acc3-5672"`; Last-Modified remained `Wed, 29 Nov 2023 03:50:05 GMT`; Content-Length remained 95,158,170,064 B. All five expected sample/mask window hashes matched. Prepared reuse was Currie 512 block, Currie no-data window, and Whitemark pilot window. Kunanyi/Mt Wellington and Hobart urban-coordinate DEM were fetched once in the resumed run; the first three were not fetched again.
+
+All 14 candidate categories completed across five windows without worker failures. The initial warm-up/preflight was one pass for each candidate × window × block size (350 passes), including exact container/index round-trip validation. At block size 256, every candidate/window had three timing trials; selected fixed finalists repeated at other sizes and adaptive repeated at all sizes. Other candidate/block-size results are single screening samples, not medians. Sample/mask inputs were resident in worker memory; worker loops used no disk/network cache.
+
+The numeric-exact+fallback candidate accepted 5,761 blocks and rejected 1,235 across all windows and block sizes. Every rejection was due to masked, non-finite, or negative-zero samples. Fallback counts by block size 32/64/128/256/512 were: ZSTD 746/170/36/0/0; Pco 133/51/18/18/7; Blosc2 shuffle 1/5/11/4/1; byte-shuffle+ZSTD 11/10/1/0/0; XOR horizontal+ZSTD 3/2/2/0/0; XOR vertical+ZSTD 0/3/0/0/0; byte-shuffle+zlib 1/1/0/0/0. Pco itself was bitwise exact for every tested block and had zero fallbacks.
+
+At block size 256, table reports median per-window 3-trial encode wall/CPU and decode wall seconds; RSS is maximum child-process high-water RSS across the five windows (KiB). It includes worker interpreter/input/container buffers, not parent GDAL RSS.
+
+| Candidate | Complete bytes | Encode wall / CPU s | Decode wall s | Worker peak RSS KiB |
+| --- | ---: | ---: | ---: | ---: |
+| zlib | 26,794,319 | 0.246046 / 0.245949 | 0.031137 | 173,556 |
+| byte-shuffle+zlib | 20,851,969 | 0.784046 / 0.783050 | 0.021404 | 173,812 |
+| xor-previous+zlib | 24,443,683 | 0.965625 / 0.921069 | 0.434689 | 174,068 |
+| zstd | 27,000,438 | 0.013539 / 0.013469 | 0.008637 | 174,068 |
+| byte-shuffle+zstd | 21,142,181 | 0.689848 / 0.689457 | 0.009328 | 174,068 |
+| xor-previous+zstd | 23,952,416 | 0.418955 / 0.418569 | 0.412155 | 174,068 |
+| xor-horizontal+zstd | 23,959,643 | 0.522070 / 0.521550 | 0.689267 | 174,068 |
+| xor-vertical+zstd | 23,776,625 | 0.486326 / 0.486003 | 0.690731 | 174,324 |
+| blosc2-zstd | 26,997,744 | 0.023011 / 0.023009 | 0.008735 | 174,324 |
+| blosc2-shuffle+zstd | 20,848,167 | 0.046972 / 0.046942 | 0.004709 | 174,324 |
+| blosc2-bitshuffle+zstd | 21,400,771 | 0.040196 / 0.040196 | 0.006821 | 174,324 |
+| pco | 18,385,947 | 0.073763 / 0.073621 | 0.007297 | 174,580 |
+| numeric-exact+fallback | 25,485,468 | 3.078568 / 3.061928 | 3.002230 | 216,948 |
+| adaptive-best-per-block | 18,377,055 | 0.074364 / 0.074284 | 0.007220 | 175,092 |
+
+Evidence promotion succeeded only to `increment3-specialized-numeric-evidence.json`; the preliminary `increment3-numeric-evidence.json` was not overwritten. No format was selected or qualified; Pco and other codecs remain experimental.
+
+## External FPcompress CPU experiment — separate, unqualified
+
+Source was pinned to commit `97f037249bd28682bfd83462ea1129e14df36d81` (BSD-3-Clause). The experiment used the five already prepared and hash-verified windows; no network access. One unmeasured warm-up ran per codec/window, followed by three measured compression/decompression trials per codec/window. All 30 measured Float32 decodes were bitwise exact; masks remained separate and unchanged.
+
+All four local CPU binaries compiled successfully and were used by the measured trials. The retained command record has exact invocations; its local absolute output prefix is omitted here:
+
+```sh
+OMP_NUM_THREADS=1 g++ -O3 -march=native -fopenmp -I. -std=c++17 -o <run-local>/bin/ratio-cpu-compress.exe ratio-compressor-single.cpp
+OMP_NUM_THREADS=1 g++ -O3 -march=native -fopenmp -I. -std=c++17 -o <run-local>/bin/ratio-cpu-decompress.exe ratio-decompressor-single.cpp
+OMP_NUM_THREADS=1 g++ -O3 -march=native -fopenmp -I. -std=c++17 -o <run-local>/bin/speed-cpu-compress.exe speed-compressor-single.cpp
+OMP_NUM_THREADS=1 g++ -O3 -march=native -fopenmp -I. -std=c++17 -o <run-local>/bin/speed-cpu-decompress.exe speed-decompressor-single.cpp
+```
+
+Observed build requirements were `g++`, C++17, OpenMP, and the recorded `-O3 -march=native` flags. The compiler version and compile duration were not retained. Only this Linux x86_64 CPU build was tested; portable-build, maintenance, and cross-platform claims remain unassessed.
+
+FPcompress streams include their header: a uint32 raw byte count plus one uint16 size entry per 16 KiB chunk. Header bytes below include the size table (4 + 2×chunk count); there were no checksum/trailer or outer Lab-container bytes. Raw masks and per-window JSON were counted separately. The 6,799 B prepared manifest was counted once in aggregate totals.
+
+| Window | Chunks | Header B | Raw mask B | Window JSON B | SPratio stream B | SPratio window complete B | SPspeed stream B | SPspeed window complete B |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Currie 512 block | 64 | 132 | 262,144 | 862 | 604,975 | 867,981 | 692,820 | 955,826 |
+| Currie no-data window | 400 | 804 | 1,638,400 | 878 | 3,448,175 | 5,087,453 | 4,400,740 | 6,040,018 |
+| Whitemark pilot window | 400 | 804 | 1,638,400 | 879 | 2,537,263 | 4,176,542 | 3,653,332 | 5,292,611 |
+| Kunanyi/Mt Wellington | 400 | 804 | 1,638,400 | 810 | 3,007,091 | 4,646,301 | 3,433,828 | 5,073,038 |
+| Hobart urban-coordinate DEM | 400 | 804 | 1,638,400 | 843 | 3,931,508 | 5,570,751 | 4,418,500 | 6,057,743 |
+
+Window-complete size is stream + raw mask + window JSON. Including the shared manifest once, SPratio totaled 20,355,827 B and SPspeed 23,426,035 B. The raw sample + mask + per-window JSON + shared-manifest baseline was 34,089,791 B.
+
+| Mode | Window | Codec encode/decode median s | External user CPU median s | Compress/decompress RSS median KiB |
+| --- | --- | ---: | ---: | ---: |
+| SPratio | Currie 512 block | 0.001848 / 0.002232 | 0.00 / 0.00 | 5,872 / 4,432 |
+| SPratio | Currie no-data window | 0.012053 / 0.014797 | 0.01 / 0.02 | 21,940 / 12,532 |
+| SPratio | Whitemark pilot window | 0.011409 / 0.014091 | 0.01 / 0.02 | 21,944 / 11,668 |
+| SPratio | Kunanyi/Mt Wellington | 0.010528 / 0.013366 | 0.00 / 0.02 | 21,992 / 12,120 |
+| SPratio | Hobart urban-coordinate DEM | 0.013039 / 0.014567 | 0.01 / 0.02 | 21,932 / 13,016 |
+| SPspeed | Currie 512 block | 0.001159 / 0.001252 | 0.00 / 0.00 | 5,832 / 4,452 |
+| SPspeed | Currie no-data window | 0.007781 / 0.007873 | 0.00 / 0.00 | 21,996 / 13,472 |
+| SPspeed | Whitemark pilot window | 0.007390 / 0.007938 | 0.00 / 0.01 | 21,936 / 12,748 |
+| SPspeed | Kunanyi/Mt Wellington | 0.007053 / 0.007792 | 0.00 / 0.01 | 21,972 / 12,540 |
+| SPspeed | Hobart urban-coordinate DEM | 0.007881 / 0.008020 | 0.00 / 0.01 | 21,892 / 13,500 |
+External OS wall time, taken from per-trial `elapsed_s` values and separate from codec-internal times:
+
+| Mode | Stage | Samples | Median s | Min s | Max s |
+| --- | --- | ---: | ---: | ---: | ---: |
+| SPratio | Compress | 15 | 0.02 | 0.00 | 0.03 |
+| SPratio | Decompress | 15 | 0.03 | 0.00 | 0.04 |
+| SPspeed | Compress | 15 | 0.02 | 0.00 | 0.02 |
+| SPspeed | Decompress | 15 | 0.02 | 0.00 | 0.02 |
+
+The external OS timer is quantized to 0.01 s; 0.00 means below reported resolution, not zero work.
+
+Only this Linux x86_64 CPU run was tested. External user CPU values are rounded to 0.01 s by the runner; codec encode/decode medians are separate. The stream was decoded as a whole window; chunk random access was not verified. Build/compile, maintenance, portable-build, cross-platform performance, and platform-support claims remain unassessed. This external CPU experiment is separate from the indexed Lab container sizes above; it does not select or qualify a format.
+
+### Prepared-window random-read comparison — preliminary
+
+Prepared Currie no-data window: 1,280×1,280; grid `[130110,55654,1280,1280]`. Verified sample SHA-256 `05209bd9e5794a065537bdf78f9f15c5309a37f891c852fa376f3ee9e384e777` and mask SHA-256 `03bb5c476482d2f45b56d636f082664e92c205f68258c8bb55309f1f9fb96726`. Compared 512×512 Pco indexed frames with tiled 512×512 GTiff Predictor 3 + ZSTD in `/vsimem`. Read all nine blocks: four full, four side-edge partial, one corner partial. One warm-up, then three randomized trials with seed 3407.
+
+| Representation | Complete bytes | Build wall / CPU s | Index/open wall s | Query latency min / median-of-block-medians / max ms | Median trial throughput B/s | Derived sample-mask equivalents/s | Full restore wall s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pco indexed container | 4,750,769 | 0.281578 / 1.475137 | 0.002686 index validation | 0.328 / 0.601 / 2.287 | 1,025,637,174 | 205,127,434.7311511 | 0.020566 |
+| GTiff Predictor 3 + ZSTD | 3,427,727 | 0.173635 / 0.172395 | 0.000161 open | 0.032 / 0.074 / 0.133 | 12,196,665,014 | 2,439,333,002.8948402 | 0.010270 |
+
+Pco container: 62 B header, 1,698 B metadata, 252 B index, 4 B global checksum. Result JSON contains each block's latency min/median/max and exactness hashes. Both full restores were sample-bitwise exact and mask-exact. Sample-mask equivalents/s equal median trial bytes/s divided by 5 B per equivalent (4 B Float32 sample + 1 B mask); derived, not an independent timing. Queries used warm in-memory data (`/vsimem`); physical I/O and cold-cache behavior are unknown. RSS was not measured. Keep harness for further testing; defer format choice; reject production-I/O claims.
+
+Command from `projects/LAB-001`: `timeout --signal=TERM 180s .venv/bin/python -B .runtime/diagnostics/p3-random-access/experiment.py > .runtime/diagnostics/p3-random-access/stdout.log 2> .runtime/diagnostics/p3-random-access/stderr.log` (exit 0; status in `.runtime/diagnostics/p3-random-access/terminal-status.txt`). Script: `.runtime/diagnostics/p3-random-access/experiment.py`; JSON: `.runtime/diagnostics/p3-random-access/result.json`. No network or new dependency. P3 remains exploratory and unqualified; no IDEA complete, no format selected.
+
+## P6 synthetic telemetry pilot — preliminary, unqualified
+
+Attempts 01–04 failed on harness defects. Attempt 05 query metrics were invalidated because missing finite values, including masked record 46 (11.28), were counted. Attempt 06 added a mask guard but stopped on an unsupported hard-coded expected count. Attempt 07 used an independent scalar reference and asserted that changing every masked sample to 1,000,000 leaves threshold counts and window summaries unchanged. Both checks passed; all candidate and fused query paths matched the independent answers.
+
+| Representation | Complete B | Retained last 25% B | Encode wall/CPU median ms | Decode wall/CPU median ms | Query wall/CPU median ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Compressed JSONL | 144,819 | 37,159 | 56.433 / 56.411 | 52.290 / 52.290 | 8.851 / 8.850 |
+| CLP-style template/variable prototype | 129,618 | 34,535 | 47.826 / 47.825 | 41.923 / 41.902 | 8.266 / 8.265 |
+| Separate Float32 + mask stream | 121,314 | 33,337 | 57.177 / 57.177 | 46.325 / 46.326 | 7.972 / 7.970 |
+
+Attempt 07 used one warm-up and three measured trials. Encode/decode/query throughput medians (records/s): JSONL 106,320 / 114,745 / 677,914; template 125,455 / 143,119 / 725,850; numeric 104,937 / 129,519 / 752,676. Min/median/max wall and CPU values are in the attempt-07 result JSON. The corrected independent answers: threshold 3.5 returned 2,345 samples / 2,345,000,000,000 ns; incident search found one record; twelve window summaries were emitted. All candidate index sizes are zero; every query scans records.
+
+The prototype uses 64 templates, a 602 B compressed dictionary, a 129,000 B variable stream, 6,000 unique IDs (54,000 raw ID bytes), and 11,060 B of template-code tokens. Metadata-only incident search skipped 32 template IDs, 3,000 rows, and 484,490 variable bytes; its one-match result was unchanged. Late/fused query wall/CPU medians (ms): JSONL 43.752 / 43.751; template 41.744 / 41.721; numeric 50.664 / 43.855. Each matched the scalar reference without materializing full records. The self-reported 1,010,651,136 B whole-process RSS remains unverified and excluded from conclusions.
+
+Attempt-05 artifacts remain under `projects/LAB-001/.runtime/diagnostics/p6-telemetry/attempt-05/`; attempt 06 failure logs and attempt-07 command/stdout/stderr/status/result are preserved in their respective directories. P6 remains open and unqualified; retain these as synthetic controls, defer architecture/CLP decisions, and make no operational or AI inference.
+
+### Actual CLP `clp-s` candidate — synthetic-only, not CLP qualification
+
+CLP v0.14.1 (Apache-2.0) was extracted project-locally and used with local OpenSSL 1.1 via `LD_LIBRARY_PATH`; no system install occurred. Security coverage was not assessed. For the original 6,000-record, 1,795,478 B fixture, three complete archive+metadata sizes were 84,206/84,208/84,210 B. Compress wall/CPU trials: 0.13/0.14/0.31 s and 0.03/0.03/0.03 s; search: 0.02/0.02/0.02 s and 0.01/0.01/0.01 s; decompress: 0.02/0.02/0.03 s and 0.01/0.02/0.02 s. Search returned 3,000 CURRENT matches. CLP event order was not preserved, but record_id restored all 6,000 records exactly, including Float32 bits and masks.
+
+The separate numeric-value variant used 6,000 records and 1,949,898 B of input; three archives were 102,138/102,138/102,139 B. Query `value > 3.5 AND value_present: true` matched exactly 2,345 IDs from the scalar reference. CLP itself provides no index or ordered storage in this experiment. Physical I/O and energy were not measured. P6 remains open and unqualified; no format or IDEA was selected.
+
+## P7 exact-reuse/delta pilot — blocked
+
+The required two-version base/target pair was absent from the Lab-only inventory already recorded for P4. No exact reuse, delta, Preflate, or VCDIFF experiment ran. P7 remains open; no parent data was accessed.
+
+## P8 scalar embedded pilot — synthetic, unqualified
+
+Four deterministic channels, each with 2,048 signed Int32 samples (8,192 total; seed 8807), include missing-value masks, resets, `INT32_MIN`/`INT32_MAX`, and a full-range signed delta. One warm-up and three measured trials covered each encode/decode path. Both representations round-tripped exactly; simulated interruption/resume after seven 128-sample chunks reconstructed the original bytes.
+
+| Representation | Complete bytes | Encode wall / CPU median s | Decode wall / CPU median s | Encode / decode samples/s median | First chunk readiness median ms | Resume suffix bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Raw Int32 + mask/reset | 50,064 | 0.001861 / 0.001861 | 0.004753 / 0.004753 | 4,403,016 / 1,723,389 | 0.0300 | 44,574 |
+| Block-local delta + signed varint | 35,389 | 0.005045 / 0.005045 | 0.007993 / 0.007993 | 1,623,772 / 1,024,898 | 0.0945 | 30,854 |
+
+The delta encoding saved 14,675 B (29.3%) on fixture. Complete sizes include 16 B global header, 64 × 14 B chunk headers, and 16,384 B mask/reset metadata; sample payloads 32,768 B raw and 18,093 B delta-varint. Complete bytes only simulated radio-byte proxy. Peak RSS is unknown; the script self-reported 1,087,868,928 B for the whole process, but this value is unverified and excluded from conclusions. First-chunk readiness local encode time, not radio readiness.
+
+Command from `projects/LAB-001`: `timeout --signal=TERM 180s .venv/bin/python -B .runtime/diagnostics/p8-embedded/experiment.py > .runtime/diagnostics/p8-embedded/stdout.log 2> .runtime/diagnostics/p8-embedded/stderr.log` (exit 0). Scalar raw/delta results above remain unchanged. Sprintz source at pinned upstream commit `a056cdb67d049669875ab5487359aca99ae873ea` is Apache-2.0 and was manually compiled with g++ 13.3.0 on x86_64; upstream does not document/support Linux. The first ASan-instrumented scalar 8-bit probe found an 8-byte heap write past a 1-byte allocation in `sprintz_decompress_delta_8b` at `cpp/Compress/sprintz_delta_lowdim.cpp:510`, allocated at line 477. Reject this decoder path for memory safety; no further executions. Artifacts are under `.runtime/diagnostics/p8-sprintz/`; no source or generated binary was committed. P8 qualification, S3 behavior, flash footprint, actual radio latency, and hardware energy remain open/unknown. No hardware or flashing was used; no architecture selected.
+
+## P9 seasonal detector pilot — synthetic, unqualified
+
+The deterministic 90-day hourly trace has 2,160 samples; its 24-hour profile was fit only on the first 60 days. The held-out 30 days include drift, 53 missing samples, four resets, two unusual-day events, and eight known anomaly hours. All four representations restored the complete Int32 values, masks, and reset flags exactly before detector scoring. Their held-out decision hashes matched.
+
+| Representation | Complete B | Encode wall/CPU median ms | Decode wall/CPU median ms | Query wall/CPU median ms | Encode/decode samples/s | TP/FP/FN; event delay h |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Raw + Zstandard | 3,414 | 0.295 / 0.296 | 0.218 / 0.219 | 0.185 / 0.185 | 7,312,466 / 9,894,731 | 8/0/0; 0,0 |
+| Delta + Zstandard | 2,625 | 1.128 / 1.128 | 1.327 / 1.327 | 0.189 / 0.190 | 1,914,705 / 1,627,717 | 8/0/0; 0,0 |
+| XOR + Zstandard | 3,611 | 0.635 / 0.635 | 1.064 / 1.064 | 0.192 / 0.192 | 3,403,633 / 2,030,787 | 8/0/0; 0,0 |
+| Seasonal residual + Zstandard | 2,708 | 0.479 / 0.479 | 0.613 / 0.614 | 0.184 / 0.184 | 4,511,212 / 3,520,868 | 8/0/0; 0,0 |
+
+Each candidate used one warm-up and three measured trials. Min/median/max wall and CPU values are in the result JSON. A late/fused seasonal-residual path computed the same detector decisions without restoring the full trace: setup wall/CPU median 0.003305/0.003356 ms; query wall/CPU median 0.169/0.169 ms. GNU `time -v` reported 16,004 KiB peak RSS for the whole timed command, not per representation.
+
+This is synthetic warm in-process evidence, not CURRENT/SYNAPSE data, an operational control or AI claim. No real-data or anomaly-performance inference is supported. Keep P9 open and unqualified; retain candidates as controls and defer architecture selection. The run used existing Zstandard 0.26.0 only; no new dependency.
+
+Command from `projects/LAB-001`: `/usr/bin/time -v timeout --signal=TERM 180s sh -c '.venv/bin/python -B .runtime/diagnostics/p9-seasonal/experiment.py > .runtime/diagnostics/p9-seasonal/stdout.log 2> .runtime/diagnostics/p9-seasonal/stderr.log'` (exit 0). Script, command, stdout/stderr, result JSON, status, and RSS output are preserved in `.runtime/diagnostics/p9-seasonal/`.
+
+## P10 numeric-exact profile — one accepted prepared block
+
+The prepared Currie 512×512 input passed sample/mask SHA-256 validation. One accepted 256×256 block at `(0,0)` (65,536 valid samples; block SHA-256 `ebf463a99b786f092806f0916104c29a1613c20f46460de76966dd580157fab9`) was encoded and decoded with `numeric_exact` and Pco on identical bytes/mask. Both round-tripped bitwise exactly. One warm-up and three timed trials were separate from one cProfile encode and decode.
+
+| Candidate | Complete block bytes | Encode wall / CPU median ms | Decode wall / CPU median ms | Encode / decode samples/s |
+| --- | ---: | ---: | ---: | ---: |
+| numeric_exact + external raw mask | 286,751 | 201.732 / 201.235 | 201.203 / 201.069 | 324,867 / 325,721 |
+| Pco frame (mask included) | 211,918 | 2.863 / 2.863 | 0.285 / 0.285 | 22,893,473 / 230,139,840 |
+
+The exact frame alone was 221,215 B plus 65,536 B external mask; Pco included its mask in the frame. cProfile cumulative hotspots were `_pack_unsigned` (0.221 s encode), `_unpack_unsigned` (0.238 s decode), and `_predict`/`_inverse` (0.037/0.036 s); profile-instrumented times are not the timed medians. Min/max trial values and full top-function tables are in `.runtime/diagnostics/p10-profile/result.json` and `numeric_exact_cprofile.txt`.
+
+Context: existing five-window 256-block screening reported Pco at 18,385,947 B, 0.073763 s encode, 0.007297 s decode; `numeric-exact+fallback` at 25,485,468 B, 3.078568 s encode, 3.002230 s decode. That fallback candidate was not selected. The one-block slow path is unselected and uncompetitive; no end-to-end deployed hotspot justifies native optimization. P10 is profiling evidence only; no native build, format selection, or IDEA completion.
+
+Command from `projects/LAB-001`: `timeout --signal=TERM 120s .venv/bin/python -B .runtime/diagnostics/p10-profile/experiment.py` (exit 0). Script, command, stdout/stderr, binary profiles, text profile, JSON, and status are under `.runtime/diagnostics/p10-profile/`. No network or new dependency.

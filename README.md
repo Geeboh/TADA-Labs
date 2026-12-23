@@ -25,25 +25,32 @@ The [42 approved research items](projects/LAB-002/ROADMAP.md) cover IDEA-042A–
 - [LAB-001 Roadmap](projects/LAB-001/ROADMAP.md) — phased, verification-driven execution.
 - [OMP Kickoff](prompts/00-OMP-KICKOFF.md) — inspect, reconcile, plan and build.
 ## Development
-Prerequisites: Python 3 and OSGeo GDAL Python bindings. The current host uses GDAL 3.13.3 and needs no extra package install. Portable bootstrap for a clean host is not yet specified. Optional local-source configuration uses `LAB001_SOURCE_ROOT`; the current benchmark uses the documented remote DEM URL.
 
-Verify GDAL:
+Prerequisites: CPython 3.12 on Linux x86_64 with system OSGeo GDAL Python bindings. Keep system GDAL and NumPy unchanged; use one ignored LAB-001 environment with system packages visible.
+
 ```sh
-python3 -c 'from osgeo import gdal; print(gdal.VersionInfo("--version"))'
+/usr/bin/python3 -m venv --system-site-packages projects/LAB-001/.venv
+projects/LAB-001/.venv/bin/python -m pip install -r projects/LAB-001/requirements.txt -c projects/LAB-001/requirements.lock
+projects/LAB-001/.venv/bin/python -c 'from osgeo import gdal; import numpy; print(gdal.VersionInfo("--version"), numpy.__version__)'
 ```
 
-Run source tests:
+`requirements.txt` pins direct codec dependencies. `requirements.lock` constrains the audited Python 3.12/Linux x86_64 runtime closure; system GDAL 3.13.3 and NumPy 2.5.4 remain visible and unchanged. `LAB001_SOURCE_ROOT` remains optional; the bounded benchmark reads only its five documented remote windows.
+
+Run tests and the existing GeoTIFF baseline with the project environment:
+
 ```sh
-(cd projects/LAB-001 && python3 -m unittest -v)
+(cd projects/LAB-001 && ../../projects/LAB-001/.venv/bin/python -m unittest discover -v)
+projects/LAB-001/.venv/bin/python projects/LAB-001/benchmark.py
 ```
 
-Run bounded benchmark:
+Run the new five-window numerical screen:
+
 ```sh
-python3 projects/LAB-001/benchmark.py
+projects/LAB-001/.venv/bin/python projects/LAB-001/numeric_benchmark.py --limit-windows=1
+projects/LAB-001/.venv/bin/python projects/LAB-001/numeric_benchmark.py
 ```
 
-The benchmark reads small remote windows and uses Lab-temporary outputs. `completed_unqualified` returns exit code 2 (trial completed, qualification incomplete); exit 0 means this run's checks passed; it does not establish full benchmark qualification. Exit 1 means failure.
-
+The first command is a one-window smoke; the second reads each of the five bounded windows once. Existing GeoTIFF `completed_unqualified` returns exit code 2 when a trial completes without qualification. Exit 0 means its checks passed; it does not establish full benchmark qualification. Exit 1 means failure.
 ## Working principles
 
 Preserve durable progress, observable execution, reproducible benchmarks, recovery-aware design, resource-conscious development, and isolated repositories. Keep the original IDEA number alongside the internal LAB project identifier. A lab result is not automatically a TADA implementation or release.

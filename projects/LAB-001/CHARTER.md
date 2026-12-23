@@ -36,7 +36,7 @@ None is preselected. Source-format independence, optimized GeoTIFF compatibility
 
 ## Approval context and evidence state
 
-Approval record: IDEA-034A–P and capability titles and priorities supplied in TADA Labs on 22 December 2026. Standards record: 66 foundational and 15 UI standards (81 total); STD-51–66 cover this architecture. Verify current TADA standards text before claiming implementation conformance.
+Approval record: IDEA-034A–P and capability titles and priorities supplied in TADA Labs on 22 December 2026. At the time of approval, the standards record was 66 foundational and 15 UI standards (81 total), with STD-51–66 cited as the architectural foundation. Verify current TADA standards text before claiming implementation conformance. See the [founding approval and reconciliation](FOUNDING-RECONCILIATION.md) for the owner-supplied source extract and review record.
 
 Previous source links: [discussion one](https://chatgpt.com/s/t_6b29eb2952908191b07db7dce74f2964) and [discussion two](https://chatgpt.com/s/t_6b29eaf353a88191abc0d7f97e4120bf).
 

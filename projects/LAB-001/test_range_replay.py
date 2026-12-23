@@ -29,6 +29,74 @@ class RangeReplayTests(unittest.TestCase):
                           a["overlapping_body_bytes"] + b["overlapping_body_bytes"]), (36, 24, 12))
         self.assertEqual(len(b["cache"]), 2)
         self.assertEqual(b["queries"][0]["identity"], newer)
+    def test_ordered_requests_digest_work_reuse_and_source_identity_partition(self):
+        queries = ((0, 8), (4, 12), (0, 8), (16, 20))
+        ids = ("A0", "A1", "A2", "A3")
+        unchanged = replay(queries, self.identity, "unchanged", query_ids=ids)
+        self.assertEqual((unchanged["successful_body_bytes"], unchanged["digest_input_bytes"],
+                          unchanged["unique_fetched_bytes"], unchanged["overlapping_body_bytes"]),
+                         (28, 28, 16, 12))
+        self.assertEqual((unchanged["digest_checks"], unchanged["requests"]), (4, 4))
+        self.assertEqual(
+            [(request["requested_range"], request["returned_range"],
+              request["consuming_query_ids"], request["status"], request["retry_count"],
+              request["validation_result"])
+             for request in unchanged["request_records"]],
+            [([start, end], [start, end], [query_id], 206, 0, "verified")
+             for (start, end), query_id in zip(queries, ids)],
+        )
+        self.assertEqual(
+            [(item["request_count"], item["body_bytes"], item["shared_digest_input_bytes"],
+              item["cache_hit_bytes"], item["delivered_bytes"])
+             for item in unchanged["per_query_counters"]],
+            [(1, 8, 8, 0, 8), (1, 8, 8, 0, 8), (1, 8, 8, 0, 8), (1, 4, 4, 0, 4)],
+        )
+
+        reused = replay(queries, self.identity, "reuse", query_ids=ids)
+        self.assertEqual(reused["results"], unchanged["results"])
+        self.assertEqual((reused["successful_body_bytes"], reused["digest_input_bytes"],
+                          reused["unique_fetched_bytes"], reused["cache_hit_bytes"]),
+                         (16, 16, 16, 12))
+        self.assertEqual((reused["digest_checks"], reused["requests"]), (3, 3))
+        self.assertEqual(
+            [(request["requested_range"], request["returned_range"],
+              request["consuming_query_ids"])
+             for request in reused["request_records"]],
+            [([0, 8], [0, 8], ["A0"]), ([8, 12], [8, 12], ["A1"]),
+             ([16, 20], [16, 20], ["A3"])],
+        )
+        self.assertEqual(
+            [(item["request_count"], item["body_bytes"], item["shared_digest_input_bytes"],
+              item["cache_hit_bytes"], item["delivered_bytes"])
+             for item in reused["per_query_counters"]],
+            [(1, 8, 8, 0, 8), (1, 4, 4, 4, 8), (0, 0, 0, 8, 8), (1, 4, 4, 0, 4)],
+        )
+        self.assertEqual(unchanged["successful_body_bytes"] - reused["successful_body_bytes"], 12)
+        self.assertEqual(unchanged["digest_input_bytes"] - reused["digest_input_bytes"], 12)
+
+        source_b = Identity("synthetic", "source-B", "etag-B", self.identity.object_bytes)
+        result_b = replay(((0, 8),), source_b, "reuse", cache=reused["cache"],
+                          query_ids=("B0",))
+        self.assertEqual(result_b["results"], [unchanged["results"][0]])
+        self.assertEqual((result_b["requests"], result_b["digest_checks"],
+                          result_b["digest_input_bytes"], result_b["cache_hit_bytes"]),
+                         (1, 1, 8, 0))
+        self.assertEqual(result_b["request_records"][0]["source_identity"]["etag"], "etag-B")
+        self.assertEqual(result_b["request_records"][0]["validation_result"], "verified")
+
+    def test_coalesced_query_digest_costs_are_shared_and_non_additive(self):
+        result = replay(((0, 8), (8, 16)), self.identity, "coalesce",
+                        query_ids=("left", "right"))
+        self.assertEqual((result["digest_input_bytes"], result["digest_checks"]), (16, 1))
+        self.assertEqual(result["request_records"][0]["requested_range"], [0, 16])
+        self.assertEqual(result["request_records"][0]["consuming_query_ids"], ["left", "right"])
+        self.assertEqual(
+            [(query["shared_digest_input_bytes"], query["shared_digest_checks"])
+             for query in result["per_query_counters"]],
+            [(16, 1), (16, 1)],
+        )
+        self.assertIn("non-additive", result["per_query_digest_scope"])
+
     def test_reuse_fetches_only_uncovered_gaps_and_reports_delivery(self):
         queries = ((0, 8), (4, 12))
         cold = replay(queries, self.identity, "reuse")
@@ -72,6 +140,15 @@ class RangeReplayTests(unittest.TestCase):
             self.assertEqual(result["unique_fetched_bytes"], 0)
             self.assertEqual(result["useful_unique_fetched_bytes"], 0)
             self.assertEqual(result["failed_transfer_bytes"], len(response.body))
+            self.assertEqual(result["per_query_counters"][0]["body_bytes"], 0)
+            self.assertEqual(len(result["request_records"]), 1)
+            self.assertEqual(result["request_records"][0]["retry_count"], 0)
+            if response.digest == "0" * 64:
+                self.assertEqual((result["digest_checks"], result["digest_input_bytes"]), (1, 8))
+                self.assertEqual(result["request_records"][0]["validation_result"],
+                                 "rejected: range body digest mismatch")
+            else:
+                self.assertEqual((result["digest_checks"], result["digest_input_bytes"]), (0, 0))
             self.assertEqual(result["failed_attempted_range_bytes"], 8)
             self.assertEqual(result["physical_io_bytes"], None)
             self.assertEqual(result["cache"][identity], [])
