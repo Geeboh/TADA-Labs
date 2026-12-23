@@ -324,3 +324,16 @@ External OS wall time, taken from per-trial `elapsed_s` values and separate from
 The external OS timer is quantized to 0.01 s; 0.00 means below reported resolution, not zero work.
 
 Only this Linux x86_64 CPU run was tested. External user CPU values are rounded to 0.01 s by the runner; codec encode/decode medians are separate. The stream was decoded as a whole window; chunk random access was not verified. Build/compile, maintenance, portable-build, cross-platform performance, and platform-support claims remain unassessed. This external CPU experiment is separate from the indexed Lab container sizes above; it does not select or qualify a format.
+
+### Prepared-window random-read comparison — preliminary
+
+Prepared Currie no-data window: 1,280×1,280; grid `[130110,55654,1280,1280]`. Verified sample SHA-256 `05209bd9e5794a065537bdf78f9f15c5309a37f891c852fa376f3ee9e384e777` and mask SHA-256 `03bb5c476482d2f45b56d636f082664e92c205f68258c8bb55309f1f9fb96726`. Compared 512×512 Pco indexed frames with tiled 512×512 GTiff Predictor 3 + ZSTD in `/vsimem`. Read all nine blocks: four full, four side-edge partial, one corner partial. One warm-up, then three randomized trials with seed 3407.
+
+| Representation | Complete bytes | Build wall / CPU s | Index/open wall s | Query latency min / median-of-block-medians / max ms | Median trial throughput B/s | Derived sample-mask equivalents/s | Full restore wall s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Pco indexed container | 4,750,769 | 0.281578 / 1.475137 | 0.002686 index validation | 0.328 / 0.601 / 2.287 | 1,025,637,174 | 205,127,434.7311511 | 0.020566 |
+| GTiff Predictor 3 + ZSTD | 3,427,727 | 0.173635 / 0.172395 | 0.000161 open | 0.032 / 0.074 / 0.133 | 12,196,665,014 | 2,439,333,002.8948402 | 0.010270 |
+
+Pco container: 62 B header, 1,698 B metadata, 252 B index, 4 B global checksum. Result JSON contains each block's latency min/median/max and exactness hashes. Both full restores were sample-bitwise exact and mask-exact. Sample-mask equivalents/s equal median trial bytes/s divided by 5 B per equivalent (4 B Float32 sample + 1 B mask); derived, not an independent timing. Queries used warm in-memory data (`/vsimem`); physical I/O and cold-cache behavior are unknown. RSS was not measured. Keep harness for further testing; defer format choice; reject production-I/O claims.
+
+Command from `projects/LAB-001`: `timeout --signal=TERM 180s .venv/bin/python -B .runtime/diagnostics/p3-random-access/experiment.py > .runtime/diagnostics/p3-random-access/stdout.log 2> .runtime/diagnostics/p3-random-access/stderr.log` (exit 0; status in `.runtime/diagnostics/p3-random-access/terminal-status.txt`). Script: `.runtime/diagnostics/p3-random-access/experiment.py`; JSON: `.runtime/diagnostics/p3-random-access/result.json`. No network or new dependency. P3 remains exploratory and unqualified; no IDEA complete, no format selected.
