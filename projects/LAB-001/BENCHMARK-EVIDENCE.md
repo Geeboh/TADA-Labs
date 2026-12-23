@@ -144,3 +144,69 @@ Cold run: 10 requests, 11,368,614 B body/cache payload, 11,319,462 cache-hit B. 
 Prior receipt-size targets reproduced under parent-contract-shaped synthetic JSON, consecutive 4 KiB offsets, and the user's assumed 798 B empty-array envelope: 879,434,274 B cumulative, 1,762,650 B last, and 2,097,180 B for 11,890 entries. Full-object digest is explicitly `null`. Separate `compare_strategies()` output reports synthetic values: batches 1,762,853 B; generated 37,603,486 B; retained 4,075,048 B; 2,002 objects; 10,000 records revalidated; 3,001 writes; 2,002 recovery reads. Reported 21.331038946525887× write amplification is calculated from this synthetic model. Physical I/O remains unknown; no production receipt history is claimed.
 
 Decision: adopt this offline replay/accounting harness for further testing; defer cache/coalescing and durable-receipt architecture choices because physical I/O and historical payload timings are unmeasured; reject production-savings claims from synthetic output. No IDEA is complete.
+
+## Priority-2 synthetic query and raw-shard experiment — unqualified
+
+This is an offline synthetic 256×192 Float32 grid in local pixel coordinates. It is not a real TADA sample. Physical I/O was not measured.
+
+| Workload | Threshold | Matches / cells | Match fraction | Scalar sample + mask decoded |
+| --- | ---: | ---: | ---: | ---: |
+| High-match-fraction | -1000 | 46,441 / 49,152 | 94.5% | 245,760 B |
+| Low-match-fraction | 10,000 | 1 / 49,152 | 0.002% | 245,760 B |
+
+Scalar scanned 49,152 cells for each threshold. Flat-block and hierarchy results matched scalar exactly. Each indexed query hashed the full source in process, validating 245,760 B; physical I/O is unknown. Flat-block and hierarchy decoded the same number of sample/mask cells at every size; hierarchy gave no additional cell reduction.
+
+| Leaf/block size | Index B | Build wall/CPU s | High-match flat/hierarchy cells (sample+mask B) | Low-match flat/hierarchy cells (sample+mask B) | Flat blocks touched/pruned, high/low | Hierarchy nodes touched/pruned, high/low |
+| ---: | ---: | ---: | ---: | ---: | --- | --- |
+| 64 | 2,791 | 0.045550 / 0.045471 | 45,056 (225,280 B) | 4,096 (20,480 B) | 12/0; 12/11 | 17/0; 9/6 |
+| 128 | 989 | 0.045872 / 0.045806 | 49,152 (245,760 B) | 16,384 (81,920 B) | 4/0; 4/3 | 5/0; 5/3 |
+| 256 | 390 | 0.044476 / 0.044407 | 49,152 (245,760 B) | 49,152 (245,760 B) | 1/0; 1/0 | 1/0; 1/0 |
+| 512 | 390 | 0.043754 / 0.043753 | 49,152 (245,760 B) | 49,152 (245,760 B) | 1/0; 1/0 | 1/0; 1/0 |
+
+These are local single-run build timings; there was no warmup or median. Query-process lifetime high-water RSS was 818,003,968 B, not operation-local.
+
+Raw shard layouts below are uncompressed. `Independent` stores checksummed records; `Packed` stores a contiguous payload plus an index. Sizes include source version/hash, per-block SHA-256 catalog, manifest, headers, offsets, masks and checksums.
+
+| Block size | Independent / packed complete bytes | Source metadata B | Header B, independent/packed | Index B, independent/packed |
+| ---: | ---: | ---: | ---: | ---: |
+| 64 | 246,805 / 246,821 | 683 | 26 / 30 | 0 / 348 |
+| 128 | 246,197 / 246,213 | 299 | 26 / 30 | 0 / 124 |
+| 256 | 245,969 / 245,985 | 155 | 26 / 30 | 0 / 40 |
+| 512 | 245,969 / 245,985 | 155 | 26 / 30 | 0 / 40 |
+
+| Polygon | Query cells / matches | Block size | Selected block bytes, independent/packed | Total read bytes, independent/packed | Read amplification, independent/packed |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Small | 256 / 160 | 64 | 20,508 / 20,480 | 21,217 / 21,541 | 16.576× / 16.829× |
+| Small | 256 / 160 | 128 | 81,948 / 81,920 | 82,273 / 82,373 | 64.276× / 64.354× |
+| Small | 256 / 160 | 256 | 245,788 / 245,760 | 245,969 / 245,985 | 192.163× / 192.176× |
+| Small | 256 / 160 | 512 | 245,788 / 245,760 | 245,969 / 245,985 | 192.163× / 192.176× |
+| Full with hole/island | 47,980 / 23,174 | 64 | 246,096 / 245,760 | 246,805 / 246,821 | 1.0288× / 1.0288× |
+| Full with hole/island | 47,980 / 23,174 | 128 | 245,872 / 245,760 | 246,197 / 246,213 | 1.0262× / 1.0263× |
+| Full with hole/island | 47,980 / 23,174 | 256 | 245,788 / 245,760 | 245,969 / 245,985 | 1.0253× / 1.0254× |
+| Full with hole/island | 47,980 / 23,174 | 512 | 245,788 / 245,760 | 245,969 / 245,985 | 1.0253× / 1.0254× |
+
+For empty geometry, metadata/header/index are still read; read amplification is `None` because useful-byte denominator is zero. Whole-process high-water RSS for this one-sample shard comparison was 866,635,776 B, not per-query.
+
+Query wall/CPU timings below are one local run per case, with no warmup or median:
+
+| Polygon | Block | Wall s, independent/packed | CPU s, independent/packed |
+| --- | ---: | ---: | ---: |
+| Small | 64 | 0.007714 / 0.007713 | 0.007713 / 0.007713 |
+| Small | 128 | 0.028791 / 0.028737 | 0.028790 / 0.028736 |
+| Small | 256 | 0.084749 / 0.085526 | 0.084726 / 0.085524 |
+| Small | 512 | 0.086345 / 0.084749 | 0.086253 / 0.084694 |
+| Full with hole/island | 64 | 0.195779 / 0.195570 | 0.195617 / 0.195375 |
+| Full with hole/island | 128 | 0.211305 / 0.209831 | 0.211236 / 0.209805 |
+| Full with hole/island | 256 | 0.206205 / 0.205812 | 0.206177 / 0.205674 |
+| Full with hole/island | 512 | 0.209991 / 0.209556 | 0.209599 / 0.209355 |
+
+One-cell update bytes are modeled, not measured. Cell `(250, 190)` changes 5 sample+mask bytes. Separate-object estimate assumes an independent record object plus a shared metadata object; full-container estimates assume each in-memory container is rewritten as one object. No filesystem object or physical write was used.
+
+| Block size | Independent record COW B | Shared metadata COW B | Independent separate-object total B | Independent full-container COW B | Packed full-container COW B |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 64 | 20,508 | 709 | 21,217 | 246,805 | 246,821 |
+| 128 | 40,988 | 325 | 41,313 | 246,197 | 246,213 |
+| 256 | 245,788 | 181 | 245,969 | 245,969 | 245,985 |
+| 512 | 245,788 | 181 | 245,969 | 245,969 | 245,985 |
+
+Decision: keep flat summaries for further tests; defer the k² hierarchy because it showed no synthetic cell-decoding advantage; retain both shard layouts only as synthetic candidates. Proposed grouping name: Intelligent Slicing & Data Pruning. No P2 qualification or format selection; no LAB ID or IDEA added, and no existing IDEA is marked complete.

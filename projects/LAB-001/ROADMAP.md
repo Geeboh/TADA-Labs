@@ -85,3 +85,11 @@ IDEA-034A/B/C/K first: format and precision audit, numerical benchmark suite, op
 Range replay used synthetic bytes across nine query families and four policies. Outputs matched exactly; replay preserved all 18 interval boundaries/order and pinned source identity. Timings were single-sample with no warmup. Whole-CLI high-water RSS was 801,955,840 B, not per policy. Cold/warm cache counts are model outputs; physical I/O, historical timing, and decoder metrics remain unknown. No production savings are claimed.
 
 Receipt-size targets and `compare_strategies()` counters are synthetic. Full-object SHA-256 is `null`. Generated/retained/write-amplification values describe model outputs, not production receipts or physical I/O. IDEA-034A–P register/status and prior GeoTIFF baseline remain unchanged; no capability is marked complete.
+
+## Priority-2 offline synthetic query/shard checkpoint — unqualified
+
+Offline synthetic 256×192 Float32 local-pixel fixture only; no real TADA sample. High-match-fraction threshold -1000 returned 46,441/49,152 (94.5%); low-match-fraction threshold 10,000 returned 1/49,152 (0.002%). Scalar scanned 49,152 cells for both. Flat-block and k² hierarchy matched exactly and decoded equal sample/mask cells for all leaf sizes; hierarchy showed no additional cell reduction. Source validation cost 245,760 B per indexed query.
+
+Raw uncompressed independent-record and packed-index layouts were measured for small and full-with-hole/island polygons. `query_cells` and threshold matches are separate; metadata, indexes, block payloads and checksums are included in complete-size/read accounting. Physical I/O is unknown. One-cell COW figures are modeled object assumptions, not performed writes; no format selected.
+
+Decision: keep flat summaries for further tests; defer k² hierarchy because it showed no synthetic advantage; retain both shard layouts only as synthetic candidates. Proposed grouping name: Intelligent Slicing & Data Pruning. This is not P2 qualification and adds no LAB ID or IDEA. No approved capability is marked complete.
