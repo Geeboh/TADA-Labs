@@ -1,0 +1,23 @@
+{
+  "schema": "bounded-discovery/1",
+  "slug": "hidden-cell",
+  "project": "LAB-001 / FRA-01",
+  "topic": "Invariance",
+  "revision": "4e06b3ade8b0e938c5e6004b1df494905fe21118",
+  "question": "Does a hidden cell matter?",
+  "answer": "Replace a hidden height with a million. The terrain query still gives the same count. Change what you ask for and the edit becomes visible.",
+  "result": "Mixed",
+  "finding": "The masked count survived all seven hidden edits. None of the seven visible edits left that count unchanged.",
+  "why": "The LAB-001 query reads only valid cells inside its polygon. A complete copy of the input has to preserve every cell.",
+  "boundary": "Move the edit to a visible cell and cross the threshold. A rule learned for this count also fails if the goal becomes exact reconstruction.",
+  "maths": "Count valid cells strictly above zero in a 2 × 2 square. Vary the first value from −3 to 3. The hidden edit replaces −10 with 1,000,000. The visible edit replaces −1 with 10.",
+  "transfer": "LAB-002 · Check visibility and exact restoration independently for each imagery mask.",
+  "related": [],
+  "replay": "From projects/FRA-01 run python3 -B -S -m fra01 fringe --check and inspect invariants.json → mask.rows.",
+  "cases": [
+    {"label":"Edit a hidden cell · count","before":"7 inputs","after":"7 unchanged","interpretation":"The query ignores the masked value."},
+    {"label":"Edit a visible cell · count","before":"7 inputs","after":"0 unchanged","interpretation":"The count increases by one each time."},
+    {"label":"Edit a hidden cell · full data","before":"7 inputs","after":"0 unchanged","interpretation":"Every copy has a different second value."},
+    {"label":"Edit a visible cell · full data","before":"7 inputs","after":"0 unchanged","interpretation":"Every copy has a different fourth value."}
+  ]
+}

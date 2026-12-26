@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Discovery library · TADA Labs</title>
+<style>:root{--paper:#f6f5ef;--ink:#112f33;--soft:#4a6265;--teal:#006f64;--pale:#d9eee5;--line:#cad4ce;--orange:#9a4609;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1030px;margin:auto;padding:0 34px 48px}
+a{color:var(--teal);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #d88031;outline-offset:4px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--ink);padding:19px 0}
+.brand,.tag,small,.step{font:600 12px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.brand{display:flex;gap:10px;align-items:center;text-decoration:none;color:var(--ink)}
+.logo{display:grid;grid-template-columns:repeat(4,7px);gap:2px}.logo i{width:7px;height:7px;background:var(--teal)}.logo i:nth-child(3n){background:#b4d6ca}
+.tag,.step{color:var(--teal)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.035em;line-height:1.09;text-wrap:balance}
+h1{font-size:clamp(40px,5.6vw,67px);margin:28px 0 12px}h2{font-size:clamp(26px,3.1vw,35px);margin:7px 0 12px}
+p{max-width:76ch}p+p{margin-top:10px}
+.lede{margin-bottom:24px;font-size:18px;max-width:73ch}
+.play{background:#123b3c;color:#fffefa;border-radius:14px;padding:24px 28px;font-variant-numeric:tabular-nums}
+.play .tag,.play output,.play strong{color:#9cead0}
+.play .tag{display:block;margin:0 0 11px}
+.play p{margin:13px 0 6px}
+.play .hint,.play small{color:#c1d9d1;font-size:13px}
+.play .grid{display:grid;gap:3px}
+.controls,.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:18px;margin:8px 0 16px}
+.metrics{margin:18px 0 12px;gap:12px}
+.metrics>div{padding:6px 0 6px 16px;border-left:2px solid #538584}
+.metrics strong{display:block;font:normal clamp(24px,3.2vw,34px)/1.15 Georgia,serif;letter-spacing:-.01em;overflow-wrap:anywhere}
+.metrics small{display:block;text-transform:none;letter-spacing:0;margin-top:3px}
+label{font-size:14px;font-weight:600;display:block}
+input,select,button{font:inherit;max-width:100%}
+input[type=range]{display:block;width:100%;margin:9px 0;min-height:22px}
+select,input[type=number],input[type=search]{background:#fffefa;color:var(--ink);border-radius:6px;padding:9px 10px;border:1px solid #adbeb9;width:100%;display:block;margin-top:6px}
+input,select,button{accent-color:#74dbb5}
+input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
+button,summary,select,input[type=range]{cursor:pointer}
+button{background:transparent;color:inherit;border:1px solid #9dbab3;border-radius:22px;padding:7px 14px;font-size:14px;font-weight:600;margin:8px 3px 2px 0}
+button:hover,button[aria-pressed=true]{background:var(--pale);color:var(--ink)}
+.check{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;margin:28px 0 22px}
+.boundary{border-left:3px solid #bd7341;padding-left:20px}
+.boundary .tag,.Negative{color:var(--orange)}
+.finding{font:normal 24px/1.3 Georgia,serif;margin:9px 0}
+details{border-top:1px solid var(--line);padding:10px 0}
+summary{color:var(--teal);font-weight:650;padding:4px 0}
+details p{margin:8px 0}
+code,.digest{font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.digest{display:block;color:var(--soft);padding:7px 0}
+footer{margin-top:24px;border-top:1px solid var(--ink);padding-top:16px}
+footer a{display:block;margin:6px 0}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;align-items:end;gap:14px;padding:18px 22px;border-radius:12px;background:var(--pale)}
+.filters button{min-height:41px;margin:0}
+.shelf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{background:#fffefa;display:flex;flex-direction:column;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:21px 23px}
+.card:hover{border-color:var(--teal)}
+.card p{color:var(--soft);font-size:15px}
+.card h2{font-size:29px}
+.card .row{margin-bottom:8px}
+.card .open{color:var(--teal);margin-top:auto;padding-top:17px;font-weight:600;font-size:14px}
+.card:first-child{background:#123b3c;color:#fffefa}
+.card:first-child .tag,.card:first-child p,.card:first-child .open{color:#bde9d8}
+#library-count{margin:20px 0 10px;color:var(--soft)}
+noscript{display:block;margin:12px 0}
+@media(max-width:720px){main{padding:0 17px 30px}.shelf,.check{grid-template-columns:1fr}.play,.card{padding:17px}.lede{font-size:16px}.filters{grid-template-columns:1fr 1fr;padding:14px;gap:10px}.filters label:first-child,.filters button{grid-column:1/-1}.filters>*{min-width:0}.controls,.metrics{gap:10px}.metrics{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}.brand,.tag,.step{font-size:11px}}
+@media print{body{background:white}button,.filters{display:none}*{print-color-adjust:exact}.play,.card{break-inside:avoid}}
+</style>
+<main><header><a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>TADA Labs</a>
+<span class="tag">Bounded discoveries</span></header>
+<h1>Discovery library</h1>
+<p class="lede">Pick a question. Change the inputs and find the case where the answer changes.
+Every experiment works offline.</p>
+<form class="filters" role="search">
+<label>Search discoveries<input type="search" id="search" placeholder="Try a question or a project name"></label>
+<label>Topic<select id="topic"><option value="">All topics</option><option>Compression</option><option>Earlier answers</option><option>Invariance</option><option>Optimisation</option><option>Recovery</option></select></label>
+<label>Finding<select id="outcome"><option value="">All findings</option><option>Mixed</option><option>Negative</option><option>Positive</option></select></label>
+<button type="reset">Clear</button></form>
+<p role="status" id="library-count">16 discoveries</p>
+<div class="shelf"><a class="card" href="half-byte.html" data-outcome="Positive"
+ data-topic="Earlier answers" data-keywords="FRA-01 / LAB-F01 LAB-002 · Test the cost of sending just a validity mask against an early answer. The remaining 16 maps need more bits. A correct crossing answer cannot reconstruct a map. Four bits settle crossing on 240 of the 256 maps. half-byte">
+<div class="row"><span class="tag">Earlier answers</span><span class="tag Positive">Positive</span></div>
+<h2>What survives half a byte?</h2><p>Draw an eight-cell map. Can someone tell if a path crosses it after receiving just four bits?</p>
+<span class="open">Try it →</span></a><a class="card" href="pair-order.html" data-outcome="Mixed"
+ data-topic="Earlier answers" data-keywords="FRA-01 / LAB-F01 LAB-001 · Compare this ordering with a separate slope-direction index and charge both for the bytes physically read. Every code is valid. A silent bit flip can distort the gap by up to 255 in the sorted layout versus 128 in the raw layout. Exact reconstruction still takes 16 bits in the worst case. With eight bits the sorted layout settled 65,280 of 65,536 comparisons, versus 256 with A sent first. pair-order">
+<div class="row"><span class="tag">Earlier answers</span><span class="tag Mixed">Mixed</span></div>
+<h2>Can nine bits compare two bytes?</h2><p>Sort pairs by the gap between them. Nine bits then tell you whether B exceeds A for every pair, even if you cannot reconstruct either byte.</p>
+<span class="open">Try it →</span></a><a class="card" href="mountain.html" data-outcome="Mixed"
+ data-topic="Earlier answers" data-keywords="FRA-01 / LAB-F01 LAB-003 · Compare the cost of sending these passes before the raster with a direct table of first connection levels. An unknown column left 15,232 checks undecidable. An outside path can also defeat a closed boundary. This result covers static connectivity only. It cannot recover a raster or predict flooding. On the intact 24 × 24 grid, a 28-node tree matched flood fill on all 34,816 checks across 16 selected places, including self-pairs. mountain">
+<div class="row"><span class="tag">Earlier answers</span><span class="tag Mixed">Mixed</span></div>
+<h2>Can we send the passes first?</h2><p>Two places connect as soon as the lowest pass between them opens. A small tree can remember that level for each pair of selected places.</p>
+<span class="open">Try it →</span></a><a class="card" href="two-observations.html" data-outcome="Positive"
+ data-topic="Recovery" data-keywords="FRA-01 / LAB-F01 SISYPHUS · Test which combinations of surviving fragments remove ambiguity. The receiver needs the rule and the positions. Every 15-bit description is valid, so a changed bit can silently select a different sequence. All 8,388,608 adjacent pairs with known positions identified their sequence among 32,768, while every set of 128 even positions fit 2 sequences. two-observations">
+<div class="row"><span class="tag">Recovery</span><span class="tag Positive">Positive</span></div>
+<h2>When do two bytes beat 128?</h2><p>Start anywhere on a ring of 256 numbers. Take the same odd step each time. Two neighbours tell us the whole sequence. Every other sample leaves a choice.</p>
+<span class="open">Try it →</span></a><a class="card" href="repair-equations.html" data-outcome="Mixed"
+ data-topic="Recovery" data-keywords="FRA-01 / LAB-F01 PHOENIX · Test whether repacking preserves the recovery rule before trusting a repair. Only three constant 64-byte records, intact survivors and an agreed rule. A one-byte marker brings the packet to 42 bytes, the same cost as adding explicit parity instead. Reject uncertain provenance. A trusted rule repaired 768 of 768 known erasures in 41-byte packets, but assuming it survived simplification gave 765 wrong repairs. repair-equations">
+<div class="row"><span class="tag">Recovery</span><span class="tag Mixed">Mixed</span></div>
+<h2>Can an equation repair its neighbour?</h2><p>Sixteen ways to say “leave this byte alone” all decode alike. Choosing which one to write can carry a clue about a missing record.</p>
+<span class="open">Try it →</span></a><a class="card" href="repair-index.html" data-outcome="Mixed"
+ data-topic="Recovery" data-keywords="FRA-01 / LAB-F01 ARGUS · Test whether existing diagnostic summaries can repair an erased region. Keep the sums intact. Four missing corners can leave multiple answers, even with every row and column total. The arrangement of losses matters. On one generated tile, 224 packed bytes of row and column sums repaired all 64 single-row losses and 4,096 single-byte inversions tested separately. repair-index">
+<div class="row"><span class="tag">Recovery</span><span class="tag Mixed">Mixed</span></div>
+<h2>Can an index repair its own data?</h2><p>A sum kept for computing a mean can also restore one missing number. On a 64 × 64 tile, a sum for each column can restore a whole missing row.</p>
+<span class="open">Try it →</span></a><a class="card" href="invariance.html" data-outcome="Mixed"
+ data-topic="Invariance" data-keywords="FRA-01 / LAB-F01 LAB-F01 · Cross each new operation with input changes. Retain sensitive controls and counterexamples. A changed answer on even one input rules out the shortcut. New domain sizes, compositions or numeric rules need another check. The sweep checked 189,908 combinations of program, change and question. Each comparison covered all 256 bytes. invariance">
+<div class="row"><span class="tag">Invariance</span><span class="tag Mixed">Mixed</span></div>
+<h2>What can an operation ignore?</h2><p>Change a byte before a program sees it. Can we guarantee the same answer for every possible input? Choose what counts as an answer.</p>
+<span class="open">Try it →</span></a><a class="card" href="offset.html" data-outcome="Mixed"
+ data-topic="Invariance" data-keywords="FRA-01 / LAB-F01 LAB-001 · Test queries on shifted terrain with independent neighbouring tiles and masked cells before skipping any reads. Hold the tile on the left fixed and the step across the top seam ranges from -7 to 220. Clipping, wrapping or rounding can also change differences inside the tile. The 228 possible shifts gave 228 different means but just one pattern of 112 neighbour differences. offset">
+<div class="row"><span class="tag">Invariance</span><span class="tag Mixed">Mixed</span></div>
+<h2>What survives a missing height offset?</h2><p>Raise an entire tile by one amount and all its internal steps stay the same. The average height and the number of cells above a threshold can change.</p>
+<span class="open">Try it →</span></a><a class="card" href="aliases.html" data-outcome="Mixed"
+ data-topic="Invariance" data-keywords="FRA-01 / LAB-F01 SISYPHUS · Check which recovery information relies on a particular encoding before simplifying records. The probe used fifteen copies of byte 3. It cannot establish that every file changes its packet, or that an unmarked repair profile survives. Simplifying IDs changed 27 of 241 packets. All decoded payloads survived. aliases">
+<div class="row"><span class="tag">Invariance</span><span class="tag Mixed">Mixed</span></div>
+<h2>Can simplification erase information?</h2><p>Two programs can give the same answer and leave different records. Switch between the decoded bytes and the packet carrying them.</p>
+<span class="open">Try it →</span></a><a class="card" href="swaps.html" data-outcome="Mixed"
+ data-topic="Optimisation" data-keywords="FRA-01 / LAB-F01 LAB-F01 · Track the observations that get worse alongside each improvement. With four bits, certainty about the top-left cell fell from 96 maps to 32. The search never rewarded that question. Over 280 swaps the number of changed cells fell from 7,352 to 5,384. Damage rose on 7 individual maps. swaps">
+<div class="row"><span class="tag">Optimisation</span><span class="tag Mixed">Mixed</span></div>
+<h2>Who loses when a code improves?</h2><p>Move through the search one swap at a time. Each step reduced the total damage from a flipped bit. Watch what happens to an unrelated question.</p>
+<span class="open">Try it →</span></a><a class="card" href="integer-cost.html" data-outcome="Mixed"
+ data-topic="Optimisation" data-keywords="FRA-01 / LAB-F01 LAB-001 · Compare exact scales per terrain block, with raw fallback and an independent validity mask. Keep raw words when they win. Preserve negative zero, infinities and NaN bit patterns separately. Exact storage alone says nothing about rounding during arithmetic or speed on a processor. Exact integer storage took 293 B for 1,024 B of quarter steps, 167 B for 36 B of extremes and 71,662 B for 8,192 B across the exponent range. integer-cost">
+<div class="row"><span class="tag">Optimisation</span><span class="tag Mixed">Mixed</span></div>
+<h2>Can one tiny value make a block bigger?</h2><p>Yes. Give every number the same ruler and the smallest mark can make every measurement longer.</p>
+<span class="open">Try it →</span></a><a class="card" href="old-reader.html" data-outcome="Negative"
+ data-topic="Optimisation" data-keywords="FRA-01 / LAB-F01 PRISM · Test compatible readers on old packets with cold reads and verified fallback. The reported decode itself was slower. More reads cannot repay setup at these rates. Integration was deferred pending a real storage test. Cold reads and energy were unmeasured. F07 recorded a 4.014 ms median startup and 35.779 µs median decode against 22.583 µs for the reference, with fallback verified on all 226 packets. old-reader">
+<div class="row"><span class="tag">Optimisation</span><span class="tag Negative">Negative</span></div>
+<h2>Can a new reader speed up old files?</h2><p>The trial reader replaced calculations with a lookup table. It read the same packets correctly, but took longer even after setup.</p>
+<span class="open">Try it →</span></a><a class="card" href="residual.html" data-outcome="Negative"
+ data-topic="Compression" data-keywords="FRA-01 / LAB-F01 LAB-003 · Check for shared content and charge the decoder before accepting a residual code. Removing the fax is a sensitivity test. Keep it once in the combined result. Only one generated family gained and neither final control improved. FRX stayed separate from FRA1. The v1 report shows 28,211 B of expansion on the fax and 32,131 B across all 24 distinct files, rising to 40,426 B with the extra code. residual">
+<div class="row"><span class="tag">Compression</span><span class="tag Negative">Negative</span></div>
+<h2>Can one fax flip the verdict?</h2><p>Yes. One fax made a new compressor lose on Canterbury. The same fax appears under a different name in Calgary.</p>
+<span class="open">Try it →</span></a><a class="card" href="stride.html" data-outcome="Mixed"
+ data-topic="Compression" data-keywords="FRA-01 / LAB-F01 LAB-003 · Test candidate band spacings against shuffled and deliberately interleaved controls. Only files with two 4 KiB windows qualify. Both suites include the same fax. Repeated values alone establish neither file structure nor a saving in compressed bytes. The chosen spacing beat adjacent bytes on the next window in 5 of 9 Canterbury and 8 of 14 Calgary files, but lost 166 matches on Calgary · obj2. stride">
+<div class="row"><span class="tag">Compression</span><span class="tag Mixed">Mixed</span></div>
+<h2>Will the rhythm repeat?</h2><p>A byte can resemble its distant neighbour more often than the one beside it. The next stretch can reverse the pattern.</p>
+<span class="open">Try it →</span></a><a class="card" href="purpose.html" data-outcome="Negative"
+ data-topic="Compression" data-keywords="FRA-01 / LAB-F01 LAB-002 · Compare a separate crossing index with a reversible layout on real validity masks. Only uncompressed codes support these prefix answers. File bytes stand in for maps. The two suites share a fax. Count signalling, physical reads and table costs before choosing a layout. Remapping before FRA1 added 15,043 B on synthetic data, 380 B on Canterbury and 446 B on Calgary, before paying for a table. purpose">
+<div class="row"><span class="tag">Compression</span><span class="tag Negative">Negative</span></div>
+<h2>Do earlier answers mean smaller files?</h2><p>A clever numbering can settle a question before the last bit arrives. The same numbering made every tested suite larger overall.</p>
+<span class="open">Try it →</span></a><a class="card" href="hidden-cell.html" data-outcome="Mixed"
+ data-topic="Invariance" data-keywords="LAB-001 / FRA-01 LAB-002 · Check visibility and exact restoration independently for each imagery mask. Move the edit to a visible cell and cross the threshold. A rule learned for this count also fails if the goal becomes exact reconstruction. The masked count survived all seven hidden edits. None of the seven visible edits left that count unchanged. hidden-cell">
+<div class="row"><span class="tag">Invariance</span><span class="tag Mixed">Mixed</span></div>
+<h2>Does a hidden cell matter?</h2><p>Replace a hidden height with a million. The terrain query still gives the same count. Change what you ask for and the edit becomes visible.</p>
+<span class="open">Try it →</span></a></div>
+<footer><p>Each result holds within the conditions on its page. Follow a related question to see how a different goal changes the answer.</p></footer></main>
+<script>
+const form=document.querySelector("form"), cards=[...document.querySelectorAll(".card")];
+function filter(){
+  const terms=form.querySelector("input").value.toLowerCase().trim().split(/\s+/);
+  const [topic,outcome]=[...form.querySelectorAll("select")].map(x=>x.value);
+  let shown=0;
+  for(const card of cards){
+    const text=(card.textContent+" "+card.dataset.keywords).toLowerCase();
+    card.hidden=!!((topic&&card.dataset.topic!==topic)||(outcome&&card.dataset.outcome!==outcome)||!terms.every(t=>text.includes(t)));
+    if(!card.hidden)shown++;
+  }
+  document.getElementById("library-count").textContent=shown?shown+" of "+cards.length+" discoveries":"0 matches. Clear a filter or try another word.";
+}
+form.onsubmit=event=>event.preventDefault();
+form.oninput=filter;
+form.onreset=()=>setTimeout(filter,0);
+window.onpageshow=filter;
+</script></html>

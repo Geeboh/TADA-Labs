@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Can one tiny value make a block bigger? · TADA Labs</title>
+<style>:root{--paper:#f6f5ef;--ink:#112f33;--soft:#4a6265;--teal:#006f64;--pale:#d9eee5;--line:#cad4ce;--orange:#9a4609;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1030px;margin:auto;padding:0 34px 48px}
+a{color:var(--teal);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #d88031;outline-offset:4px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--ink);padding:19px 0}
+.brand,.tag,small,.step{font:600 12px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.brand{display:flex;gap:10px;align-items:center;text-decoration:none;color:var(--ink)}
+.logo{display:grid;grid-template-columns:repeat(4,7px);gap:2px}.logo i{width:7px;height:7px;background:var(--teal)}.logo i:nth-child(3n){background:#b4d6ca}
+.tag,.step{color:var(--teal)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.035em;line-height:1.09;text-wrap:balance}
+h1{font-size:clamp(40px,5.6vw,67px);margin:28px 0 12px}h2{font-size:clamp(26px,3.1vw,35px);margin:7px 0 12px}
+p{max-width:76ch}p+p{margin-top:10px}
+.lede{margin-bottom:24px;font-size:18px;max-width:73ch}
+.play{background:#123b3c;color:#fffefa;border-radius:14px;padding:24px 28px;font-variant-numeric:tabular-nums}
+.play .tag,.play output,.play strong{color:#9cead0}
+.play .tag{display:block;margin:0 0 11px}
+.play p{margin:13px 0 6px}
+.play .hint,.play small{color:#c1d9d1;font-size:13px}
+.play .grid{display:grid;gap:3px}
+.controls,.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:18px;margin:8px 0 16px}
+.metrics{margin:18px 0 12px;gap:12px}
+.metrics>div{padding:6px 0 6px 16px;border-left:2px solid #538584}
+.metrics strong{display:block;font:normal clamp(24px,3.2vw,34px)/1.15 Georgia,serif;letter-spacing:-.01em;overflow-wrap:anywhere}
+.metrics small{display:block;text-transform:none;letter-spacing:0;margin-top:3px}
+label{font-size:14px;font-weight:600;display:block}
+input,select,button{font:inherit;max-width:100%}
+input[type=range]{display:block;width:100%;margin:9px 0;min-height:22px}
+select,input[type=number],input[type=search]{background:#fffefa;color:var(--ink);border-radius:6px;padding:9px 10px;border:1px solid #adbeb9;width:100%;display:block;margin-top:6px}
+input,select,button{accent-color:#74dbb5}
+input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
+button,summary,select,input[type=range]{cursor:pointer}
+button{background:transparent;color:inherit;border:1px solid #9dbab3;border-radius:22px;padding:7px 14px;font-size:14px;font-weight:600;margin:8px 3px 2px 0}
+button:hover,button[aria-pressed=true]{background:var(--pale);color:var(--ink)}
+.check{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;margin:28px 0 22px}
+.boundary{border-left:3px solid #bd7341;padding-left:20px}
+.boundary .tag,.Negative{color:var(--orange)}
+.finding{font:normal 24px/1.3 Georgia,serif;margin:9px 0}
+details{border-top:1px solid var(--line);padding:10px 0}
+summary{color:var(--teal);font-weight:650;padding:4px 0}
+details p{margin:8px 0}
+code,.digest{font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.digest{display:block;color:var(--soft);padding:7px 0}
+footer{margin-top:24px;border-top:1px solid var(--ink);padding-top:16px}
+footer a{display:block;margin:6px 0}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;align-items:end;gap:14px;padding:18px 22px;border-radius:12px;background:var(--pale)}
+.filters button{min-height:41px;margin:0}
+.shelf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{background:#fffefa;display:flex;flex-direction:column;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:21px 23px}
+.card:hover{border-color:var(--teal)}
+.card p{color:var(--soft);font-size:15px}
+.card h2{font-size:29px}
+.card .row{margin-bottom:8px}
+.card .open{color:var(--teal);margin-top:auto;padding-top:17px;font-weight:600;font-size:14px}
+.card:first-child{background:#123b3c;color:#fffefa}
+.card:first-child .tag,.card:first-child p,.card:first-child .open{color:#bde9d8}
+#library-count{margin:20px 0 10px;color:var(--soft)}
+noscript{display:block;margin:12px 0}
+@media(max-width:720px){main{padding:0 17px 30px}.shelf,.check{grid-template-columns:1fr}.play,.card{padding:17px}.lede{font-size:16px}.filters{grid-template-columns:1fr 1fr;padding:14px;gap:10px}.filters label:first-child,.filters button{grid-column:1/-1}.filters>*{min-width:0}.controls,.metrics{gap:10px}.metrics{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}.brand,.tag,.step{font-size:11px}}
+@media print{body{background:white}button,.filters{display:none}*{print-color-adjust:exact}.play,.card{break-inside:avoid}}
+</style>
+<main><header><a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>TADA Labs</a>
+<span class="tag">FRA-01 / LAB-F01  /  Optimisation</span></header>
+<h1>Can one tiny value make a block bigger?</h1>
+<p class="lede">Yes. Give every number the same ruler and the smallest mark can make every measurement longer.</p>
+<noscript>Enable JavaScript to try the controls. The recorded finding and its limits are below.</noscript>
+<div class="play" id="play"><div class="tag">Try it</div>
+<div class="controls">
+<label>Recorded block<select id="block">
+<option value="0">256 quarter steps</option><option value="1">Nine extremes</option>
+<option value="2">2,048 exponent samples</option></select></label>
+<label id="fine" for="exp">Replace +¼ with <span id="unit"></span>
+<input type="range" min="-149" max="-2" value="-2" id="exp"></label>
+</div>
+<div class="metrics" aria-live="polite">
+<div><strong id="raw"></strong><small>Original words</small></div>
+<div><strong id="packed"></strong><small>Integer frame</small></div>
+<div><strong id="saving"></strong><small id="direction"></small></div>
+</div>
+<p id="width"></p><p class="hint" id="detail"></p>
+<button type="button" id="tiny">Try the tiniest step</button>
+<button type="button" id="restore">Restore quarter steps</button></div>
+<div class="check">
+<div><div class="tag Mixed">Measured · Mixed</div>
+<p class="finding">Exact integer storage took 293 B for 1,024 B of quarter steps, 167 B for 36 B of extremes and 71,662 B for 8,192 B across the exponent range.</p><p>A block of heights on quarter steps needs only small signed integers. One finer reading can widen every slot.</p></div>
+<div class="boundary"><div class="tag">Where it breaks</div><p style="margin-top:10px">Keep raw words when they win. Preserve negative zero, infinities and NaN bit patterns separately. Exact storage alone says nothing about rounding during arithmetic or speed on a processor.</p></div>
+</div>
+<details><summary>How the maths works</summary><p>Store each finite value as an integer × 2ᵉ. In the quarter-step block the lowest value is −32, so e ≤ −2 needs 6 − e signed bits per slot. Round up to whole bytes. Add a 5 B header, one bitmap bit per word rounded up to a byte, and 4 B per raw escape in place of its slot.</p></details>
+<details><summary>Evidence and reproduction</summary>
+<p>Figures come from the recorded experiment. Exploring a case here does not rerun the benchmark.</p>
+<span class="digest">evidence/fringe/integer.json · Evidence revision 4e06b3ade8b0e938c5e6004b1df494905fe21118
+SHA-256 5c63e1ee42a1d2e13da36c66f84af4508e0e83b3cc8b165ad353d1f513e4f738</span><code>From projects/FRA-01 · python3 -B -S -m fra01 fringe --check</code></details>
+<details><summary>Where could we try this next?</summary><p>LAB-001 · Compare exact scales per terrain block, with raw fallback and an independent validity mask.</p></details>
+<footer><div class="tag">Related discoveries</div><a href="purpose.html">Do earlier answers mean smaller files? →</a><a href="index.html">← All discoveries</a></footer></main>
+<script>(()=>{"use strict";
+const $=id=>document.getElementById(id),root=$("play");
+const cases=[{"exact_words":true,"frame_bytes":293,"prefer":"integer","raw_bytes":1024,"raw_escapes":0,"scale_exponent":-2,"signed_bytes":1,"words":256},{"exact_words":true,"frame_bytes":167,"prefer":"raw","raw_bytes":36,"raw_escapes":5,"scale_exponent":-149,"signed_bytes":35,"words":9},{"exact_words":true,"frame_bytes":71662,"prefer":"raw","raw_bytes":8192,"raw_escapes":9,"scale_exponent":-149,"signed_bytes":35,"words":2048}];
+
+const bytes = n => n.toLocaleString('en-AU') + ' B';
+function draw() {
+  const i = Number($('block').value), c = cases[i], n = c.words, m = c.raw_escapes;
+  $('fine').hidden = i !== 0;
+  const e = i ? c.scale_exponent : Number($('exp').value);
+  $('unit').textContent = '2^' + e;
+  const width = i ? c.signed_bytes : Math.ceil((6-e)/8);
+  const total = 5 + Math.ceil(n/8) + width*(n-m) + 4*m, delta = total-c.raw_bytes;
+  $('raw').textContent = bytes(c.raw_bytes);
+  $('packed').textContent = bytes(total);
+  $('saving').textContent = bytes(Math.abs(delta));
+  $('direction').textContent = delta > 0 ? 'Extra' : 'Saved';
+  $('width').textContent = (n-m) + ' signed slots × ' + bytes(width) + ' + ' + bytes(m*4)
+      + ' in raw escapes + ' + bytes(5 + Math.ceil(n/8)) + ' for the header and bitmap.';
+  $('detail').textContent = i || e === -2 ? 'Recorded block · Every original 32-bit word survived.'
+      : 'Calculated example · Only one value changed. The common step is now 2^' + e + '.';
+}
+$('block').onchange = () => { $('exp').value = -2; draw(); };
+$('exp').oninput = draw;
+function setStep(e) { $('block').value = 0; $('exp').value = e; draw(); }
+$('tiny').onclick = () => setStep(-149);
+$('restore').onclick = () => setStep(-2);
+draw();
+})();</script></html>

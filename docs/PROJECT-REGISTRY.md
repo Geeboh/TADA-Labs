@@ -10,3 +10,5 @@
 The immutable TADA source IDs (IDEA-034A–P) are preserved verbatim in the [approved roadmap](../projects/LAB-001/ROADMAP.md), including owner-approved titles and priorities. LAB-001 is the independent incubation identifier.
 
 Approved research does not mean the selected codec, data format, software implementation, TADA admission, RC1 scope change or production deployment has been approved.
+
+The [cross-project discovery standard](STD-BDL-01.md) applies to all entries. The [interactive catalogue](../projects/FRA-01/discoveries/index.html) is the first implementation.

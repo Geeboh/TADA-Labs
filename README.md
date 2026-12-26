@@ -4,6 +4,12 @@
 
 TADA Labs is an independent research, experimentation, and incubation project associated with [The Adaptive Disaster Appliance (TADA)](https://github.com/Geeboh/The-Adaptive-Disaster-Appliance). Experimental work is isolated from TADA production and release commitments.
 
+## Discovery library
+
+Open [the interactive library](projects/FRA-01/discoveries/index.html) locally from the checkout or extracted archive. Change the data, test a boundary and follow the evidence. Start with [What survives half a byte?](projects/FRA-01/discoveries/half-byte.html)
+
+[Cross-project standard](docs/STD-BDL-01.md) · [Generate and verify pages](projects/FRA-01/library/README.md) · [Machine-readable catalogue](projects/FRA-01/discoveries/catalog.json)
+
 ## Founding project
 
 **[LAB-001 / IDEA-034 — Universal Numerical Data Storage & Adaptive Terrain Compression](projects/LAB-001/CHARTER.md)**

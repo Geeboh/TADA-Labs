@@ -15,3 +15,5 @@ Read README.md, CHARTER.md, docs/PROJECT-REGISTRY.md, the active project's chart
 - Prefer conservative, reversible operations; seek owner approval for destructive changes, production rollout, release scope expansion and authority exceptions.
 - No need to request repetitive approval for bounded routine implementation with passing checks and independent review; do not infer permission to cross protected boundaries.
 - Keep experiments separate from claims of production readiness.
+
+- Apply [STD-BDL-01](docs/STD-BDL-01.md) across all projects when recording or revising bounded discoveries. Generate a short, interactive offline page from reviewed evidence, including controls, limits and negative outcomes. Follow STD-KTR-01 for reuse. Preserve project isolation and scope freezes.

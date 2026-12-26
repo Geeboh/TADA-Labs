@@ -1,0 +1,413 @@
+{
+  "brand": "TADA Labs",
+  "records": [
+    {
+      "answer": "Draw an eight-cell map. Can someone tell if a path crosses it after receiving just four bits?",
+      "boundary": "The remaining 16 maps need more bits. A correct crossing answer cannot reconstruct a map.",
+      "evidence": [
+        "halfbyte",
+        "demo"
+      ],
+      "finding": "Four bits settle crossing on 240 of the 256 maps.",
+      "maths": "A prefix of four bits covers 16 maps. Only 15 whole groups can give a certain answer.",
+      "project": "FRA-01 / LAB-F01",
+      "question": "What survives half a byte?",
+      "related": [
+        "swaps",
+        "pair-order",
+        "purpose"
+      ],
+      "result": "Positive",
+      "slug": "half-byte",
+      "topic": "Earlier answers",
+      "transfer": "LAB-002 · Test the cost of sending just a validity mask against an early answer.",
+      "why": "Maps that agree on a crossing share the beginning of an address."
+    },
+    {
+      "answer": "Sort pairs by the gap between them. Nine bits then tell you whether B exceeds A for every pair, even if you cannot reconstruct either byte.",
+      "boundary": "Every code is valid. A silent bit flip can distort the gap by up to 255 in the sorted layout versus 128 in the raw layout. Exact reconstruction still takes 16 bits in the worst case.",
+      "evidence": [
+        "terrain"
+      ],
+      "finding": "With eight bits the sorted layout settled 65,280 of 65,536 comparisons, versus 256 with A sent first.",
+      "maths": "Use signed B − A without wrapping. Sort largest gap first, then smallest A. The first k bits select a group of 2^(16 − k) consecutive pairs. Answer yes if its smallest gap is positive and no if its largest is zero or less.",
+      "project": "FRA-01 / LAB-F01",
+      "question": "Can nine bits compare two bytes?",
+      "related": [
+        "offset",
+        "mountain"
+      ],
+      "result": "Mixed",
+      "slug": "pair-order",
+      "topic": "Earlier answers",
+      "transfer": "LAB-001 · Compare this ordering with a separate slope-direction index and charge both for the bytes physically read.",
+      "why": "All positive gaps come first. Only the group straddling the boundary between positive gaps and ties can leave the receiver guessing."
+    },
+    {
+      "answer": "Two places connect as soon as the lowest pass between them opens. A small tree can remember that level for each pair of selected places.",
+      "boundary": "An unknown column left 15,232 checks undecidable. An outside path can also defeat a closed boundary. This result covers static connectivity only. It cannot recover a raster or predict flooding.",
+      "evidence": [
+        "terrain"
+      ],
+      "finding": "On the intact 24 × 24 grid, a 28-node tree matched flood fill on all 34,816 checks across 16 selected places, including self-pairs.",
+      "maths": "For each path take its highest cell, then minimise across paths. When heights are missing, repeat with 0 and 255 in those cells. If the answers disagree, both outcomes are possible.",
+      "project": "FRA-01 / LAB-F01",
+      "question": "Can we send the passes first?",
+      "related": [
+        "pair-order",
+        "offset"
+      ],
+      "result": "Mixed",
+      "slug": "mountain",
+      "topic": "Earlier answers",
+      "transfer": "LAB-003 · Compare the cost of sending these passes before the raster with a direct table of first connection levels.",
+      "why": "The tree costs an estimated 259 bytes against 692 for the grid. Keeping two local trees with their joining edges costs 944 bytes before reduction."
+    },
+    {
+      "answer": "Start anywhere on a ring of 256 numbers. Take the same odd step each time. Two neighbours tell us the whole sequence. Every other sample leaves a choice.",
+      "boundary": "The receiver needs the rule and the positions. Every 15-bit description is valid, so a changed bit can silently select a different sequence.",
+      "evidence": [
+        "recovery"
+      ],
+      "finding": "All 8,388,608 adjacent pairs with known positions identified their sequence among 32,768, while every set of 128 even positions fit 2 sequences.",
+      "maths": "x[i] = (start + i × step) mod 256. Subtract neighbours to find the step, then subtract i steps to find the start. Adding 128 to the step changes every odd position and leaves every even position alone.",
+      "project": "FRA-01 / LAB-F01",
+      "question": "When do two bytes beat 128?",
+      "related": [
+        "repair-index",
+        "repair-equations"
+      ],
+      "result": "Positive",
+      "slug": "two-observations",
+      "topic": "Recovery",
+      "transfer": "SISYPHUS · Test which combinations of surviving fragments remove ambiguity.",
+      "why": "A second observation can settle a question that 128 others leave open. Here the positions matter as much as the values."
+    },
+    {
+      "answer": "Sixteen ways to say “leave this byte alone” all decode alike. Choosing which one to write can carry a clue about a missing record.",
+      "boundary": "Only three constant 64-byte records, intact survivors and an agreed rule. A one-byte marker brings the packet to 42 bytes, the same cost as adding explicit parity instead. Reject uncertain provenance.",
+      "evidence": [
+        "recovery"
+      ],
+      "finding": "A trusted rule repaired 768 of 768 known erasures in 41-byte packets, but assuming it survived simplification gave 765 wrong repairs.",
+      "maths": "XOR the three seeds to get a check byte. Split it into four-bit halves H and L. The three formula choices encode H, L and H XOR L. Any two recover the third. XOR the check byte with the surviving seeds to restore the missing one.",
+      "project": "FRA-01 / LAB-F01",
+      "question": "Can an equation repair its neighbour?",
+      "related": [
+        "repair-index",
+        "two-observations"
+      ],
+      "result": "Mixed",
+      "slug": "repair-equations",
+      "topic": "Recovery",
+      "transfer": "PHOENIX · Test whether repacking preserves the recovery rule before trusting a repair.",
+      "why": "Simplifying a formula can preserve every decoded byte while destroying the extra information in the choice of formula."
+    },
+    {
+      "answer": "A sum kept for computing a mean can also restore one missing number. On a 64 × 64 tile, a sum for each column can restore a whole missing row.",
+      "boundary": "Keep the sums intact. Four missing corners can leave multiple answers, even with every row and column total. The arrangement of losses matters.",
+      "evidence": [
+        "recovery"
+      ],
+      "finding": "On one generated tile, 224 packed bytes of row and column sums repaired all 64 single-row losses and 4,096 single-byte inversions tested separately.",
+      "maths": "Missing value = stored sum − sum of survivors. A missing row leaves one gap per column. At four corners, adding one on one diagonal and subtracting one on the other leaves every line sum unchanged.",
+      "project": "FRA-01 / LAB-F01",
+      "question": "Can an index repair its own data?",
+      "related": [
+        "two-observations",
+        "repair-equations"
+      ],
+      "result": "Mixed",
+      "slug": "repair-index",
+      "topic": "Recovery",
+      "transfer": "ARGUS · Test whether existing diagnostic summaries can repair an erased region.",
+      "why": "A 20-bit total gives the exact mean and one known missing byte. Repair alone needs only the low eight bits of that total."
+    },
+    {
+      "answer": "Change a byte before a program sees it. Can we guarantee the same answer for every possible input? Choose what counts as an answer.",
+      "boundary": "A changed answer on even one input rules out the shortcut. New domain sizes, compositions or numeric rules need another check.",
+      "evidence": [
+        "invariants",
+        "atlas"
+      ],
+      "finding": "The sweep checked 189,908 combinations of program, change and question. Each comparison covered all 256 bytes.",
+      "maths": "For every x from 0 to 255 compare Q(P(T(x))) with Q(P(x)). P is the selected program, T is the change and Q is the question. Here parity means even or odd.",
+      "project": "FRA-01 / LAB-F01",
+      "question": "What can an operation ignore?",
+      "related": [
+        "hidden-cell",
+        "aliases",
+        "offset"
+      ],
+      "result": "Mixed",
+      "slug": "invariance",
+      "topic": "Invariance",
+      "transfer": "LAB-F01 · Cross each new operation with input changes. Retain sensitive controls and counterexamples.",
+      "why": "Two outputs can differ and still share a property. Ask about the entire byte and every non-identity change is visible for these reversible programs."
+    },
+    {
+      "answer": "Raise an entire tile by one amount and all its internal steps stay the same. The average height and the number of cells above a threshold can change.",
+      "boundary": "Hold the tile on the left fixed and the step across the top seam ranges from -7 to 220. Clipping, wrapping or rounding can also change differences inside the tile.",
+      "evidence": [
+        "recovery"
+      ],
+      "finding": "The 228 possible shifts gave 228 different means but just one pattern of 112 neighbour differences.",
+      "maths": "At row r and column c, height = 3r + c + s. Both indices run from 0 to 7. The largest unshifted height is 28, so an unsigned byte permits integer shifts s from 0 through 227. The mean is 14 + s.",
+      "project": "FRA-01 / LAB-F01",
+      "question": "What survives a missing height offset?",
+      "related": [
+        "mountain",
+        "pair-order"
+      ],
+      "result": "Mixed",
+      "slug": "offset",
+      "topic": "Invariance",
+      "transfer": "LAB-001 · Test queries on shifted terrain with independent neighbouring tiles and masked cells before skipping any reads.",
+      "why": "Subtract adjacent heights and the shared shift cancels. One known absolute sample pins the missing shift and recovers every height."
+    },
+    {
+      "answer": "Two programs can give the same answer and leave different records. Switch between the decoded bytes and the packet carrying them.",
+      "boundary": "The probe used fifteen copies of byte 3. It cannot establish that every file changes its packet, or that an unmarked repair profile survives.",
+      "evidence": [
+        "invariants"
+      ],
+      "finding": "Simplifying IDs changed 27 of 241 packets. All decoded payloads survived.",
+      "maths": "Map each program to the first ID with the same table on all 256 inputs. Compare the packets before and after. Repeat with tracing as a control.",
+      "project": "FRA-01 / LAB-F01",
+      "question": "Can simplification erase information?",
+      "related": [
+        "repair-equations",
+        "old-reader",
+        "invariance"
+      ],
+      "result": "Mixed",
+      "slug": "aliases",
+      "topic": "Invariance",
+      "transfer": "SISYPHUS · Check which recovery information relies on a particular encoding before simplifying records.",
+      "why": "A packet can preserve which equivalent program the sender chose. Normalising the program ID erases that distinction."
+    },
+    {
+      "answer": "Move through the search one swap at a time. Each step reduced the total damage from a flipped bit. Watch what happens to an unrelated question.",
+      "boundary": "With four bits, certainty about the top-left cell fell from 96 maps to 32. The search never rewarded that question.",
+      "evidence": [
+        "halfbyte"
+      ],
+      "finding": "Over 280 swaps the number of changed cells fell from 7,352 to 5,384. Damage rose on 7 individual maps.",
+      "maths": "For each of 256 addresses, flip each of 8 bits in turn and count the cells that change in the decoded map. Add all 2,048 counts. For the last column, inspect every group of 16 consecutive addresses.",
+      "project": "FRA-01 / LAB-F01",
+      "question": "Who loses when a code improves?",
+      "related": [
+        "half-byte",
+        "invariance",
+        "residual"
+      ],
+      "result": "Mixed",
+      "slug": "swaps",
+      "topic": "Optimisation",
+      "transfer": "LAB-F01 · Track the observations that get worse alongside each improvement.",
+      "why": "Each exchange keeps the crossing and cell count at both addresses. It can still change which maps a one-bit error reaches."
+    },
+    {
+      "answer": "Yes. Give every number the same ruler and the smallest mark can make every measurement longer.",
+      "boundary": "Keep raw words when they win. Preserve negative zero, infinities and NaN bit patterns separately. Exact storage alone says nothing about rounding during arithmetic or speed on a processor.",
+      "evidence": [
+        "integer"
+      ],
+      "finding": "Exact integer storage took 293 B for 1,024 B of quarter steps, 167 B for 36 B of extremes and 71,662 B for 8,192 B across the exponent range.",
+      "maths": "Store each finite value as an integer × 2ᵉ. In the quarter-step block the lowest value is −32, so e ≤ −2 needs 6 − e signed bits per slot. Round up to whole bytes. Add a 5 B header, one bitmap bit per word rounded up to a byte, and 4 B per raw escape in place of its slot.",
+      "project": "FRA-01 / LAB-F01",
+      "question": "Can one tiny value make a block bigger?",
+      "related": [
+        "purpose"
+      ],
+      "result": "Mixed",
+      "slug": "integer-cost",
+      "topic": "Optimisation",
+      "transfer": "LAB-001 · Compare exact scales per terrain block, with raw fallback and an independent validity mask.",
+      "why": "A block of heights on quarter steps needs only small signed integers. One finer reading can widen every slot."
+    },
+    {
+      "answer": "The trial reader replaced calculations with a lookup table. It read the same packets correctly, but took longer even after setup.",
+      "boundary": "The reported decode itself was slower. More reads cannot repay setup at these rates. Integration was deferred pending a real storage test. Cold reads and energy were unmeasured.",
+      "evidence": [
+        "campaign"
+      ],
+      "finding": "F07 recorded a 4.014 ms median startup and 35.779 µs median decode against 22.583 µs for the reference, with fallback verified on all 226 packets.",
+      "maths": "Projected time = setup + reads × median decode. With a faster reader, savings start once reads × (reference − alternate) exceeds setup. This projection uses historical medians. Actual batch timing may differ.",
+      "project": "FRA-01 / LAB-F01",
+      "question": "Can a new reader speed up old files?",
+      "related": [
+        "residual"
+      ],
+      "result": "Negative",
+      "slug": "old-reader",
+      "topic": "Optimisation",
+      "transfer": "PRISM · Test compatible readers on old packets with cold reads and verified fallback.",
+      "why": "All 241 × 256 answers matched. The 61,696 B table occupied 71,617 B in Python, with a 73,841 B peak. Reusing a table can spread the cost of building it."
+    },
+    {
+      "answer": "Yes. One fax made a new compressor lose on Canterbury. The same fax appears under a different name in Calgary.",
+      "boundary": "Removing the fax is a sensitivity test. Keep it once in the combined result. Only one generated family gained and neither final control improved. FRX stayed separate from FRA1.",
+      "evidence": [
+        "residual"
+      ],
+      "finding": "The v1 report shows 28,211 B of expansion on the fax and 32,131 B across all 24 distinct files, rising to 40,426 B with the extra code.",
+      "maths": "Sum each file’s complete packet size, counting ptt5 and pic as one object for distinct content. One initial-bank installation adds 19,610 B to both totals and another 8,295 B to FRX. Both banks gave identical packet sizes on these suites.",
+      "project": "FRA-01 / LAB-F01",
+      "question": "Can one fax flip the verdict?",
+      "related": [
+        "purpose",
+        "old-reader"
+      ],
+      "result": "Negative",
+      "slug": "residual",
+      "topic": "Compression",
+      "transfer": "LAB-003 · Check for shared content and charge the decoder before accepting a residual code.",
+      "why": "FRX changes how the predictor’s errors are stored. A single difficult file can outweigh all the gains elsewhere."
+    },
+    {
+      "answer": "A byte can resemble its distant neighbour more often than the one beside it. The next stretch can reverse the pattern.",
+      "boundary": "Only files with two 4 KiB windows qualify. Both suites include the same fax. Repeated values alone establish neither file structure nor a saving in compressed bytes.",
+      "evidence": [
+        "purpose-canterbury",
+        "purpose-calgary"
+      ],
+      "finding": "The chosen spacing beat adjacent bytes on the next window in 5 of 9 Canterbury and 8 of 14 Calgary files, but lost 166 matches on Calgary · obj2.",
+      "maths": "For each of 13 distances d, count positions i from 256 to 4,095 where byte[i] = byte[i − d]. Pick the smallest distance with the most matches. Freeze it and compare against d = 1 in the next 4 KiB.",
+      "project": "FRA-01 / LAB-F01",
+      "question": "Will the rhythm repeat?",
+      "related": [
+        "purpose"
+      ],
+      "result": "Mixed",
+      "slug": "stride",
+      "topic": "Compression",
+      "transfer": "LAB-003 · Test candidate band spacings against shuffled and deliberately interleaved controls.",
+      "why": "A short probe can suggest how far back a predictor should look. Moving the test window reveals whether that clue travels."
+    },
+    {
+      "answer": "A clever numbering can settle a question before the last bit arrives. The same numbering made every tested suite larger overall.",
+      "boundary": "Only uncompressed codes support these prefix answers. File bytes stand in for maps. The two suites share a fax. Count signalling, physical reads and table costs before choosing a layout.",
+      "evidence": [
+        "purpose-synthetic",
+        "purpose-canterbury",
+        "purpose-calgary"
+      ],
+      "finding": "Remapping before FRA1 added 15,043 B on synthetic data, 380 B on Canterbury and 446 B on Calgary, before paying for a table.",
+      "maths": "A prefix settles the selected question if all compatible maps agree. Sum first-exact counts through the chosen bit. Separately subtract original FRA1 bytes from remapped FRA1 bytes, then charge the inverse once if sent.",
+      "project": "FRA-01 / LAB-F01",
+      "question": "Do earlier answers mean smaller files?",
+      "related": [
+        "stride",
+        "integer-cost"
+      ],
+      "result": "Negative",
+      "slug": "purpose",
+      "topic": "Compression",
+      "transfer": "LAB-002 · Compare a separate crossing index with a reversible layout on real validity masks.",
+      "why": "An open bit is one cell in a two-row, four-column map. The numbering groups maps by a left-to-right path and how many cells are open. Such neighbours can be awkward for a byte predictor."
+    },
+    {
+      "answer": "Replace a hidden height with a million. The terrain query still gives the same count. Change what you ask for and the edit becomes visible.",
+      "boundary": "Move the edit to a visible cell and cross the threshold. A rule learned for this count also fails if the goal becomes exact reconstruction.",
+      "evidence": [
+        "record-hidden-cell",
+        "invariants"
+      ],
+      "finding": "The masked count survived all seven hidden edits. None of the seven visible edits left that count unchanged.",
+      "maths": "Count valid cells strictly above zero in a 2 × 2 square. Vary the first value from −3 to 3. The hidden edit replaces −10 with 1,000,000. The visible edit replaces −1 with 10.",
+      "project": "LAB-001 / FRA-01",
+      "question": "Does a hidden cell matter?",
+      "related": [
+        "invariance",
+        "offset"
+      ],
+      "result": "Mixed",
+      "slug": "hidden-cell",
+      "topic": "Invariance",
+      "transfer": "LAB-002 · Check visibility and exact restoration independently for each imagery mask.",
+      "why": "The LAB-001 query reads only valid cells inside its polygon. A complete copy of the input has to preserve every cell."
+    }
+  ],
+  "schema": "bounded-library/1",
+  "sources": {
+    "atlas": {
+      "name": "data/atlas.json",
+      "replay": "From projects/FRA-01 · python3 -B -S -m fra01 start",
+      "revision": "4e06b3ade8b0e938c5e6004b1df494905fe21118",
+      "sha256": "873d4ce0ce91b735e203e4ca9687f9461e45a6bfd8d6e92f2166774956bc0ac6"
+    },
+    "campaign": {
+      "name": "evidence/fra01-campaign-v1.md",
+      "replay": "From projects/FRA-01 · F07 · python3 -B -S -m library --check verifies this projection. Original timing needs the private runner.",
+      "revision": "4e06b3ade8b0e938c5e6004b1df494905fe21118",
+      "sha256": "ebedb2972737afab8b7a7fc3f045d33099fec47804a01f3593eed8cdecf38e97"
+    },
+    "demo": {
+      "name": "demos/FRA-01-Half-a-Byte.html",
+      "replay": "From projects/FRA-01 · Open the original demo offline to run its embedded checks.",
+      "revision": "4e06b3ade8b0e938c5e6004b1df494905fe21118",
+      "sha256": "1aaa38ccf156ba744e76a291f194b9808b555737109449144921ba1ab76e4110"
+    },
+    "halfbyte": {
+      "name": "evidence/fringe/halfbyte.json",
+      "replay": "From projects/FRA-01 · python3 -B -S -m fra01 fringe --check",
+      "revision": "4e06b3ade8b0e938c5e6004b1df494905fe21118",
+      "sha256": "73a44aa12fe012eaf249bd9dac5c6e1d5513433795be9aa001f5cb05de0427a8"
+    },
+    "integer": {
+      "name": "evidence/fringe/integer.json",
+      "replay": "From projects/FRA-01 · python3 -B -S -m fra01 fringe --check",
+      "revision": "4e06b3ade8b0e938c5e6004b1df494905fe21118",
+      "sha256": "5c63e1ee42a1d2e13da36c66f84af4508e0e83b3cc8b165ad353d1f513e4f738"
+    },
+    "invariants": {
+      "name": "evidence/fringe/invariants.json",
+      "replay": "From projects/FRA-01 · python3 -B -S -m fra01 fringe --check",
+      "revision": "4e06b3ade8b0e938c5e6004b1df494905fe21118",
+      "sha256": "e275682812573fefb3df10171f68c307dca1a65271248ab95c936a3bf11071e9"
+    },
+    "purpose-calgary": {
+      "name": "evidence/fringe/purpose-calgary.json",
+      "replay": "From projects/FRA-01 · python3 -B -S -m fra01 fringe --check --known calgary (requires pinned calgary files)",
+      "revision": "4e06b3ade8b0e938c5e6004b1df494905fe21118",
+      "sha256": "29ebbbe040b251f6e2d74dff7f717f8bf7df291ca764c05fb846b2960fc67f43"
+    },
+    "purpose-canterbury": {
+      "name": "evidence/fringe/purpose-canterbury.json",
+      "replay": "From projects/FRA-01 · python3 -B -S -m fra01 fringe --check --known canterbury (requires pinned canterbury files)",
+      "revision": "4e06b3ade8b0e938c5e6004b1df494905fe21118",
+      "sha256": "3c4576148fba92a444bb468d11f7be411ae2557eea52db76d7920ad88f75a781"
+    },
+    "purpose-synthetic": {
+      "name": "evidence/fringe/purpose-synthetic.json",
+      "replay": "From projects/FRA-01 · python3 -B -S -m fra01 fringe --check",
+      "revision": "4e06b3ade8b0e938c5e6004b1df494905fe21118",
+      "sha256": "eaf2ae0523fe97f0676b441a80f5502cfa3790c711b3a486bd6daaed43736396"
+    },
+    "record-hidden-cell": {
+      "name": "hidden-cell.json",
+      "replay": "From projects/FRA-01 run python3 -B -S -m fra01 fringe --check and inspect invariants.json → mask.rows.",
+      "revision": "4e06b3ade8b0e938c5e6004b1df494905fe21118",
+      "sha256": "82199e15ca3115f535e55dd57760cdaf96893fa8434b7b4950e169c47684aac0"
+    },
+    "recovery": {
+      "name": "evidence/fringe/recovery.json",
+      "replay": "From projects/FRA-01 · python3 -B -S -m fra01 fringe --check",
+      "revision": "4e06b3ade8b0e938c5e6004b1df494905fe21118",
+      "sha256": "66e53b3d736f6f1ed5f0de40bbc9f1567073da23d879d3555713615b955cd5e0"
+    },
+    "residual": {
+      "name": "evidence/residual-code-comparison-v1.md",
+      "replay": "From projects/FRA-01 · python3 -B -S -m library --check recomputes packet totals from the recorded table. The full trial used a private runner.",
+      "revision": "4e06b3ade8b0e938c5e6004b1df494905fe21118",
+      "sha256": "cddeabfaef25a424bd57e1ab427982da8a52c63dbf3987d70347c9a01381fa76"
+    },
+    "terrain": {
+      "name": "evidence/fringe/terrain.json",
+      "replay": "From projects/FRA-01 · python3 -B -S -m fra01 fringe --check",
+      "revision": "4e06b3ade8b0e938c5e6004b1df494905fe21118",
+      "sha256": "d0264e22ac085faf630dd62f2b39e0355dda7cdbb7f3716ec9a2117ce8ccd982"
+    }
+  }
+}

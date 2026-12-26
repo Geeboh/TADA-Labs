@@ -17,6 +17,10 @@ This is the Labs implementation of the owner's standing cross-project directive,
 | KTR-11 | Distinguish a fundamental limit, a sample result and an implementation failure. |
 | KTR-12 | Preserve project isolation, scope freezes and implementation authority. |
 
+## Share a result someone else can test
+
+Use [STD-BDL-01](../../docs/STD-BDL-01.md) for every bounded finding across projects. Offer a [playable page](../FRA-01/discoveries/index.html) and evidence with each transfer. Keep the operation, costs, domain and counterexample visible. A recipient reruns the case with its own controls. A rejected idea retains its page and a condition for reconsideration.
+
 ## Apply invariance testing to each project
 
 For every registered representation, algorithm and project, enumerate its operations, input contracts, authorised fixtures and perturbations. Use [sweep](../FRA-01/fra01/invariants.py) or a portable implementation of the same record. The runner expects labelled, immutable, JSON-compatible fixtures with string keys and deterministic, pure functions. Represent source bits as hex. Do not import or execute submitted code. Work on generated or lab-owned copies only. Run unaffected pairs while reporting unsupported entries and the denominator. Sampling can falsify a claim. Only a complete declared domain or a proof can establish it on that domain.

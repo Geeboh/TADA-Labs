@@ -20,6 +20,10 @@ Research, prototype, evaluate and mature novel capabilities for potential use in
 
 Every project has: a stable LAB ID, source idea ID(s), charter, problem statement, assumptions, acceptance measures, dependencies, experiment records, failure/recovery results, disposition, and decision log. Preserve original source IDs; do not renumber the parent Idea Dump.
 
+## Bounded discoveries
+
+[STD-BDL-01](docs/STD-BDL-01.md) applies to new and revisited bounded discoveries across all projects. Give each finding an evidence-backed, offline interactive page, including failures and uncertainty. Use [STD-KTR-01](projects/LAB-F01/TRANSFER.md) for reuse and retain recipient review before adoption.
+
 ## Work governance
 
 - One canonical persistent checkout per project; bounded temporary operational worktrees are allowed. Keep GitGuard enabled.

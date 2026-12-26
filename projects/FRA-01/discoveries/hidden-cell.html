@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Does a hidden cell matter? · TADA Labs</title>
+<style>:root{--paper:#f6f5ef;--ink:#112f33;--soft:#4a6265;--teal:#006f64;--pale:#d9eee5;--line:#cad4ce;--orange:#9a4609;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1030px;margin:auto;padding:0 34px 48px}
+a{color:var(--teal);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #d88031;outline-offset:4px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--ink);padding:19px 0}
+.brand,.tag,small,.step{font:600 12px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.brand{display:flex;gap:10px;align-items:center;text-decoration:none;color:var(--ink)}
+.logo{display:grid;grid-template-columns:repeat(4,7px);gap:2px}.logo i{width:7px;height:7px;background:var(--teal)}.logo i:nth-child(3n){background:#b4d6ca}
+.tag,.step{color:var(--teal)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.035em;line-height:1.09;text-wrap:balance}
+h1{font-size:clamp(40px,5.6vw,67px);margin:28px 0 12px}h2{font-size:clamp(26px,3.1vw,35px);margin:7px 0 12px}
+p{max-width:76ch}p+p{margin-top:10px}
+.lede{margin-bottom:24px;font-size:18px;max-width:73ch}
+.play{background:#123b3c;color:#fffefa;border-radius:14px;padding:24px 28px;font-variant-numeric:tabular-nums}
+.play .tag,.play output,.play strong{color:#9cead0}
+.play .tag{display:block;margin:0 0 11px}
+.play p{margin:13px 0 6px}
+.play .hint,.play small{color:#c1d9d1;font-size:13px}
+.play .grid{display:grid;gap:3px}
+.controls,.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:18px;margin:8px 0 16px}
+.metrics{margin:18px 0 12px;gap:12px}
+.metrics>div{padding:6px 0 6px 16px;border-left:2px solid #538584}
+.metrics strong{display:block;font:normal clamp(24px,3.2vw,34px)/1.15 Georgia,serif;letter-spacing:-.01em;overflow-wrap:anywhere}
+.metrics small{display:block;text-transform:none;letter-spacing:0;margin-top:3px}
+label{font-size:14px;font-weight:600;display:block}
+input,select,button{font:inherit;max-width:100%}
+input[type=range]{display:block;width:100%;margin:9px 0;min-height:22px}
+select,input[type=number],input[type=search]{background:#fffefa;color:var(--ink);border-radius:6px;padding:9px 10px;border:1px solid #adbeb9;width:100%;display:block;margin-top:6px}
+input,select,button{accent-color:#74dbb5}
+input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
+button,summary,select,input[type=range]{cursor:pointer}
+button{background:transparent;color:inherit;border:1px solid #9dbab3;border-radius:22px;padding:7px 14px;font-size:14px;font-weight:600;margin:8px 3px 2px 0}
+button:hover,button[aria-pressed=true]{background:var(--pale);color:var(--ink)}
+.check{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;margin:28px 0 22px}
+.boundary{border-left:3px solid #bd7341;padding-left:20px}
+.boundary .tag,.Negative{color:var(--orange)}
+.finding{font:normal 24px/1.3 Georgia,serif;margin:9px 0}
+details{border-top:1px solid var(--line);padding:10px 0}
+summary{color:var(--teal);font-weight:650;padding:4px 0}
+details p{margin:8px 0}
+code,.digest{font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.digest{display:block;color:var(--soft);padding:7px 0}
+footer{margin-top:24px;border-top:1px solid var(--ink);padding-top:16px}
+footer a{display:block;margin:6px 0}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;align-items:end;gap:14px;padding:18px 22px;border-radius:12px;background:var(--pale)}
+.filters button{min-height:41px;margin:0}
+.shelf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{background:#fffefa;display:flex;flex-direction:column;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:21px 23px}
+.card:hover{border-color:var(--teal)}
+.card p{color:var(--soft);font-size:15px}
+.card h2{font-size:29px}
+.card .row{margin-bottom:8px}
+.card .open{color:var(--teal);margin-top:auto;padding-top:17px;font-weight:600;font-size:14px}
+.card:first-child{background:#123b3c;color:#fffefa}
+.card:first-child .tag,.card:first-child p,.card:first-child .open{color:#bde9d8}
+#library-count{margin:20px 0 10px;color:var(--soft)}
+noscript{display:block;margin:12px 0}
+@media(max-width:720px){main{padding:0 17px 30px}.shelf,.check{grid-template-columns:1fr}.play,.card{padding:17px}.lede{font-size:16px}.filters{grid-template-columns:1fr 1fr;padding:14px;gap:10px}.filters label:first-child,.filters button{grid-column:1/-1}.filters>*{min-width:0}.controls,.metrics{gap:10px}.metrics{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}.brand,.tag,.step{font-size:11px}}
+@media print{body{background:white}button,.filters{display:none}*{print-color-adjust:exact}.play,.card{break-inside:avoid}}
+</style>
+<main><header><a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>TADA Labs</a>
+<span class="tag">LAB-001 / FRA-01  /  Invariance</span></header>
+<h1>Does a hidden cell matter?</h1>
+<p class="lede">Replace a hidden height with a million. The terrain query still gives the same count. Change what you ask for and the edit becomes visible.</p>
+<noscript>Enable JavaScript to try the controls. The recorded finding and its limits are below.</noscript>
+<div class="play" id="play"><div class="tag">Try it</div>
+<label>Choose a recorded case<select id="trial"><option value="0">Edit a hidden cell · count</option><option value="1">Edit a visible cell · count</option><option value="2">Edit a hidden cell · full data</option><option value="3">Edit a visible cell · full data</option></select></label>
+<div aria-live="polite"><div class="metrics"><div><strong id="before"></strong><small>Before</small></div>
+<div><strong id="after"></strong><small>After</small></div></div><p id="meaning"></p></div>
+<button id="contrast">Try another case</button></div>
+<div class="check">
+<div><div class="tag Mixed">Measured · Mixed</div>
+<p class="finding">The masked count survived all seven hidden edits. None of the seven visible edits left that count unchanged.</p><p>The LAB-001 query reads only valid cells inside its polygon. A complete copy of the input has to preserve every cell.</p></div>
+<div class="boundary"><div class="tag">Where it breaks</div><p style="margin-top:10px">Move the edit to a visible cell and cross the threshold. A rule learned for this count also fails if the goal becomes exact reconstruction.</p></div>
+</div>
+<details><summary>How the maths works</summary><p>Count valid cells strictly above zero in a 2 × 2 square. Vary the first value from −3 to 3. The hidden edit replaces −10 with 1,000,000. The visible edit replaces −1 with 10.</p></details>
+<details><summary>Evidence and reproduction</summary>
+<p>Figures come from the recorded experiment. Exploring a case here does not rerun the benchmark.</p>
+<span class="digest">hidden-cell.json · Evidence revision 4e06b3ade8b0e938c5e6004b1df494905fe21118
+SHA-256 82199e15ca3115f535e55dd57760cdaf96893fa8434b7b4950e169c47684aac0</span><code>From projects/FRA-01 run python3 -B -S -m fra01 fringe --check and inspect invariants.json → mask.rows.</code><span class="digest">evidence/fringe/invariants.json · Evidence revision 4e06b3ade8b0e938c5e6004b1df494905fe21118
+SHA-256 e275682812573fefb3df10171f68c307dca1a65271248ab95c936a3bf11071e9</span><code>From projects/FRA-01 · python3 -B -S -m fra01 fringe --check</code></details>
+<details><summary>Where could we try this next?</summary><p>LAB-002 · Check visibility and exact restoration independently for each imagery mask.</p></details>
+<footer><div class="tag">Related discoveries</div><a href="invariance.html">What can an operation ignore? →</a><a href="offset.html">What survives a missing height offset? →</a><a href="index.html">← All discoveries</a></footer></main>
+<script>(()=>{"use strict";
+const $=id=>document.getElementById(id),root=$("play");
+
+const cases=[["7 inputs","7 unchanged","The query ignores the masked value."],["7 inputs","0 unchanged","The count increases by one each time."],["7 inputs","0 unchanged","Every copy has a different second value."],["7 inputs","0 unchanged","Every copy has a different fourth value."]], select=$("trial");
+function show(){const [a,b,c]=cases[+select.value];$("before").textContent=a;$("after").textContent=b;$("meaning").textContent=c}
+select.oninput=show;$("contrast").onclick=()=>{select.selectedIndex=(select.selectedIndex+1)%cases.length;show()};
+show();
+})();</script></html>

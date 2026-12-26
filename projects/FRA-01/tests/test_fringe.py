@@ -114,6 +114,11 @@ class Research(unittest.TestCase):
         self.assertEqual(json.loads((d/"complete.json").read_bytes()),
                          json.loads(fringe.REFERENCE.read_bytes())["runs"]["synthetic"])
         self.assertTrue((d/"cost.json").exists())
+        page = json.loads(result.stdout.splitlines()[1])
+        self.assertEqual(Path(page["library"]), d/"discoveries/index.html")
+        self.assertEqual(set(page["fresh"]), set(json.loads((d/"complete.json").read_bytes())))
+        self.assertEqual((d/"discoveries/index.html").read_bytes(),
+                         (cycle.PROJECT/"discoveries/index.html").read_bytes())
 
     def test_drift_fails_closed(self):
         with tempfile.TemporaryDirectory() as d, patch.object(fringe, "snapshot", side_effect=[{}, {"x": 1}]), \

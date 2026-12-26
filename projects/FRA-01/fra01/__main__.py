@@ -87,7 +87,11 @@ def main(argv=None):
     emit({"directory": str(directory)})
     if args.action == "fringe":
         from .fringe import execute
-        emit({"fringe": execute(directory, known=args.known, check=args.check)})
+        outputs = execute(directory, known=args.known, check=args.check)
+        if args.check:
+            from library.build import publish_run
+            emit({"library": str(publish_run(directory)), "fresh": sorted(outputs)})
+        emit({"fringe": outputs})
         return 0
     if args.action == "start":
         ids = experiment.replay(directory)

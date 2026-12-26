@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Will the rhythm repeat? · TADA Labs</title>
+<style>:root{--paper:#f6f5ef;--ink:#112f33;--soft:#4a6265;--teal:#006f64;--pale:#d9eee5;--line:#cad4ce;--orange:#9a4609;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1030px;margin:auto;padding:0 34px 48px}
+a{color:var(--teal);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #d88031;outline-offset:4px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--ink);padding:19px 0}
+.brand,.tag,small,.step{font:600 12px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.brand{display:flex;gap:10px;align-items:center;text-decoration:none;color:var(--ink)}
+.logo{display:grid;grid-template-columns:repeat(4,7px);gap:2px}.logo i{width:7px;height:7px;background:var(--teal)}.logo i:nth-child(3n){background:#b4d6ca}
+.tag,.step{color:var(--teal)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.035em;line-height:1.09;text-wrap:balance}
+h1{font-size:clamp(40px,5.6vw,67px);margin:28px 0 12px}h2{font-size:clamp(26px,3.1vw,35px);margin:7px 0 12px}
+p{max-width:76ch}p+p{margin-top:10px}
+.lede{margin-bottom:24px;font-size:18px;max-width:73ch}
+.play{background:#123b3c;color:#fffefa;border-radius:14px;padding:24px 28px;font-variant-numeric:tabular-nums}
+.play .tag,.play output,.play strong{color:#9cead0}
+.play .tag{display:block;margin:0 0 11px}
+.play p{margin:13px 0 6px}
+.play .hint,.play small{color:#c1d9d1;font-size:13px}
+.play .grid{display:grid;gap:3px}
+.controls,.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:18px;margin:8px 0 16px}
+.metrics{margin:18px 0 12px;gap:12px}
+.metrics>div{padding:6px 0 6px 16px;border-left:2px solid #538584}
+.metrics strong{display:block;font:normal clamp(24px,3.2vw,34px)/1.15 Georgia,serif;letter-spacing:-.01em;overflow-wrap:anywhere}
+.metrics small{display:block;text-transform:none;letter-spacing:0;margin-top:3px}
+label{font-size:14px;font-weight:600;display:block}
+input,select,button{font:inherit;max-width:100%}
+input[type=range]{display:block;width:100%;margin:9px 0;min-height:22px}
+select,input[type=number],input[type=search]{background:#fffefa;color:var(--ink);border-radius:6px;padding:9px 10px;border:1px solid #adbeb9;width:100%;display:block;margin-top:6px}
+input,select,button{accent-color:#74dbb5}
+input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
+button,summary,select,input[type=range]{cursor:pointer}
+button{background:transparent;color:inherit;border:1px solid #9dbab3;border-radius:22px;padding:7px 14px;font-size:14px;font-weight:600;margin:8px 3px 2px 0}
+button:hover,button[aria-pressed=true]{background:var(--pale);color:var(--ink)}
+.check{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;margin:28px 0 22px}
+.boundary{border-left:3px solid #bd7341;padding-left:20px}
+.boundary .tag,.Negative{color:var(--orange)}
+.finding{font:normal 24px/1.3 Georgia,serif;margin:9px 0}
+details{border-top:1px solid var(--line);padding:10px 0}
+summary{color:var(--teal);font-weight:650;padding:4px 0}
+details p{margin:8px 0}
+code,.digest{font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.digest{display:block;color:var(--soft);padding:7px 0}
+footer{margin-top:24px;border-top:1px solid var(--ink);padding-top:16px}
+footer a{display:block;margin:6px 0}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;align-items:end;gap:14px;padding:18px 22px;border-radius:12px;background:var(--pale)}
+.filters button{min-height:41px;margin:0}
+.shelf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{background:#fffefa;display:flex;flex-direction:column;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:21px 23px}
+.card:hover{border-color:var(--teal)}
+.card p{color:var(--soft);font-size:15px}
+.card h2{font-size:29px}
+.card .row{margin-bottom:8px}
+.card .open{color:var(--teal);margin-top:auto;padding-top:17px;font-weight:600;font-size:14px}
+.card:first-child{background:#123b3c;color:#fffefa}
+.card:first-child .tag,.card:first-child p,.card:first-child .open{color:#bde9d8}
+#library-count{margin:20px 0 10px;color:var(--soft)}
+noscript{display:block;margin:12px 0}
+@media(max-width:720px){main{padding:0 17px 30px}.shelf,.check{grid-template-columns:1fr}.play,.card{padding:17px}.lede{font-size:16px}.filters{grid-template-columns:1fr 1fr;padding:14px;gap:10px}.filters label:first-child,.filters button{grid-column:1/-1}.filters>*{min-width:0}.controls,.metrics{gap:10px}.metrics{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}.brand,.tag,.step{font-size:11px}}
+@media print{body{background:white}button,.filters{display:none}*{print-color-adjust:exact}.play,.card{break-inside:avoid}}
+</style>
+<main><header><a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>TADA Labs</a>
+<span class="tag">FRA-01 / LAB-F01  /  Compression</span></header>
+<h1>Will the rhythm repeat?</h1>
+<p class="lede">A byte can resemble its distant neighbour more often than the one beside it. The next stretch can reverse the pattern.</p>
+<noscript>Enable JavaScript to try the controls. The recorded finding and its limits are below.</noscript>
+<div class="play" id="play"><div class="tag">Try it</div>
+<div class="controls">
+<label>Eligible file<select id="file"><option value="0">Canterbury · alice29.txt</option><option value="1">Canterbury · asyoulik.txt</option><option value="2">Canterbury · cp.html</option><option value="3">Canterbury · fields.c</option><option value="4">Canterbury · kennedy.xls</option><option value="5">Canterbury · lcet10.txt</option><option value="6">Canterbury · plrabn12.txt</option><option value="7">Canterbury · ptt5</option><option value="8">Canterbury · sum</option><option value="9">Calgary · bib</option><option value="10">Calgary · book1</option><option value="11">Calgary · book2</option><option value="12">Calgary · geo</option><option value="13">Calgary · news</option><option value="14">Calgary · obj1</option><option value="15">Calgary · obj2</option><option value="16">Calgary · paper1</option><option value="17">Calgary · paper2</option><option value="18">Calgary · pic</option><option value="19">Calgary · progc</option><option value="20">Calgary · progl</option><option value="21">Calgary · progp</option><option value="22">Calgary · trans</option></select></label>
+<label>First window · inspect a spacing<select id="lag"></select></label>
+</div>
+<div class="metrics" aria-live="polite">
+<div><strong id="first"></strong><small>First window</small></div>
+<div><strong id="next"></strong><small>Next window</small></div>
+<div><strong id="change"></strong><small>Next gain in matches</small></div>
+</div>
+<p id="choice"></p><p class="hint" id="compared"></p>
+<button type="button" id="loss">Find the reversal</button>
+<button type="button" id="gain">Find the biggest gain</button></div>
+<div class="check">
+<div><div class="tag Mixed">Measured · Mixed</div>
+<p class="finding">The chosen spacing beat adjacent bytes on the next window in 5 of 9 Canterbury and 8 of 14 Calgary files, but lost 166 matches on Calgary · obj2.</p><p>A short probe can suggest how far back a predictor should look. Moving the test window reveals whether that clue travels.</p></div>
+<div class="boundary"><div class="tag">Where it breaks</div><p style="margin-top:10px">Only files with two 4 KiB windows qualify. Both suites include the same fax. Repeated values alone establish neither file structure nor a saving in compressed bytes.</p></div>
+</div>
+<details><summary>How the maths works</summary><p>For each of 13 distances d, count positions i from 256 to 4,095 where byte[i] = byte[i − d]. Pick the smallest distance with the most matches. Freeze it and compare against d = 1 in the next 4 KiB.</p></details>
+<details><summary>Evidence and reproduction</summary>
+<p>Figures come from the recorded experiment. Exploring a case here does not rerun the benchmark.</p>
+<span class="digest">evidence/fringe/purpose-canterbury.json · Evidence revision 4e06b3ade8b0e938c5e6004b1df494905fe21118
+SHA-256 3c4576148fba92a444bb468d11f7be411ae2557eea52db76d7920ad88f75a781</span><code>From projects/FRA-01 · python3 -B -S -m fra01 fringe --check --known canterbury (requires pinned canterbury files)</code><span class="digest">evidence/fringe/purpose-calgary.json · Evidence revision 4e06b3ade8b0e938c5e6004b1df494905fe21118
+SHA-256 29ebbbe040b251f6e2d74dff7f717f8bf7df291ca764c05fb846b2960fc67f43</span><code>From projects/FRA-01 · python3 -B -S -m fra01 fringe --check --known calgary (requires pinned calgary files)</code></details>
+<details><summary>Where could we try this next?</summary><p>LAB-003 · Test candidate band spacings against shuffled and deliberately interleaved controls.</p></details>
+<footer><div class="tag">Related discoveries</div><a href="purpose.html">Do earlier answers mean smaller files? →</a><a href="index.html">← All discoveries</a></footer></main>
+<script>(()=>{"use strict";
+const $=id=>document.getElementById(id),root=$("play");
+const trials=[[[[113,1],[100,2],[211,3],[303,4],[252,8],[268,12],[250,16],[247,24],[273,32],[287,48],[289,64],[266,128],[265,256]],4,310,111,3840],[[[114,1],[95,2],[204,3],[226,4],[197,8],[192,12],[242,16],[206,24],[206,32],[234,48],[225,64],[216,128],[212,256]],16,217,95,3840],[[[239,1],[99,2],[142,3],[175,4],[204,8],[128,12],[160,16],[161,24],[108,32],[123,48],[121,64],[139,128],[126,256]],1,199,199,3840],[[[307,1],[225,2],[216,3],[181,4],[224,8],[236,12],[236,16],[208,24],[242,32],[266,48],[224,64],[242,128],[236,256]],1,530,530,3840],[[[853,1],[795,2],[466,3],[586,4],[1468,8],[448,12],[1862,16],[1519,24],[1708,32],[1567,48],[1542,64],[1495,128],[1490,256]],16,881,749,3840],[[[928,1],[820,2],[737,3],[705,4],[538,8],[497,12],[520,16],[521,24],[460,32],[501,48],[443,64],[461,128],[446,256]],1,111,111,3840],[[[78,1],[106,2],[299,3],[246,4],[261,8],[268,12],[246,16],[262,24],[243,32],[285,48],[250,64],[260,128],[255,256]],3,187,66,3840],[[[3840,1],[3840,2],[3840,3],[3840,4],[3840,8],[3840,12],[3840,16],[3840,24],[3840,32],[3840,48],[3840,64],[3840,128],[3840,256]],1,3840,3840,3840],[[[1244,1],[1083,2],[1194,3],[1270,4],[1296,8],[1375,12],[1691,16],[1408,24],[1667,32],[1743,48],[1652,64],[1556,128],[1499,256]],48,491,205,3840],[[[76,1],[150,2],[113,3],[142,4],[246,8],[203,12],[195,16],[184,24],[147,32],[142,48],[151,64],[211,128],[157,256]],8,252,82,3840],[[[69,1],[95,2],[227,3],[287,4],[231,8],[258,12],[270,16],[260,24],[259,32],[261,48],[232,64],[270,128],[267,256]],4,289,72,3840],[[[91,1],[98,2],[236,3],[233,4],[231,8],[226,12],[236,16],[237,24],[222,32],[226,48],[230,64],[240,128],[218,256]],128,246,100,3840],[[[50,1],[0,2],[52,3],[1813,4],[1715,8],[1639,12],[1568,16],[1404,24],[1252,32],[1008,48],[1172,64],[1324,128],[1009,256]],4,1509,158,3840],[[[100,1],[120,2],[264,3],[232,4],[202,8],[236,12],[227,16],[221,24],[229,32],[214,48],[202,64],[213,128],[220,256]],3,269,236,3840],[[[1039,1],[954,2],[880,3],[856,4],[946,8],[920,12],[941,16],[962,24],[921,32],[918,48],[976,64],[918,128],[963,256]],1,262,262,3840],[[[163,1],[197,2],[307,3],[211,4],[195,8],[238,12],[252,16],[231,24],[193,32],[193,48],[201,64],[168,128],[176,256]],3,777,943,3840],[[[68,1],[132,2],[195,3],[219,4],[225,8],[221,12],[237,16],[238,24],[220,32],[186,48],[203,64],[220,128],[224,256]],24,238,70,3840],[[[52,1],[104,2],[231,3],[231,4],[230,8],[246,12],[230,16],[233,24],[233,32],[254,48],[255,64],[217,128],[197,256]],64,253,73,3840],[[[3840,1],[3840,2],[3840,3],[3840,4],[3840,8],[3840,12],[3840,16],[3840,24],[3840,32],[3840,48],[3840,64],[3840,128],[3840,256]],1,3840,3840,3840],[[[161,1],[136,2],[196,3],[174,4],[227,8],[150,12],[189,16],[181,24],[221,32],[205,48],[349,64],[238,128],[179,256]],64,224,163,3840],[[[638,1],[482,2],[529,3],[440,4],[414,8],[475,12],[434,16],[380,24],[332,32],[377,48],[367,64],[338,128],[259,256]],1,702,702,3840],[[[454,1],[422,2],[341,3],[290,4],[251,8],[276,12],[294,16],[286,24],[286,32],[254,48],[280,64],[269,128],[217,256]],1,549,549,3840],[[[733,1],[678,2],[706,3],[706,4],[642,8],[575,12],[566,16],[565,24],[547,32],[480,48],[486,64],[306,128],[148,256]],1,312,312,3840]], best=12, worst=15;
+
+function draw() {
+  const [scores, step, hits, base, size] = trials[$('file').value];
+  const [first, d] = scores[$('lag').value];
+  const check = d === step ? hits : d === 1 ? base : null;
+  const delta = check === null ? null : check - base;
+  $('first').textContent = first;
+  $('next').textContent = check === null ? 'Untested' : check;
+  $('change').textContent = delta === null ? '—' : (delta > 0 ? '+' : '') + delta;
+  $('choice').textContent = 'The first window chose a gap of ' + step + (step === 1 ? ' byte.' : ' bytes.')
+       + (check === null ? ' Only that gap and adjacent bytes were tested on the next window.' : '');
+  $('compared').textContent = 'Adjacent bytes matched ' + scores[0][0] + ' times, then ' + base
+      + ' times. Each window compares ' + size.toLocaleString('en-AU') + ' pairs.';
+}
+function loadTrial(i) {
+  $('file').value = i;
+  const [scores, step] = trials[i], picker = $('lag');
+  picker.replaceChildren();
+  scores.forEach(([,d], index) => picker.add(new Option(d + (d === 1 ? ' byte' : ' bytes')
+      + (d === step ? ' · chosen' : ''), index, false, d === step)));
+  draw();
+}
+$('file').onchange = () => loadTrial($('file').value);
+$('lag').onchange = draw;
+$('gain').onclick = () => loadTrial(best);
+$('loss').onclick = () => loadTrial(worst);
+loadTrial(best);
+})();</script></html>

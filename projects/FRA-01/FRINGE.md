@@ -2,6 +2,10 @@
 
 Owner-approved extension · 26 December 2026 · [LAB-F01 register](../LAB-F01/ROADMAP.md) · [OMP mandate](../../prompts/fra-01.md) · [Replay pins](data/fringe-v1.json) · [Offline interactive demonstration](demos/FRA-01-Half-a-Byte.html)
 
+## Explore the findings
+
+The [interactive discovery library](discoveries/index.html) follows [STD-BDL-01](../../docs/STD-BDL-01.md). Checked runs generate a private edition and print its index path. The [reproduction guide](library/README.md) distinguishes freshly evaluated results from the pinned comparisons for the other arms.
+
 ## Run it
 
 Use CPython 3.12 on Linux from `projects/FRA-01`. All imported algorithms are tracked in this checkout. The offline command generates its own fixtures. The two optional corpus commands use local files verified against the existing [manifest protocol](BENCHMARK.md).

@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Can we send the passes first? · TADA Labs</title>
+<style>:root{--paper:#f6f5ef;--ink:#112f33;--soft:#4a6265;--teal:#006f64;--pale:#d9eee5;--line:#cad4ce;--orange:#9a4609;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1030px;margin:auto;padding:0 34px 48px}
+a{color:var(--teal);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #d88031;outline-offset:4px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--ink);padding:19px 0}
+.brand,.tag,small,.step{font:600 12px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.brand{display:flex;gap:10px;align-items:center;text-decoration:none;color:var(--ink)}
+.logo{display:grid;grid-template-columns:repeat(4,7px);gap:2px}.logo i{width:7px;height:7px;background:var(--teal)}.logo i:nth-child(3n){background:#b4d6ca}
+.tag,.step{color:var(--teal)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.035em;line-height:1.09;text-wrap:balance}
+h1{font-size:clamp(40px,5.6vw,67px);margin:28px 0 12px}h2{font-size:clamp(26px,3.1vw,35px);margin:7px 0 12px}
+p{max-width:76ch}p+p{margin-top:10px}
+.lede{margin-bottom:24px;font-size:18px;max-width:73ch}
+.play{background:#123b3c;color:#fffefa;border-radius:14px;padding:24px 28px;font-variant-numeric:tabular-nums}
+.play .tag,.play output,.play strong{color:#9cead0}
+.play .tag{display:block;margin:0 0 11px}
+.play p{margin:13px 0 6px}
+.play .hint,.play small{color:#c1d9d1;font-size:13px}
+.play .grid{display:grid;gap:3px}
+.controls,.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:18px;margin:8px 0 16px}
+.metrics{margin:18px 0 12px;gap:12px}
+.metrics>div{padding:6px 0 6px 16px;border-left:2px solid #538584}
+.metrics strong{display:block;font:normal clamp(24px,3.2vw,34px)/1.15 Georgia,serif;letter-spacing:-.01em;overflow-wrap:anywhere}
+.metrics small{display:block;text-transform:none;letter-spacing:0;margin-top:3px}
+label{font-size:14px;font-weight:600;display:block}
+input,select,button{font:inherit;max-width:100%}
+input[type=range]{display:block;width:100%;margin:9px 0;min-height:22px}
+select,input[type=number],input[type=search]{background:#fffefa;color:var(--ink);border-radius:6px;padding:9px 10px;border:1px solid #adbeb9;width:100%;display:block;margin-top:6px}
+input,select,button{accent-color:#74dbb5}
+input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
+button,summary,select,input[type=range]{cursor:pointer}
+button{background:transparent;color:inherit;border:1px solid #9dbab3;border-radius:22px;padding:7px 14px;font-size:14px;font-weight:600;margin:8px 3px 2px 0}
+button:hover,button[aria-pressed=true]{background:var(--pale);color:var(--ink)}
+.check{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;margin:28px 0 22px}
+.boundary{border-left:3px solid #bd7341;padding-left:20px}
+.boundary .tag,.Negative{color:var(--orange)}
+.finding{font:normal 24px/1.3 Georgia,serif;margin:9px 0}
+details{border-top:1px solid var(--line);padding:10px 0}
+summary{color:var(--teal);font-weight:650;padding:4px 0}
+details p{margin:8px 0}
+code,.digest{font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.digest{display:block;color:var(--soft);padding:7px 0}
+footer{margin-top:24px;border-top:1px solid var(--ink);padding-top:16px}
+footer a{display:block;margin:6px 0}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;align-items:end;gap:14px;padding:18px 22px;border-radius:12px;background:var(--pale)}
+.filters button{min-height:41px;margin:0}
+.shelf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{background:#fffefa;display:flex;flex-direction:column;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:21px 23px}
+.card:hover{border-color:var(--teal)}
+.card p{color:var(--soft);font-size:15px}
+.card h2{font-size:29px}
+.card .row{margin-bottom:8px}
+.card .open{color:var(--teal);margin-top:auto;padding-top:17px;font-weight:600;font-size:14px}
+.card:first-child{background:#123b3c;color:#fffefa}
+.card:first-child .tag,.card:first-child p,.card:first-child .open{color:#bde9d8}
+#library-count{margin:20px 0 10px;color:var(--soft)}
+noscript{display:block;margin:12px 0}
+@media(max-width:720px){main{padding:0 17px 30px}.shelf,.check{grid-template-columns:1fr}.play,.card{padding:17px}.lede{font-size:16px}.filters{grid-template-columns:1fr 1fr;padding:14px;gap:10px}.filters label:first-child,.filters button{grid-column:1/-1}.filters>*{min-width:0}.controls,.metrics{gap:10px}.metrics{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}.brand,.tag,.step{font-size:11px}}
+@media print{body{background:white}button,.filters{display:none}*{print-color-adjust:exact}.play,.card{break-inside:avoid}}
+</style>
+<main><header><a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>TADA Labs</a>
+<span class="tag">FRA-01 / LAB-F01  /  Earlier answers</span></header>
+<h1>Can we send the passes first?</h1>
+<p class="lede">Two places connect as soon as the lowest pass between them opens. A small tree can remember that level for each pair of selected places.</p>
+<noscript>Enable JavaScript to try the controls. The recorded finding and its limits are below.</noscript>
+<div class="play" id="play"><div class="tag">Try it</div>
+<div class="controls">
+<label for="level">Open cells up to level <output id="height" for="level"></output>
+<input type="range" min="0" max="255" value="17" id="level"></label>
+<label for="column">Column through the pass
+<select id="column"><option value="intact">Heights known</option>
+<option value="unknown">Heights missing</option>
+<option value="barrier">Excluded from the grid</option></select></label>
+</div>
+<div style="display:flex;align-items:center;gap:1em;flex-wrap:wrap">
+<div id="ridge" class="grid" style="display:grid;grid-template-columns:repeat(24,1fr);gap:1px;width:min(100%,312px);aspect-ratio:1" aria-hidden="true"></div>
+<div style="flex:1;min-width:min(100%,190px)">
+<p aria-live="polite"><strong id="connection"></strong></p>
+<p id="pass"></p>
+<p class="hint">Two gold points mark the places. Mint cells are reachable from the left point. Move up, down or sideways. A striped column has unknown heights.</p>
+<button id="below" type="button">Just below the pass</button>
+<button id="restore" type="button">Open the pass</button>
+</div></div></div>
+<div class="check">
+<div><div class="tag Mixed">Measured · Mixed</div>
+<p class="finding">On the intact 24 × 24 grid, a 28-node tree matched flood fill on all 34,816 checks across 16 selected places, including self-pairs.</p><p>The tree costs an estimated 259 bytes against 692 for the grid. Keeping two local trees with their joining edges costs 944 bytes before reduction.</p></div>
+<div class="boundary"><div class="tag">Where it breaks</div><p style="margin-top:10px">An unknown column left 15,232 checks undecidable. An outside path can also defeat a closed boundary. This result covers static connectivity only. It cannot recover a raster or predict flooding.</p></div>
+</div>
+<details><summary>How the maths works</summary><p>For each path take its highest cell, then minimise across paths. When heights are missing, repeat with 0 and 255 in those cells. If the answers disagree, both outcomes are possible.</p></details>
+<details><summary>Evidence and reproduction</summary>
+<p>Figures come from the recorded experiment. Exploring a case here does not rerun the benchmark.</p>
+<span class="digest">evidence/fringe/terrain.json · Evidence revision 4e06b3ade8b0e938c5e6004b1df494905fe21118
+SHA-256 d0264e22ac085faf630dd62f2b39e0355dda7cdbb7f3716ec9a2117ce8ccd982</span><code>From projects/FRA-01 · python3 -B -S -m fra01 fringe --check</code></details>
+<details><summary>Where could we try this next?</summary><p>LAB-003 · Compare the cost of sending these passes before the raster with a direct table of first connection levels.</p></details>
+<footer><div class="tag">Related discoveries</div><a href="pair-order.html">Can nine bits compare two bytes? →</a><a href="offset.html">What survives a missing height offset? →</a><a href="index.html">← All discoveries</a></footer></main>
+<script>(()=>{"use strict";
+const $=id=>document.getElementById(id),root=$("play");
+
+const heights=[7, 9, 10, 8, 10, 8, 9, 7, 8, 8, 9, 188, 219, 9, 8, 8, 10, 8, 7, 8, 8, 10, 7, 8, 7, 6, 6, 9, 6, 6, 7, 7, 8, 9, 8, 208, 238, 6, 7, 6, 9, 8, 9, 7, 7, 7, 9, 7, 9, 7, 7, 6, 9, 8, 9, 7, 7, 7, 8, 216, 238, 8, 9, 9, 9, 8, 8, 9, 7, 8, 7, 8, 9, 7, 8, 8, 8, 6, 7, 7, 7, 9, 7, 236, 195, 6, 6, 6, 7, 6, 9, 7, 9, 8, 8, 6, 6, 9, 9, 9, 255, 7, 7, 7, 9, 8, 9, 228, 201, 9, 9, 8, 8, 7, 6, 8, 8, 7, 9, 9, 6, 6, 8, 6, 6, 8, 8, 6, 7, 7, 5, 182, 209, 5, 5, 7, 8, 6, 8, 5, 6, 8, 8, 5, 5, 6, 8, 7, 8, 7, 8, 8, 6, 5, 8, 197, 209, 6, 8, 7, 7, 6, 8, 8, 6, 8, 5, 8, 5, 5, 8, 8, 6, 8, 8, 7, 8, 7, 8, 212, 229, 5, 5, 7, 7, 7, 6, 8, 7, 7, 5, 5, 7, 8, 7, 7, 7, 6, 6, 5, 6, 5, 7, 201, 229, 6, 5, 8, 8, 5, 6, 6, 8, 7, 6, 7, 7, 4, 6, 7, 5, 4, 5, 7, 6, 7, 5, 233, 217, 5, 6, 7, 6, 6, 6, 4, 7, 4, 5, 7, 7, 4, 6, 5, 7, 5, 5, 6, 5, 5, 5, 191, 216, 4, 7, 5, 6, 5, 7, 4, 5, 6, 7, 4, 4, 6, 5, 4, 4, 5, 7, 5, 5, 7, 7, 208, 188, 5, 7, 4, 5, 5, 4, 6, 7, 4, 4, 7, 4, 5, 7, 7, 6, 6, 7, 5, 7, 6, 7, 201, 196, 6, 5, 5, 4, 4, 7, 6, 7, 4, 6, 5, 4, 4, 4, 4, 5, 6, 4, 6, 7, 7, 4, 214, 235, 5, 7, 4, 6, 5, 7, 4, 4, 6, 5, 5, 5, 7, 7, 4, 7, 7, 7, 7, 7, 5, 4, 215, 194, 4, 6, 6, 6, 4, 5, 5, 5, 6, 4, 6, 4, 5, 5, 6, 4, 5, 6, 4, 4, 7, 6, 196, 201, 6, 6, 4, 5, 4, 4, 6, 7, 5, 5, 7, 8, 5, 7, 7, 8, 7, 5, 6, 6, 6, 5, 185, 203, 5, 8, 7, 8, 7, 5, 7, 7, 8, 7, 8, 6, 8, 6, 6, 6, 6, 8, 6, 8, 8, 6, 221, 189, 8, 5, 5, 8, 7, 5, 7, 6, 6, 5, 7, 5, 7, 7, 6, 8, 6, 6, 6, 5, 5, 5, 17, 17, 5, 5, 5, 6, 7, 6, 5, 5, 5, 8, 8, 5, 7, 5, 8, 7, 7, 6, 5, 7, 6, 8, 236, 236, 6, 8, 7, 7, 6, 7, 7, 6, 7, 5, 7, 7, 8, 6, 8, 7, 8, 8, 6, 8, 7, 8, 226, 235, 7, 9, 6, 7, 8, 6, 9, 8, 6, 7, 9, 6, 8, 6, 8, 9, 7, 7, 8, 7, 6, 7, 210, 204, 6, 6, 7, 6, 6, 9, 8, 6, 7, 6, 7, 6, 7, 9, 8, 7, 6, 6, 8, 8, 9, 9, 185, 224, 7, 9, 9, 6, 9, 9, 7, 8, 9, 7, 8, 9, 8, 6, 7, 6, 6, 6, 6, 8, 6, 9, 209, 231, 6, 9, 6, 7, 7, 8, 8, 9, 9, 7, 8], [start,end]=[50, 69], levels={"barrier": null, "intact": 17, "lower": 17, "upper": 255};
+const cells=heights.map(()=> $('ridge').appendChild(document.createElement('span')));
+function walk(level,fill){
+  const open=i=>(i%24===11 && fill!==null ? fill : heights[i])<=level;
+  const seen=new Set(open(start) ? [start] : []);
+  for(const i of seen){
+    for(const j of [i-24,i+24,i-1,i+1]){
+      if(j>=0 && j<576 && Math.abs(i%24-j%24)<=1 && open(j)) seen.add(j);
+    }
+  }
+  return seen;
+}
+for(const [name,fill] of [['intact',null],['lower',0],['upper',255],['barrier',256]]){
+  const h=levels[name];
+  if(h===null ? walk(255,fill).has(end) : !walk(h,fill).has(end) || walk(h-1,fill).has(end))
+    throw Error('Terrain connection disagrees with the recorded level');
+}
+function draw(){
+  const h=+$('level').value, mode=$('column').value, unknown=mode==='unknown';
+  const fill=mode==='intact' ? null : unknown ? 255 : 256;
+  const certain=walk(h,fill), possible=unknown ? walk(h,0) : certain;
+  $('height').textContent=h;
+  $('connection').textContent=certain.has(end) ? 'Connected' : possible.has(end) ? 'Unknown' : 'Separate';
+  $('pass').textContent=unknown ? 'First connection could be anywhere from level '+levels.lower+' to '+levels.upper+'.'
+    : mode==='barrier' ? 'No crossing can use an excluded column.' : 'The tree predicts connection from level '+levels.intact+'.';
+  cells.forEach((cell,i)=>{
+    cell.style.background=i===start || i===end ? '#ffd183' :
+      unknown && i%24===11 ? 'repeating-linear-gradient(45deg,#915b21 0 3px,#ffdc9e 3px 6px)' :
+      mode==='barrier' && i%24===11 ? '#000' : certain.has(i) ? '#8be2be' :
+      heights[i]<=h ? '#6b999d' : '#365257';
+  });
+}
+$('below').onclick=()=>{ $('column').value='intact'; $('level').value=levels.intact-1; draw(); };
+$('restore').onclick=()=>{ $('column').value='intact'; $('level').value=levels.intact; draw(); };
+root.addEventListener('input',draw);
+draw();
+})();</script></html>
