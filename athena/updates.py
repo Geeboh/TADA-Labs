@@ -16,7 +16,7 @@ SHA = re.compile("[0-9a-f]{40}")
 # A methods round could be admitted during staging. Keep both engines stable
 # throughout an unattended handover, even on a newly created ledger.
 PINNED = {"athena/" + name + ".py" for name in (
-    "science", "mechanism", "research", "methods", "interventions", "synthesis", "method_checks")}
+    "science", "mechanism", "research", "methods", "interventions", "synthesis", "method_checks", "fieldwork")}
 
 
 def passed(head):

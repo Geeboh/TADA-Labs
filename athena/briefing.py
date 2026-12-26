@@ -2,8 +2,8 @@
 from contextlib import contextmanager
 import json
 
-from . import interests, research, reflection
-from .workspace import PORTFOLIO
+from . import interests, research, reflection, exchange
+from .workspace import portfolio, branch_spec
 
 
 @contextmanager
@@ -21,7 +21,7 @@ def _snapshot(db):
 
 def _select(db, lab, flags):
     """Keep recency, counterexamples, review decisions and current interests in view."""
-    if lab not in PORTFOLIO:
+    if lab not in portfolio(db):
         raise ValueError("unknown lab")
     latest, first = [], {}
     best = 0
@@ -63,8 +63,9 @@ def context(db, lab) -> list[dict]:
 
 
 def _lab(db, lab):
-    entry = PORTFOLIO[lab]
+    entry = branch_spec(lab)
     info = dict(name=entry["name"], programme=entry["programme"], mode=entry["mode"])
+    info["incoming"] = exchange.incoming(db, lab)
     state = db.execute("SELECT paused,blocked,enabled FROM labs WHERE lab=?", (lab,)).fetchone()
     if not state or not state["enabled"]:
         return info
@@ -86,10 +87,10 @@ def _lab(db, lab):
 
 def brief(db, lab=None) -> dict:
     """Build director or lead memory without running an experiment or a model."""
-    if lab is not None and lab not in PORTFOLIO:
+    if lab is not None and lab not in portfolio(db):
         raise ValueError("unknown lab")
     with _snapshot(db):
-        labs = {key: _lab(db, key) for key in (PORTFOLIO if lab is None else [lab])}
+        labs = {key: _lab(db, key) for key in (portfolio(db) if lab is None else [lab])}
         flags = interests.flags(db)
         if lab is not None:
             # Only preferences visible in this lab's own programme and selected work.

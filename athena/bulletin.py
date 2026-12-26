@@ -1,7 +1,7 @@
 """Public ATHENA activity. Only aggregate counts cross the ledger boundary."""
 from datetime import datetime, timedelta
 
-from . import methods
+from . import fieldwork, methods
 from .documentation import STYLE
 
 # Only these programmes are public. Never use database text as a label.
@@ -13,6 +13,7 @@ LABS = {
     "INV-FRA-01": "Row alignment in byte sequences",
     "INV-LAB-003": "Row alignment across bands",
     "METHODS": "New predictors and stress tests",
+    **{lab: fieldwork.spec(lab)["name"] for lab in fieldwork.PAIRS},
 }
 STATES = {"done": "Completed", "running": "In progress", "queued": "Queued", "failed": "Failed"}
 
@@ -47,7 +48,7 @@ def _count(value):
     return f"{value:,}"
 
 
-def render(stats: dict, updated: str, reviewed: int) -> bytes:
+def render(stats: dict, updated: str, reviewed: int, preliminary: int = 0) -> bytes:
     """Render a standalone snapshot alongside the separately reviewed edition."""
     stamp = datetime.fromisoformat(updated)
     if stamp.utcoffset() != timedelta(0):
@@ -83,6 +84,11 @@ covers the separate byte atlas and fringe lab.</p>
 <div class="metrics">{metrics}</div>
 <p>Each trial counts once. Work shown in progress may have finished since this snapshot.
 Counts change when a new snapshot is published.</p></section>
+<section><h2>Preliminary findings</h2>
+<p>Explore results as experiments finish. These synthetic examples have been replayed
+and are awaiting independent review. Each comparison shows the exact cases tested.</p>
+<p><a href="preliminary/index.html">Explore {_count(preliminary)} preliminary {'finding' if preliminary == 1 else 'findings'} →</a></p>
+</section>
 <div class="check"><section><h2>Reviewed trials</h2>
 <p>Completed trials include work awaiting review. The reviewed edition contains only
 accepted interpretations, including negative results.</p>

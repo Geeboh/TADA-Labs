@@ -1,7 +1,7 @@
 """Interest is a bounded preference. Evidence, fit, cost and waiting time still count."""
 import re
 
-from .workspace import PORTFOLIO
+from .workspace import branch_spec
 
 
 def flags(db):
@@ -19,7 +19,7 @@ def match(interests, *fields):
 
 
 def score(interests, row):
-    entry = PORTFOLIO[row["lab"]]
+    entry = branch_spec(row["lab"])
     return match(interests, row["lab"], entry["name"], entry["programme"],
                  row["id"], row["parent"], row["hypothesis"], row["reason"])
 

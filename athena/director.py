@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from . import ledger as l, research, workspace as w, editions, reflection, improvement, frontier, pages
+from . import ledger as l, research, workspace as w, editions, reflection, improvement, frontier, pages, exchange, fieldwork, highlights
 
 WORKER = Path(__file__).with_name("worker.py")
 
@@ -31,8 +31,9 @@ def perform(tree, job, engine):
     ensure_revision(tree, lab, job["revision"])
     stdin = ({"input": research.dump(job["method"]).encode()} if "method" in job
              else {"stdin": subprocess.DEVNULL})
+    args = ["field", job["field"]] if "field" in job else ["method"] if "method" in job else []
     result = subprocess.run([sys.executable, "-I", "-B", str(WORKER), lab, str(job["number"]), engine,
-                             *(["method"] if "method" in job else [])],
+                             *args],
                             cwd=tree, capture_output=True, timeout=job["seconds"], check=False,
                             env={"LC_ALL": "C.UTF-8"}, **stdin)
     ensure_revision(tree, lab, job["revision"])
@@ -41,7 +42,13 @@ def perform(tree, job, engine):
     return json.loads(result.stdout)
 
 
-def render(base, reviewed=False, check=False):
+def _selection(db):
+    ids = highlights.selected(db, review=None)
+    return tuple(map(tuple, db.execute("""SELECT id,review,digest FROM trials
+                          WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id""", (json.dumps(ids),))))
+
+
+def render(base, reviewed=False, check=False, *, curated=False):
     """Write self-contained pages first. Replace the register and index last."""
     name = "reviewed" if reviewed else "library"
     folder = w.private(base, name)
@@ -49,7 +56,8 @@ def render(base, reviewed=False, check=False):
         db.execute("BEGIN")
         names = set()
         with tempfile.TemporaryDirectory(dir=base) as stage:
-            for key, data in editions.emit(l.records(db), reviewed):
+            shortlist = highlights.selected(db, review=None) if curated else None
+            for key, data in editions.emit(l.records(db, shortlist=shortlist), reviewed):
                 names.add(key)
                 current = folder / key
                 if current.is_symlink():
@@ -70,6 +78,14 @@ def render(base, reviewed=False, check=False):
                     os.replace(folder / key, archive / key)
             for key in sorted(Path(stage).iterdir(), key=lambda p: (p.name == "index.html", p.name == "register.json")):
                 os.replace(key, folder / key.name)
+            if not reviewed and not check:
+                marker = base / "library.selection"
+                if curated:
+                    record = Path(stage) / "selection"
+                    record.write_text(json.dumps(shortlist))
+                    record.replace(marker)
+                else:
+                    marker.unlink(missing_ok=True)
     return folder
 
 
@@ -86,6 +102,11 @@ def replay(db, identity, *, allow_published=True):
         row["result"] = research.investigate(row["lab"], row["case"])
         if research.digest(row["result"]) != row["digest"]:
             raise ValueError("pinned discovery differs from replay")
+    if fieldwork.valid(row["lab"]):
+        if row["engine"] != fieldwork.engine():
+            raise ValueError("restore the recorded field engine")
+        fieldwork.verify(row["lab"], row["case"], row["result"])
+        return row
     if row["case"] > frontier.OFFSET:
         frontier.check(db, row["lab"], row["case"], row["result"])
         return row
@@ -107,7 +128,7 @@ def review(base, identity, decision, note):
         l.event(db, f"{identity} · {decision} · {row['digest']}")
     render(base, reviewed=True)
     if not w.active(base):
-        render(base)
+        render(base, curated=(base / "library.selection").exists())
 
 
 def prepare_ready(base, db, prepared, pending, setup):
@@ -144,6 +165,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         if engine != research.engine():
             raise ValueError("engine changed. Keep earlier evidence and run with its pinned revision")
         frontier.check_runtime(db)
+        exchange.check_runtime(db)
         l.recover(db)
         if start:
             l.control(db, {"mode": "running"})
@@ -154,7 +176,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         prepared, running = {}, {}
         pending = edition = study = publication = None
         next_check = next_frontier = 0
-        rendered, next_edition = -1, 0
+        rendered, next_edition, previous_selection = -1, 0, None
         # Provisioning, experiments and documentation have independent lifetimes.
         with (ThreadPoolExecutor(1) as setup, ThreadPoolExecutor(64) as workers,
               ThreadPoolExecutor(1) as editor):
@@ -169,12 +191,16 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     edition.result()
                     edition = None
                 generation = db.execute("SELECT generation FROM editorial").fetchone()[0]
-                if rendered != generation and not edition and time.monotonic() >= next_edition:
-                    edition = editor.submit(render, base)
+                if (continuous or rendered != generation) and not edition and time.monotonic() >= next_edition:
+                    selection = _selection(db) if continuous else generation
+                    if selection != previous_selection:
+                        edition = editor.submit(render, base, curated=continuous)
+                        previous_selection = selection
                     rendered = generation
-                    next_edition = time.monotonic() + max(3, generation / 100)
+                    next_edition = time.monotonic() + (15 if continuous else max(3, generation / 100))
                 if mode == "running" and not full:
                     if continuous and time.monotonic() >= next_frontier:
+                        exchange.advance(db)
                         frontier.commission(db)
                         next_frontier = time.monotonic() + 5
                     pending = prepare_ready(base, db, prepared, pending, setup)
@@ -194,7 +220,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     # a finite run on the first worktree to finish provisioning.
                     if not all(k in prepared for k, in db.execute(
                             "SELECT lab FROM labs WHERE enabled AND NOT paused")
-                            if (limit is not None or not k.startswith("INV-"))):
+                            if (limit is not None or not k.startswith(("INV-", "FIELD-")))):
                         ready.clear()
                     while ready and (limit is None or count < limit):
                         if shutil.disk_usage(base).free < 512 << 20:
@@ -239,7 +265,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             if edition:
                 edition.result()
             if rendered != db.execute("SELECT generation FROM editorial").fetchone()[0]:
-                render(base)
+                render(base, curated=continuous)
         with db:
             if l.settings(db)["mode"] == "running":
                 db.execute("UPDATE director SET mode='stopped'")

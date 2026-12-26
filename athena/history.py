@@ -3,8 +3,8 @@ from collections import defaultdict
 from datetime import UTC, datetime
 from statistics import median
 
-from .workspace import PORTFOLIO
-from . import reflection, improvement, frontier
+from .workspace import portfolio
+from . import reflection, improvement, frontier, exchange
 
 
 def report(db):
@@ -22,7 +22,7 @@ def _report(db):
         return dict(lab=lab, name=name, done=0, failed=0, accepted=0, negative=0,
                     mixed=0, distinct=0, transfers=0, slot_seconds=0.0, median_ms=None, peak=0)
 
-    labs = {lab: blank(lab, entry["name"]) for lab, entry in PORTFOLIO.items()}
+    labs = {lab: blank(lab, entry["name"]) for lab, entry in portfolio(db).items()}
     overall = blank("ALL", "All laboratories")
     periods = {}
     pairs, spans, edges = defaultdict(set), defaultdict(list), defaultdict(list)
@@ -78,5 +78,5 @@ def _report(db):
             active += delta
             stats["peak"] = max(stats["peak"], active)
     signals = db.execute("SELECT lab,reason,source,target,time FROM signals ORDER BY time DESC,source,target")
-    return dict(methods=frontier.report(db), improvement=improvement.report(db), reflection=reflection.report(db), overall=overall, labs=list(labs.values()), periods=[periods[k] for k in sorted(periods)],
+    return dict(exchange=exchange.report(db), methods=frontier.report(db), improvement=improvement.report(db), reflection=reflection.report(db), overall=overall, labs=list(labs.values()), periods=[periods[k] for k in sorted(periods)],
                 signals=[dict(r) for r in signals], started=started)

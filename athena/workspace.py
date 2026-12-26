@@ -26,7 +26,17 @@ SIDE = dict(name="ATHENA improvement lab", mode="eligible", branch="improvement/
 
 
 def branch_spec(lab):
+    if lab.startswith("FIELD-"):
+        from . import fieldwork
+        return fieldwork.spec(lab)
     return SIDE if lab == "ATHENA" else PORTFOLIO[lab]
+
+
+def portfolio(db):
+    """Keep commissioned fields specific to their ledger, including paused labs."""
+    fields = {lab: branch_spec(lab) for lab, in db.execute(
+        "SELECT lab FROM labs WHERE lab GLOB 'FIELD-*' ORDER BY lab")}
+    return PORTFOLIO | fields
 
 
 def command(cwd, *args):

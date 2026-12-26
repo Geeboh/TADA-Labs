@@ -19,6 +19,7 @@ def reconsider(db, propose, identity, lab, case):
     # Compare like protocols, including failed hypotheses, across different predictors.
     pair = db.execute("""SELECT b.lab,b.id FROM trials a JOIN trials b ON b.number=a.number
         WHERE a.id=? AND b.state='done' AND b.review!='rejected'
+        AND b.lab NOT GLOB 'FIELD-*'
         AND (a.lab LIKE 'INV-%')=(b.lab LIKE 'INV-%')
         AND json_extract(a.result,'$.outcome')!=json_extract(b.result,'$.outcome')
         ORDER BY b.id LIMIT 1""", (identity,)).fetchone()
