@@ -105,7 +105,8 @@ def prepare(base, lab, root=ROOT):
             remote = "refs/remotes/origin/" + branch
             if spec.get("existing") and remote not in refs:
                 raise ValueError(f"fetch origin {branch} before starting {lab}")
-            start = remote if remote in refs else "HEAD"
+            installed = root.parent.name == "versions" and root.parent.parent == base
+            start = remote if remote in refs else (root.name if installed else "HEAD")
             args = ["worktree", "add", "--no-track", "-b", branch, str(tree), start]
         guard(root)
         command(root, "omp", "bash", "-c", shlex.join(["git", *args]))

@@ -2,6 +2,20 @@
 
 ATHENA runs several research programmes from one TADA-Labs checkout. Its first campaign tests how changing samples affects the cost of exact prediction. Open the [first reviewed discovery library](athena-library/index.html) locally to try seven findings from four questions. The [OMP handoff](../prompts/athena.md) covers continued development.
 
+## Install and start
+
+From inside the existing Geeboh/TADA-Labs checkout on Linux, with Git, Python 3.12 and OMP on PATH and Bash GitGuard enabled, run this after the directorate is on main.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Geeboh/TADA-Labs/main/athena-install | python3 - install --start
+```
+
+The bootstrap reads the public installer from GitHub. It checks the origin, fetches main and the existing FRA-01 research ref, stages versioned source under the canonical checkout, runs the offline tests and doctor, then activates a user-owned launcher. No sudo, branch switch, shell profile edit or system package installation is required. The separately launched process survives terminal closure on hosts that allow detached user processes. It has no reboot service. Open the printed URL on the host. For remote use, forward the loopback port over an existing trusted SSH connection.
+
+Use `~/.local/bin/athena` if the user bin directory is outside PATH. `athena status`, `athena history`, `athena flag terrain`, `athena pause`, `athena resume` and `athena stop` work from any directory. Stop drains the director and leaves the dashboard open. `athena shutdown` drains the managed dashboard and its director. `athena launch` restarts them. The log is in `.runtime/athena/dashboard.log`. If an existing director owns the ledger, the dashboard attaches to it. Closing a dashboard leaves a separately owned director running.
+
+Use `athena version` and `athena help` to inspect the local runtime. After shutdown and drain, `athena update --start` tests and activates the current main. `--revision` pins a full SHA already present in Git. `athena rollback` revalidates and selects the previous version. Neither operation migrates a changed research engine. Preserve the checkpoint and matching runtime if doctor refuses a transition. `athena uninstall` removes only its owned launcher and retains evidence, runtimes and research branches.
+
 ## Start a bounded run
 
 Use the repository root on Linux with CPython 3.12, Git and OMP on your path. The synthetic workers use Python’s standard library. Keep GitGuard enabled. Check that both settings print `true` before fetching or provisioning worktrees.

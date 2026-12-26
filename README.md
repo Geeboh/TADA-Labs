@@ -10,7 +10,7 @@ TADA Labs is an independent research, experimentation, and incubation project as
 
 ATHENA assigns falsifiable experiments to parallel workers in separate laboratory branches. Its Documentation Department maintains an interactive register. Evidence, user interests and historical results influence the next experiments. The live dashboard controls capacity, flags and lab activity. A separate improvement lab tests changes to future scheduling while research continues.
 
-From a full checkout with Python 3.12, Git and OMP Bash GitGuard enabled, run the following command and open the printed local URL.
+To install and start in the background, use the [one-command installer](docs/ATHENA.md#install-and-start) from an existing checkout. For a foreground session in this revision with Python 3.12, Git and OMP Bash GitGuard enabled, run the following command and open the printed local URL.
 
 ```sh
 python3 -m athena dashboard --start

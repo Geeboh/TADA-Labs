@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Install from an existing Geeboh/TADA-Labs checkout. No checkout or system Python changes."""
+import argparse
+import fcntl
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+LINK = Path.home() / ".local" / "bin" / "athena"
+ENV = dict(os.environ, NO_COLOR="1")
+
+
+def output(root, *args):
+    return subprocess.check_output(args, cwd=root, text=True, env=ENV).strip()
+
+
+def git(root, *args):
+    return output(root, "git", *args)
+
+
+def folder(parent, name):
+    path = parent / name
+    if path.is_symlink():
+        raise ValueError(f"Refusing linked directory {path}")
+    path.mkdir(mode=0o700, exist_ok=True)
+    return path
+
+
+def switch(link, target):
+    with tempfile.TemporaryDirectory(dir=link.parent) as scratch:
+        candidate = Path(scratch) / "link"
+        candidate.symlink_to(target)
+        os.replace(candidate, link)
+
+
+def check(root):
+    for key in ("bash.enabled", "bash.gitGuard"):
+        if output(root, "omp", "config", "get", key) != "true":
+            raise ValueError(f"OMP {key} must be true")
+    url = git(root, "remote", "get-url", "origin").removesuffix("/").removesuffix(".git")
+    if not re.fullmatch(r"(?:https://github.com/|git@github.com:|ssh://git@github.com/)Geeboh/TADA-Labs", url, re.I):
+        raise ValueError("Run inside the Geeboh/TADA-Labs checkout")
+
+
+def materialize(root, versions, ref):
+    sha = git(root, "rev-parse", "--verify", ref + "^{commit}")
+    path = versions / sha
+    with tempfile.TemporaryDirectory(dir=versions) as scratch:
+        stage = Path(scratch) / sha
+        stage.mkdir(mode=0o700)
+        for entry in git(root, "ls-tree", "-r", sha, "--", "athena", "athena-install",
+                         "docs/athena-library", "tests").splitlines():
+            meta, name = entry.split("\t", 1)
+            if not meta.startswith(("100644 blob ", "100755 blob ")) or ".." in Path(name).parts:
+                raise ValueError("Unexpected runtime entry")
+            data = subprocess.check_output(["git", "cat-file", "blob", meta.split()[2]], cwd=root)
+            target = stage / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(data)
+        (stage / "athena-install").chmod(0o700)
+        if not (stage / "tests/test_director.py").is_file():
+            raise ValueError("Missing director tests")
+        subprocess.run([sys.executable, "-B", "-S", "-m", "unittest", "discover", "-s", "tests"],
+                       cwd=stage, check=True)
+        if path.is_symlink():
+            raise ValueError("Linked runtime")
+        if path.exists():
+            def contents(parent):
+                return {p.relative_to(parent): p.read_bytes() for p in parent.rglob("*") if p.is_file()}
+            if contents(path) != contents(stage):
+                raise ValueError("Existing runtime differs from Git")
+        else:
+            stage.rename(path)
+    return path / "athena-install"
+
+
+def launch(version, state):
+    log = state / "dashboard.log"
+    if log.is_symlink():
+        raise ValueError("Linked log file")
+    with log.open("ab") as out:
+        offset = out.tell()
+        child = subprocess.Popen([sys.executable, "-B", "-S", "-m", "athena", "dashboard", "--start", "--managed"],
+                                 cwd=version, start_new_session=True, stdin=subprocess.DEVNULL,
+                                 stdout=out, stderr=out)
+    with log.open("rb") as stream:
+        stream.seek(offset)
+        for _ in range(300):
+            line = stream.readline()
+            if line.startswith(b"http://127.0.0.1:"):
+                print("ATHENA dashboard", line.decode().strip())
+                return
+            if child.poll() is not None:
+                raise RuntimeError(f"Dashboard startup failed. See {log}")
+            time.sleep(.1)
+    print(f"Startup is still in progress. See {log}")
+
+
+def main(args):
+    if sys.version_info < (3, 12):
+        raise ValueError("Use Python 3.12 or newer")
+    cmd = args[0] if args else "help"
+    installed = HERE.name and re.fullmatch("[0-9a-f]{40}", HERE.name) and HERE.parent.name == "versions"
+    cwd = HERE if installed else Path.cwd()
+    root = Path(git(cwd, "worktree", "list", "--porcelain", "-z").split("\0", 1)[0][9:])
+    state = folder(folder(root, ".runtime"), "athena")
+    versions = folder(state, "versions")
+    if cmd == "help":
+        print("athena install [--start] | launch | shutdown | update | version | rollback | uninstall")
+        args = ["--help"]
+    if cmd == "version":
+        print(HERE.name if installed else git(cwd,"rev-parse","HEAD"))
+        return
+    if cmd not in ("install", "update", "uninstall", "rollback", "launch", "shutdown"):
+        os.chdir(cwd)
+        os.execv(sys.executable, [sys.executable, "-B", "-S", "-m", "athena", *args])
+    parser = argparse.ArgumentParser(prog="athena " + cmd)
+    if cmd in ("install", "update"):
+        parser.add_argument("--start", action="store_true")
+        parser.add_argument("--revision", help="pin a fetched commit by full SHA")
+    options = parser.parse_args(args[1:])
+    with (state / "installation.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        marker = state / "shutdown"
+        if cmd == "shutdown":
+            marker.touch()
+            print("Draining the managed dashboard and its director")
+            return
+        with (state / "dashboard.lock").open("a") as running:
+            try:
+                fcntl.flock(running, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                if cmd == "launch" or (cmd == "install" and options.start):
+                    print("Managed dashboard already running. Use athena resume if paused.")
+                    return
+                raise ValueError("Run athena shutdown and let research drain before changing versions")
+        previous = versions / "previous"
+        current = LINK.resolve() if LINK.is_symlink() else None
+        if (LINK.exists() and current is None) or (current and (
+                current.parent.parent != versions or current.name != "athena-install")):
+            raise ValueError(f"Another installation owns {LINK}")
+        if cmd == "uninstall":
+            if current:
+                LINK.unlink()
+            print(f"Launcher removed. Retained research, versions and worktrees in {state}")
+            return
+        if cmd in ("install", "update", "rollback"):
+            check(root)
+            if cmd == "rollback":
+                if not previous.is_symlink() or previous.resolve().parent.parent != versions:
+                    raise ValueError("No previous release")
+                ref = previous.resolve().parent.name
+            else:
+                ref = options.revision or "refs/remotes/origin/main"
+                if options.revision and not re.fullmatch("[0-9a-f]{40}", ref):
+                    raise ValueError("Expected a full commit SHA")
+                subprocess.run(["omp", "bash", "-c", "git fetch origin "
+                    "refs/heads/main:refs/remotes/origin/main "
+                    "refs/heads/research/fra-01:refs/remotes/origin/research/fra-01"],
+                    cwd=root, env=ENV, check=True)
+            target = materialize(root, versions, ref)
+            subprocess.run([sys.executable, "-B", "-S", "-m", "athena", "doctor"],
+                           cwd=target.parent, check=True)
+            LINK.parent.mkdir(parents=True, exist_ok=True)
+            if current and current != target:
+                switch(previous, current)
+            switch(LINK, target)
+            print(f"Installed {target.parent.name} at {LINK}")
+            if not getattr(options, "start", False):
+                return
+            current = target
+        if not current:
+            raise ValueError("Install ATHENA first")
+        marker.unlink(missing_ok=True)
+        launch(current.parent, state)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as error:
+        sys.exit(f"ATHENA · {error}")

@@ -26,6 +26,7 @@ def cli():
     limits.add_argument("--limit", type=int, help="maximum new assignments (default 48)")
     limits.add_argument("--continuous", action="store_true", help="stay available for new work")
     dash = subs.add_parser("dashboard")
+    dash.add_argument("--managed", action="store_true", help=argparse.SUPPRESS)
     dash.add_argument("--port", type=int, default=8789)
     dash.add_argument("--start", action="store_true", help="run continuously alongside dashboard")
     settings = subs.add_parser("configure")
@@ -88,6 +89,8 @@ def dashboard(base, args, shutdown):
         httpd.timeout = 0.5
         try:
             while not shutdown.is_set():
+                if args.managed and (base / "shutdown").exists():
+                    break
                 httpd.handle_request()
         finally:
             shutdown.set()
@@ -106,7 +109,8 @@ def main():
     with closing(ledger.initialize(base)) as db:
         cfg = ledger.settings(db)
         if cmd == "dashboard":
-            dashboard(base, args, shutdown)
+            with workspace.exclusive(base, "dashboard"):
+                dashboard(base, args, shutdown)
         elif cmd == "start" or (cmd == "resume" and not workspace.active(base)):
             limit = getattr(args, "limit", None)
             if limit is not None and limit <= 0:
