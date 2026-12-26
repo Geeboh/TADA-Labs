@@ -59,6 +59,10 @@ jobs:
             -r projects/LAB-001/requirements.txt \
             -c projects/LAB-001/requirements.lock
 
+      - name: Run ATHENA director, evidence and dashboard tests
+        shell: bash -el {0}
+        run: python -B -S -m unittest discover -s tests -v
+
       - name: Run LAB-001 unit tests
         shell: bash -el {0}
         run: (cd projects/LAB-001 && python -B -m unittest discover -v)

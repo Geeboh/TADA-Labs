@@ -1,0 +1,15 @@
+"""Isolated child entry point. No model, shell or external data access required."""
+import resource
+import sys
+from pathlib import Path
+
+if __name__ == "__main__":
+    resource.setrlimit(resource.RLIMIT_AS, (256 << 20, 256 << 20))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from athena.research import dump, engine, investigate, verify
+    lab, case, expected = sys.argv[1:]
+    if engine() != expected:
+        raise ValueError("worker revision differs")
+    result = investigate(lab, int(case))
+    verify(lab, int(case), result)
+    print(dump(result))

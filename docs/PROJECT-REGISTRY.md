@@ -8,3 +8,17 @@
 The immutable TADA source IDs (IDEA-034A–P) are preserved verbatim in the [approved roadmap](../projects/LAB-001/ROADMAP.md), including owner-approved titles and priorities. LAB-001 is the independent incubation identifier.
 
 Approved research does not mean the selected codec, data format, software implementation, TADA admission, RC1 scope change or production deployment has been approved.
+
+## Directorate portfolio
+
+[ATHENA](ATHENA.md) maintains the executable [lab register](../athena/portfolio.json). Existing research branches retain their identities. Each enabled investigation gets a dedicated linked worktree. See the [initial campaign](ATHENA-IMPROVEMENT.md).
+
+| Programme | Research | Disposition |
+| --- | --- | --- |
+| FRA-01 | [Complete 8-bit representation atlas](https://github.com/Geeboh/TADA-Labs/tree/research/fra-01/projects/FRA-01) | Separate synthetic predictor study. Preserve the atlas, historical evidence and existing library. |
+| LAB-F01 | [Mathematical representation](https://github.com/Geeboh/TADA-Labs/tree/research/fra-01/projects/LAB-F01) | Parent research programme with existing FRA-01 workstreams. |
+| LAB-003 | [Adaptive multidimensional decorrelation and progressive reconstruction](../projects/LAB-003/CHARTER.md) | Synthetic reversible two-band trial. Broader directions remain open. |
+| LAB-004 | Overlooked correlations | Recorded for future investigation. No storage operations. |
+| LAB-005 | ARGUS hardware preservation | Awaiting an offline fixture and adapter. No device access. |
+| INV-* | Row-alignment investigations | Three predictor-specific branches admitted by evidence. No new TADA IDEA numbers. |
+| ATHENA | Research methodology | Isolated side lab for reversible scheduling policy changes. |

@@ -1,0 +1,9 @@
+{
+  "LAB-001": {"name": "Numerical terrain", "branch": "research/lab-001", "programme": "IDEA-034E", "mode": "active"},
+  "FRA-01": {"name": "Byte representations", "branch": "research/fra-01", "programme": "FRA-01Q/S/T", "mode": "active", "existing": true},
+  "LAB-003": {"name": "Multidimensional decorrelation", "branch": "research/lab-003", "programme": "Reversible prediction", "mode": "active"},
+  "LAB-002": {"name": "TESSERA", "branch": "research/lab-002-tessera", "programme": "IDEA-042N/O", "mode": "queued after LAB-001", "existing": true},
+  "LAB-004": {"name": "Overlooked correlations", "branch": "research/lab-004", "programme": "Candidate transfers", "mode": "awaiting experiment adapter"},
+  "LAB-005": {"name": "ARGUS", "branch": "research/lab-005", "programme": "Hardware preservation", "mode": "awaiting offline fixture and adapter"},
+  "LAB-F01": {"name": "Mathematical representation", "branch": "research/fra-01", "programme": "F01-A through F01-AV", "mode": "parent programme, executed by FRA-01"}
+}

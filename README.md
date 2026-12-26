@@ -4,6 +4,20 @@
 
 TADA Labs is an independent research, experimentation, and incubation project associated with [The Adaptive Disaster Appliance (TADA)](https://github.com/Geeboh/The-Adaptive-Disaster-Appliance). Experimental work is isolated from TADA production and release commitments.
 
+## ATHENA · Research Directorate
+
+[Run the director](docs/ATHENA.md) · [Try the first discoveries offline](docs/athena-library/index.html) · [Read the evidence](docs/ATHENA-IMPROVEMENT.md) · [OMP continuation](prompts/athena.md)
+
+ATHENA assigns falsifiable experiments to parallel workers in separate laboratory branches. Its Documentation Department maintains an interactive register. Evidence, user interests and historical results influence the next experiments. The live dashboard controls capacity, flags and lab activity. A separate improvement lab tests changes to future scheduling while research continues.
+
+From a full checkout with Python 3.12, Git and OMP Bash GitGuard enabled, run the following command and open the printed local URL.
+
+```sh
+python3 -m athena dashboard --start
+```
+
+The first campaign runs offline on synthetic data across LAB-001, FRA-01 and [LAB-003](projects/LAB-003/CHARTER.md). The [portfolio](athena/portfolio.json) preserves other programmes and their prerequisites. Keep the process running to continue. The [operations guide](docs/ATHENA.md) covers finite runs, evidence, limits and restart.
+
 ## Founding project
 
 **[LAB-001 / IDEA-034 — Universal Numerical Data Storage & Adaptive Terrain Compression](projects/LAB-001/CHARTER.md)**

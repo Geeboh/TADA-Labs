@@ -39,3 +39,7 @@ STD-LCM-01, Universal Installation and Lifecycle Management, applies retrospecti
 ## Graduation evidence
 
 A proposed graduate must document functionality, fidelity, performance against fair baselines, memory/storage/compute budgets, random-access behaviour, failure modes, recoverability, licensing/provenance, standard interfaces, migration/rollback, and tests. A proposal to integrate is not itself approval to integrate.
+
+## Directorate mandate
+
+ATHENA coordinates concurrent, recoverable research within each approved charter. The director can open bounded investigations, allocate resources, preserve negative results, generate documentation, route follow-ups and adjust verified scheduling policies. Interest flags affect priority. They grant no new authority. The [operations guide](docs/ATHENA.md) defines the current capabilities. Reviewed interpretations, proposals and operational failures remain distinct. Additional project scope, protected Git transitions, external publication and production actions retain their existing governance.

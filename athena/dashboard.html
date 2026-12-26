@@ -1,0 +1,689 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Research directorate · ATHENA</title>
+<style>
+/*REPORT_STYLE*/
+main{max-width:1150px}
+header a:last-child,.more{font-weight:600;font-size:14px}
+header nav{gap:20px;align-items:center}
+h1{font-size:clamp(38px,5vw,61px)}
+h3{font-size:24px;line-height:1.17}
+h2+.sub{margin-bottom:16px}
+.sub,.muted,.sync{color:var(--soft);font-size:14px}
+.sync{font:13px var(--mono);display:flex;gap:9px;align-items:center}
+.dot{height:9px;width:9px;border-radius:50%;display:inline-block;background:currentColor;flex:none}
+.sync.online{color:var(--teal)}
+.warning,.sync.offline{color:var(--orange)}
+#status{font:normal 32px/1.15 Georgia,serif;display:flex;align-items:center;gap:12px}
+#status .dot{color:#ffc683;width:12px;height:12px}
+#status.running .dot{color:#9cead0;box-shadow:0 0 0 5px #9cead01a}
+.play .row{margin:0}
+.play button{margin:0}
+.play button:hover,.primary{background:#9cead0;color:var(--ink);border-color:#9cead0}
+.play .primary:hover{background:white}
+.actions,.settings{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+button:disabled{cursor:default;opacity:.5}
+.play .metrics{grid-template-columns:repeat(5,1fr);gap:14px;margin:22px 0 20px}
+.play .metrics strong{font-variant-numeric:tabular-nums}
+.track{display:flex;gap:3px;margin-bottom:18px;height:10px}
+.track i{flex:1;background:#416362;border-radius:2px}
+.track i.used{background:#9cead0}
+.play .settings{padding-top:17px;border-top:1px solid #416362;gap:18px}
+.settings label{display:flex;align-items:center;gap:9px}
+.settings input[type=number]{margin:0;width:78px;height:41px}
+.play .settings .hint{margin-left:auto}
+#feedback,#stale{margin:12px 0;padding:9px 14px;border-left:3px solid var(--teal);background:var(--pale);max-width:none}
+#feedback:empty,#stale:empty{display:none}
+#stale,#feedback.warning{background:#fae8d6;border-color:var(--orange)}
+.section{margin:32px 0 12px;align-items:baseline}
+.section h2{margin:0}
+#labs{border:1px solid var(--line);border-radius:12px;background:#fffefa}
+.lab{margin:0;padding:20px 22px}
+.lab+.lab{border-top:1px solid var(--line)}
+.lab-grid{display:grid;grid-template-columns:minmax(200px,1fr) minmax(300px,1.35fr) auto;align-items:center;gap:20px}
+.lab code{display:block;color:var(--soft);margin-top:4px;font-size:12px}
+.lab h3{margin-top:5px}
+.flag{font-size:12px;font-weight:650;padding:3px 8px;border-radius:5px;background:var(--pale);color:var(--teal);margin-left:10px}
+.flag.warning{background:#fae8d6;color:var(--orange)}
+.allocation{margin-top:9px;font-size:13px}
+.numbers{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.numbers b{font:normal 23px/1.2 Georgia,serif;font-variant-numeric:tabular-nums}
+.numbers span{display:block;font-size:12px;color:var(--soft)}
+.lab button{margin:0}
+.lab button[type=submit]{color:var(--teal);border-color:var(--teal)}
+.lab form{justify-content:flex-end}
+.lab input[type=checkbox]{margin:0;height:18px;width:18px;accent-color:var(--teal)}
+.blocked{margin-top:10px;color:var(--orange);font-size:14px}
+.job,.idle,.log{display:grid;align-items:baseline;gap:12px;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+.job{grid-template-columns:minmax(140px,1fr) 3fr auto}
+.job:first-child{margin-top:16px}
+.job:last-child{padding-bottom:0}
+.idle{grid-template-columns:150px 1fr 1fr}
+#inactive{margin:9px 0;border:0}
+#focus{background:var(--pale);border-radius:12px;padding:18px 22px}
+#interest{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;gap:14px}
+#interest input{display:block;width:100%;margin-top:6px;border:1px solid #adbeb9;border-radius:6px;padding:9px 10px;background:#fffefa;color:var(--ink)}
+#interest button{margin:0;background:var(--teal);color:#fff;border-color:var(--teal)}
+#interest button:hover{background:var(--ink)}
+#topics{display:flex;flex-wrap:wrap;gap:8px}
+#topics:not(:empty){margin-top:14px}
+.chip{display:flex;align-items:center;max-width:100%;background:#fffefa;border-radius:19px;border:1px solid #9dbab3}
+.chip button{font-size:13px;border:0;margin:0;padding:5px 11px;min-height:34px;overflow-wrap:anywhere;text-align:left}
+.chip button+button{font-size:17px;flex:none}
+.chip button:hover{background:#e7efeb}
+button.star{margin:0 5px 0 0;padding:0 4px;line-height:1;min-height:30px;min-width:30px;font-size:22px;vertical-align:middle;color:var(--teal);border:none}
+button.star[aria-pressed=true],.boost{color:#8a420c;background:#fae8d6}
+.boost{border-radius:5px;font-size:12px;padding:3px 7px;font-weight:650}
+.starred{display:flex;align-items:center;flex-wrap:wrap;gap:2px}
+.log{grid-template-columns:75px 1fr}
+time{color:var(--soft);font:13px/1.6 var(--mono)}
+.lower{display:grid;grid-template-columns:1.65fr 1fr;gap:42px}
+.trial{border-top:1px solid var(--line);padding:18px 0;margin:0}
+.trial .row{margin-bottom:8px}
+.trial p{margin-bottom:8px;font-size:15px}
+.trial .digest{padding:0}
+.trial .row .tag{border:0;padding:0}
+#history{scroll-margin-top:12px}
+#history .row.section{align-items:center}
+#historyData{padding:20px 22px;border:1px solid var(--line);background:#fffefa;border-radius:12px}
+#totals{background:var(--pale);border-radius:9px;padding:16px 18px;margin:0 0 18px}
+#totals .metrics{grid-template-columns:repeat(6,minmax(0,1fr));margin:12px 0 0}
+#totals .metrics>div{border-color:#9dbeb2;padding:0 0 0 11px}
+#totals .metrics small{color:var(--soft);font-size:12px}
+#totals .metrics strong{font-size:clamp(23px,2.6vw,30px)}
+.past-filters{display:flex;flex-wrap:wrap;gap:12px}
+.past-filters label{min-width:0;max-width:100%}
+.past-filters select{font-weight:400}
+#insight{margin:0 0 16px;font:21px/1.36 Georgia,serif;max-width:78ch}
+.past{display:grid;grid-template-columns:1.1fr 1fr;gap:28px;margin-bottom:18px}
+.past h3{margin-bottom:10px}
+#daily,#signals{max-height:230px;overflow:auto;scrollbar-width:thin}
+.day{display:grid;grid-template-columns:auto 1fr minmax(5ch,auto);align-items:center;gap:12px;padding:6px 4px 6px 0;font:13px var(--mono)}
+.day b{text-align:right}
+.rail{height:10px;background:#eceee9;border-radius:3px}
+.rail i{display:block;height:100%;background:var(--teal);border-radius:3px}
+.rail i.warning{background:var(--orange)}
+.signal{padding:0 6px 10px 0;font-size:14px}
+.signal+.signal{padding-top:10px;border-top:1px solid var(--line)}
+.signal .digest{padding:3px 0 0}
+.scroll{overflow:auto}
+#history table{border-collapse:collapse;font-size:14px;width:100%;font-variant-numeric:tabular-nums}
+#history th,#history td{padding:10px 8px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+#history thead th{font-size:12px;color:var(--soft)}
+#history th:first-child{text-align:left;position:sticky;left:0;background:#fffefa;padding-left:0;padding-right:16px}
+#history th .muted{display:block;font-size:12px;font-weight:400;white-space:normal;min-width:125px;max-width:165px}
+#history tr.current th,#history tr.current td{background:var(--pale)}
+#history details{padding-bottom:0}
+#history details p{max-width:none}
+.learning{margin-top:12px}
+.learning summary span{font-weight:400;margin-left:8px}
+.learning .signal{display:grid;grid-template-columns:1fr 1.4fr;gap:12px;align-items:baseline}
+.learning .signal strong{display:block}
+.learning .signal p{margin:0}
+.learning [role=region]{max-height:280px;overflow:auto}
+#policy{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+#policy span{font-size:13px;background:var(--pale);padding:4px 9px;border-radius:5px}
+footer{color:var(--soft);font-size:14px}
+@media(max-width:970px){
+#totals .metrics{grid-template-columns:repeat(3,minmax(0,1fr))}
+.lab-grid{grid-template-columns:1fr 1.3fr;gap:15px}
+.lab form{grid-column:1/-1;justify-content:flex-start}
+.play .settings .hint{margin-left:0}
+}
+@media(max-width:720px){
+.play .metrics{grid-template-columns:repeat(3,1fr)}
+.play .metrics>div{padding:0 0 0 10px}
+.play .settings{gap:12px}
+.settings input[type=number]{width:66px;padding:7px}
+.lab{padding:16px}
+.lab-grid,.lower,.idle,.job{grid-template-columns:1fr}
+.lab .settings{gap:13px}
+.idle,.job{gap:3px}
+.lower{gap:0}
+.actions{gap:6px}
+.actions button{padding:7px 12px}
+.track{gap:1px}
+.section{gap:6px}
+#focus{padding:14px}
+#interest{grid-template-columns:minmax(0,1fr) auto;gap:10px}
+#interest label:first-child{grid-column:1/-1}
+#historyData{padding:15px}
+#totals{padding:13px}
+#totals .metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+.past{grid-template-columns:1fr;gap:18px}
+.learning .signal{grid-template-columns:1fr;gap:4px}
+.learning summary span{display:block;margin:6px 0}
+.past-filters{display:grid;grid-template-columns:1fr 1fr;width:100%}
+#history table{font-size:13px}
+#history th .muted{min-width:105px;max-width:120px}
+}
+@media(max-width:390px){.play .metrics{grid-template-columns:repeat(2,1fr)}.lab .settings{gap:8px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<a class="brand" href="/"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>ATHENA / TADA Labs</a>
+<nav aria-label="Research views"><a href="#history" class="more">History</a><a href="/library/index.html">Discovery library →</a></nav>
+</header>
+<h1>Research directorate</h1>
+<div class="row" style="margin-bottom:20px">
+<p class="sub">Coordinate lab workers and follow each experiment through review.</p>
+<span class="sync" id="sync"><i class="dot"></i><span id="refresh">Connecting…</span></span>
+</div>
+<noscript>Enable JavaScript to use live controls. The discovery library is still available.</noscript>
+<p id="stale" class="warning" role="alert"></p>
+<section class="play" aria-label="Director controls">
+<div class="row">
+<div id="status"><i class="dot"></i><span id="state">Connecting</span></div>
+<div class="actions">
+<button class="primary" id="start" disabled>Start</button>
+<button id="pause" disabled>Pause</button>
+<button id="stop" disabled>Stop</button>
+</div>
+</div>
+<div class="metrics">
+<div><strong id="slotsUsed">–</strong><small>Slots in use</small></div>
+<div><strong id="workers">–</strong><small>Busy workers</small></div>
+<div><strong id="queued">–</strong><small>Queued</small></div>
+<div><strong id="done">–</strong><small>Completed</small></div>
+<div><strong id="failed">–</strong><small>Failed</small></div>
+</div>
+<div id="meter" class="track" aria-hidden="true"></div>
+<form class="settings" id="limits" aria-label="Director limits">
+<label>Slots<input type="number" name="slots" min="1" max="64" required></label>
+<label>Task timeout (s)<input type="number" name="seconds" min="1" max="600" required></label>
+<button type="submit" disabled>Apply limits</button>
+<span class="hint">A worker can use several slots.</span>
+</form>
+</section>
+<p id="feedback" role="status"></p>
+<section>
+<div class="row section"><h2>Laboratories</h2><span class="muted" id="labCount"></span></div>
+<div id="labs"></div>
+<details id="inactive" hidden><summary></summary><div></div></details>
+</section>
+<section>
+<div class="row section"><h2>Research interests</h2><span class="muted" id="interestCount"></span></div>
+<p class="sub">Give matching work a higher priority. Star a lab or trial for medium priority, or choose a topic and set its level.</p>
+<div id="focus">
+<form id="interest">
+<label>Topic<input name="topic" type="text" maxlength="80" pattern=".*\S.*" required placeholder="Keyword, phrase, lab or trial ID"></label>
+<label>Priority<select name="level"><option value="1">1 · Low</option><option value="2" selected>2 · Medium</option><option value="3">3 · High</option></select></label>
+<button type="submit" disabled>Save interest</button>
+</form>
+<div id="topics" role="group" aria-label="Current interests"></div>
+</div>
+</section>
+<section id="history" aria-labelledby="historyTitle">
+<div class="row section"><h2 id="historyTitle">Research history</h2><span id="since" class="muted"></span></div>
+<p id="historyNotice" class="muted" role="status">Loading research history…</p>
+<div id="historyData" hidden>
+<div id="totals">
+<div class="row"><span class="tag">All laboratories · All time</span><span class="muted" id="pastCount"></span></div>
+<div class="metrics"></div>
+</div>
+<div class="row section" style="margin-top:0">
+<div class="past-filters">
+<label>Laboratory<select id="pastLab"><option value="">All laboratories</option></select></label>
+<label>Daily measure<select id="measure">
+<option value="done">Completed trials</option><option value="negative">Negative outcomes</option>
+<option value="failed">Failed runs</option><option value="slot_seconds">Slot-seconds</option>
+</select></label>
+</div>
+<span class="muted">UTC · Days with recorded activity</span>
+</div>
+<p id="insight"></p>
+<div class="past">
+<div><h3 id="trendTitle">Daily activity</h3>
+<div id="daily" role="region" tabindex="0" aria-labelledby="trendTitle"></div></div>
+<div><h3 id="signalTitle">Follow-up decisions</h3>
+<div id="signals" role="region" tabindex="0" aria-labelledby="signalTitle"></div></div>
+</div>
+<details>
+<summary id="compare">Compare all laboratories</summary>
+<div class="scroll" tabindex="0" role="region" aria-labelledby="compare">
+<table aria-label="All-time laboratory results, including inactive programmes">
+<thead><tr><th scope="col">Laboratory</th><th scope="col">Done</th><th scope="col">Failed</th>
+<th scope="col">Accepted</th><th scope="col">Negative</th><th scope="col">Mixed</th>
+<th scope="col">Distinct pairs</th><th scope="col">Transfers</th><th scope="col">Slot-seconds</th>
+<th scope="col">Median (ms)</th><th scope="col">Peak workers</th></tr></thead>
+<tbody id="compareRows"></tbody>
+</table></div>
+<p class="muted">A negative outcome can pass review. Failed runs yield no scientific conclusion.
+Distinct pairs count each question and outcome combination once. Transfers count completed checks in another lab.</p>
+<p class="muted">Slot-seconds measure reserved slots multiplied by elapsed time. Peak workers counts overlapping runs that finished or failed.
+A dash means no timing is available. Daily counts use the finish date, or the start date if a failed run lacks a finish time.</p>
+</details>
+<details class="learning" id="reflection" hidden>
+<summary>Self-reflection <span id="incidentCount" class="muted"></span></summary>
+<p class="muted">All laboratories · Recorded causes, responses and recovery</p>
+<div id="lessons" tabindex="0" role="region" aria-label="Incident history"></div>
+</details>
+<details class="learning" id="improvement" hidden>
+<summary>Auto-improvement <span id="policyState" class="muted"></span></summary>
+<p class="muted">A separate lab evaluates scheduling changes on <code id="policyBranch"></code>.
+An adopted policy applies to future assignments only. Running experiments keep their original settings.</p>
+<div id="policy" role="group" aria-label="Current scheduling policy"></div>
+<div id="policyRuns" tabindex="0" role="region" aria-label="Recent policy decisions"></div>
+</details>
+</div>
+</section>
+<div class="lower">
+<section>
+<div class="row section"><h2>Recent findings</h2><a class="more" href="/library/index.html">See all →</a></div>
+<p class="sub" id="reviews"></p>
+<div id="recent"></div>
+</section>
+<section>
+<div class="row section"><h2>Activity</h2><span class="muted">Local time</span></div>
+<div id="events"></div>
+</section>
+</div>
+<footer>ATHENA · Local dashboard · Live status updates every two seconds and history every ten seconds.</footer>
+</main>
+<template id="lab">
+<article class="lab">
+<div class="lab-grid">
+<div><span class="tag"></span><span class="flag"></span><h3></h3><code></code></div>
+<div class="numbers">
+<div><b></b><span>Slots used</span></div><div><b></b><span>Queued</span></div>
+<div><b></b><span>Done</span></div><div><b></b><span>Failed</span></div>
+</div>
+<form class="settings">
+<label>Slot cap<input type="number" name="cap" min="1" max="64" required></label>
+<label><input type="checkbox" name="paused">Paused</label>
+<button type="submit">Apply</button>
+</form>
+</div>
+<p class="blocked" hidden></p>
+<div class="jobs"></div>
+</article>
+</template>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const labRows = new Map();
+const clock = new Intl.DateTimeFormat(undefined, {hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
+const reviewLabels = {pending:"Awaiting review",accepted:"Accepted",rejected:"Rejected in review"};
+let data, saving = false, polling = false, offline = true, generation = 0;
+const put = (element, text) => {
+  if (element.textContent !== String(text)) element.textContent = text;
+};
+function node(tag, text = "", cls = "") {
+  const item = document.createElement(tag);
+  item.className = cls;
+  item.textContent = text;
+  return item;
+}
+function controls() {
+  const locked = saving || offline || !data;
+  document.querySelectorAll("button").forEach(button => button.disabled = locked);
+  if (!locked) {
+    $("start").disabled = data.active && data.mode === "running";
+    $("pause").disabled = !data.active || data.mode !== "running";
+    $("stop").disabled = !data.active && data.mode === "stopped";
+  }
+}
+function bind(form, values, label) {
+  form.setAttribute("aria-label",label);
+  form.oninput = () => form.dataset.dirty = "yes";
+  form.onsubmit = event => {
+    event.preventDefault();
+    send(values(form.elements), form);
+  };
+}
+function syncForm(form, values) {
+  if (form.dataset.dirty || form.contains(document.activeElement)) return;
+  for (const [key,value] of Object.entries(values)) {
+    const input = form.elements.namedItem(key);
+    if (input.type === "checkbox") input.checked = value;
+    else if (input.value !== String(value)) input.value = value;
+  }
+}
+function star(topic) {
+  const button = node("button","☆","star");
+  button.type = "button";
+  button.dataset.topic = topic;
+  button.setAttribute("aria-label","Research interest in "+topic);
+  button.onclick = () => send({topic,level:button.getAttribute("aria-pressed")==="true" ? 0 : 2});
+  return button;
+}
+function showInterests(items) {
+  const topics = $("topics");
+  const signature = JSON.stringify(items);
+  if (signature !== topics.dataset.signature) {
+    topics.dataset.signature = signature;
+    put($("interestCount"),items.length+" active");
+    topics.replaceChildren(...items.map(({topic,level})=>{
+      const group = node("span","","chip");
+      const edit = node("button",topic+" · "+["","Low","Medium","High"][level]);
+      edit.title = "Edit priority for "+topic;
+      edit.onclick = () => {
+        const {elements} = $("interest");
+        elements.topic.value = topic;
+        elements.level.value = level;
+        $("interest").dataset.dirty = "yes";
+        elements.level.focus();
+      };
+      const remove = node("button","×");
+      remove.setAttribute("aria-label","Remove interest in "+topic);
+      remove.onclick = () => send({topic,level:0});
+      group.append(edit,remove);
+      return group;
+    }));
+  }
+  const starred = new Set(items.map(i=>i.topic.toLowerCase()));
+  for (const button of document.querySelectorAll(".star")) {
+    const selected = starred.has(button.dataset.topic.toLowerCase());
+    button.setAttribute("aria-pressed",String(selected));
+    button.title = selected ? "Remove interest" : "Set medium priority";
+    put(button,selected ? "★" : "☆");
+  }
+}
+function showLab(lab) {
+  let row = labRows.get(lab.lab);
+  if (!row) {
+    row = $("lab").content.firstElementChild.cloneNode(true);
+    row.querySelector(".tag").before(star(lab.lab));
+    row.querySelector(".lab-grid").after(node("div","","allocation muted"));
+    labRows.set(lab.lab,row);
+    $("labs").append(row);
+    bind(row.querySelector("form"), e => ({
+      lab:lab.lab, cap:e.cap.valueAsNumber, paused:e.paused.checked
+    }), lab.lab+" worker settings");
+  }
+  put(row.querySelector(".allocation"),lab.allocation);
+  put(row.querySelector(".tag"),lab.lab);
+  put(row.querySelector("h3"),lab.name);
+  put(row.querySelector("code"),lab.branch);
+  const flag = row.querySelector(".flag");
+  const paused = lab.mode === "paused";
+  put(flag,lab.blocked ? "Blocked" : paused ? "Paused" : lab.busy ? lab.busy+" running" : "Idle");
+  flag.classList.toggle("warning",!!lab.blocked || paused);
+  const values = [lab.cost+" / "+lab.cap, lab.queued, lab.done, lab.failed];
+  row.querySelectorAll(".numbers b").forEach((b,i) => put(b,values[i]));
+  syncForm(row.querySelector("form"),{cap:lab.cap,paused});
+  row.querySelector(".blocked").hidden = !lab.blocked;
+  put(row.querySelector(".blocked"),lab.blocked || "");
+  row.querySelector(".jobs").replaceChildren(...lab.running.map(task => {
+    const job = node("div","","job");
+    job.append(node("code",task.id),node("span",task.reason),
+               node("span","Weight "+task.weight,"muted"));
+    return job;
+  }));
+}
+function showTrial(trial) {
+  const item = node("article","","trial");
+  const top = node("div","","row");
+  const label = node("div","","starred");
+  label.append(star(trial.id),node("span",trial.lab+" · "+trial.outcome,"tag"));
+  if (trial.score > 0) label.append(node("span","Priority +"+trial.score,"boost"));
+  top.append(label,
+             node("span",reviewLabels[trial.review] || trial.review,"tag "+trial.review));
+  item.append(top,node("p",trial.finding),node("p",trial.reason,"muted"));
+  const id = node("code",trial.id,"digest");
+  if (/^[a-zA-Z0-9_-]+\.html(#[a-zA-Z0-9_-]+)?$/.test(trial.page)) {
+    const link = node("a","Explore trial →","more");
+    link.href = "/library/"+trial.page;
+    const bottom = node("div","","row");
+    bottom.append(id,link);
+    item.append(bottom);
+  } else item.append(id);
+  return item;
+}
+function render(s) {
+  const running = s.active && s.mode === "running";
+  put($("state"),running ? "Running" : s.mode === "paused" ? "Paused" :
+      s.active ? "Stopping" : s.mode === "stopped" ? "Stopped" : "Idle");
+  $("status").classList.toggle("running",running);
+  put($("start"),s.mode === "paused" ? "Resume" : "Start");
+  const sum = field => s.labs.reduce((n,l) => n+l[field],0);
+  const cost = sum("cost");
+  put($("slotsUsed"),cost+" / "+s.slots);
+  put($("workers"),sum("busy"));
+  for (const id of ["queued","done","failed"]) put($(id),sum(id));
+  $("meter").replaceChildren(...Array.from({length:s.slots},(_,i)=>node("i","",i<cost?"used":"")));
+  syncForm($("limits"),{slots:s.slots,seconds:s.seconds});
+  const enabled = s.labs.filter(l => l.mode === "active" || l.mode === "paused");
+  const inactive = s.labs.filter(l => !enabled.includes(l));
+  for (const [key,row] of labRows) {
+    if (!enabled.some(l => l.lab === key)) { row.remove(); labRows.delete(key); }
+  }
+  enabled.forEach(showLab);
+  put($("labCount"),enabled.filter(l=>l.busy).length+" running · "+enabled.length+" configurable");
+  $("inactive").hidden = !inactive.length;
+  put($("inactive").querySelector("summary"),"Other programmes ("+inactive.length+")");
+  const programmes = $("inactive").querySelector("div");
+  const identities = JSON.stringify(inactive.map(l=>[l.lab,l.name,l.mode]));
+  if (programmes.dataset.signature !== identities) {
+    programmes.dataset.signature = identities;
+    programmes.replaceChildren(...inactive.map(l=>{
+      const line = node("div","","idle");
+      const label = node("div","","starred");
+      label.append(star(l.lab),node("span",l.lab,"tag"));
+      line.append(label,node("span",l.name),node("span",l.mode,"muted"));
+      return line;
+    }));
+  }
+  put($("reviews"),s.pending+" awaiting review · "+s.accepted+" accepted · "+s.rejected+" rejected");
+  const trials = $("recent");
+  const signature = JSON.stringify(s.recent);
+  if (signature !== trials.dataset.signature) {
+    trials.dataset.signature = signature;
+    trials.replaceChildren(...s.recent.map(showTrial));
+    if (!s.recent.length) trials.append(node("p","No results recorded yet.","muted"));
+  }
+  showInterests(s.interests || []);
+  $("events").replaceChildren(...s.events.map(e => {
+    const at = new Date(e.time*1000);
+    const stamp = node("time",clock.format(at));
+    stamp.dateTime = at.toISOString();
+    stamp.title = at.toLocaleString();
+    const log = node("div","","log");
+    log.append(stamp,node("span",e.message));
+    return log;
+  }));
+  if (!s.events.length) $("events").append(node("p","No activity yet.","muted"));
+  $("sync").className = "sync online";
+  put($("refresh"),"Updated "+clock.format(new Date()));
+}
+async function poll() {
+  if (polling || saving) return;
+  polling = true;
+  const started = generation;
+  try {
+    const response = await fetch("/api/status",{cache:"no-store",signal:AbortSignal.timeout(6000)});
+    if (!response.ok) throw new Error("Status unavailable");
+    const next = await response.json();
+    if (started !== generation) return;
+    render(next);
+    data = next;
+    offline = false;
+    put($("stale"),"");
+  } catch {
+    if (started !== generation) return;
+    offline = true;
+    $("sync").className = "sync offline";
+    put($("refresh"),"Disconnected");
+    put($("stale"),"Cannot reach ATHENA. Controls are locked while reconnecting. Displayed values may be stale.");
+  } finally {
+    polling = false;
+    controls();
+    if (started !== generation && !saving) poll();
+  }
+}
+async function send(payload, form) {
+  if (saving || offline) return;
+  generation++;
+  saving = true;
+  controls();
+  if (form) delete form.dataset.dirty;
+  const feedback = $("feedback");
+  feedback.className = "";
+  put(feedback,"Applying changes…");
+  try {
+    const response = await fetch("/api/control",{
+      method:"POST",headers:{"Content-Type":"application/json","X-Athena":"__TOKEN__"},
+      body:JSON.stringify(payload),signal:AbortSignal.timeout(30000)
+    });
+    const result = await response.json();
+    if (!response.ok || !result.ok) throw new Error(result.error || "Change declined.");
+    if (form === $("interest") && !form.dataset.dirty) form.reset();
+    put(feedback,payload.topic ? (payload.level ? "Interest saved for " : "Interest removed for ")+payload.topic+"." :
+        payload.lab ? payload.lab+" settings saved." :
+        payload.mode ? "Director command received." : "Director limits saved.");
+  } catch (error) {
+    if (form) form.dataset.dirty = "yes";
+    feedback.className = "warning";
+    put(feedback,error.name === "Error" ? error.message : "Could not confirm the change. Check the current status.");
+  } finally {
+    saving = false;
+    await poll();
+  }
+}
+let archive;
+const fmt = new Intl.NumberFormat(undefined,{maximumFractionDigits:2});
+const metricText = n => n == null ? "—" : n > 0 && n < .01 ? "<0.01" : fmt.format(n);
+const utc = epoch => new Date(epoch*1000).toISOString().slice(0,16).replace("T"," ");
+function showReflection(report) {
+  $("reflection").hidden = !report;
+  if (!report) return;
+  put($("incidentCount"),report.incidents ?
+      report.incidents+" recorded · "+report.recovered+" recovered · "+report.open+" open" :
+      "No incidents recorded");
+  $("incidentCount").classList.toggle("warning",report.open>0);
+  const lessons = $("lessons");
+  lessons.replaceChildren(...report.lessons.map(f=>{
+    const row = node("div","","signal"), cause = node("div"), response = node("div");
+    cause.append(node("strong",f.lab+" · "+f.kind),node("time",utc(f.time)+" UTC"),
+                 node("span",f.trial,"digest"));
+    response.append(node("span",f.status,"tag"),node("p",f.action));
+    row.append(cause,response);
+    return row;
+  }));
+  if (!lessons.children.length) lessons.append(node("p","No incident reports available.","muted"));
+}
+function showImprovement(report) {
+  $("improvement").hidden = !report;
+  if (!report) return;
+  const runs = [...report.runs].sort((a,b)=>b.time-a.time).slice(0,12);
+  put($("policyState"),(report.active ? "Active" : "Idle")+" · Policy v"+report.version+
+      (runs.length ? " · Latest decision · "+runs[0].decision : " · No runs yet"));
+  put($("policyBranch"),report.branch);
+  $("policy").replaceChildren(...Object.entries(report.policy).map(([key,value])=>{
+    const pill = node("span",key.replaceAll("_"," ")+" ");
+    pill.append(node("b",value));
+    return pill;
+  }));
+  const list = $("policyRuns");
+  list.hidden = !runs.length;
+  list.replaceChildren(...runs.map(run=>{
+    const item = node("div","","signal"), trigger = node("div"), decision = node("div");
+    trigger.append(node("strong",run.trigger),node("time",utc(run.time)+" UTC"));
+    decision.append(node("span",run.decision+" · v"+run.version,"tag"),node("p",run.reason));
+    item.append(trigger,decision);
+    return item;
+  }));
+}
+function showHistory() {
+  if (!archive) return;
+  showReflection(archive.reflection);
+  showImprovement(archive.improvement);
+  const all = archive.overall;
+  put($("pastCount"),all.active_labs+" of "+archive.labs.length+" labs have finished runs");
+  $("totals").querySelector(".metrics").replaceChildren(...[
+    ["Completed",all.done],["Accepted",all.accepted],["Transfers",all.transfers],
+    ["Slot-seconds",all.slot_seconds],["Median run (ms)",all.median_ms],["Peak workers",all.peak]
+  ].map(([title,value])=>{
+    const item = node("div");
+    item.append(node("strong",metricText(value)),node("small",title));
+    return item;
+  }));
+  const lab = $("pastLab").value, key = $("measure").value;
+  const matches = row => !lab || row.lab === lab;
+  const selected = lab ? archive.labs.find(matches) : all;
+  const days = new Map();
+  for (const p of archive.periods.filter(matches)) days.set(p.date,(days.get(p.date)||0)+p[key]);
+  const series = [...days].sort(([a],[b])=>b.localeCompare(a));
+  const peak = series.reduce((value,[,n])=>Math.max(n,value),0);
+  const title = $("measure").selectedOptions[0].textContent;
+  put($("trendTitle"),title+" by day");
+  const {done,negative,failed,accepted} = selected;
+  const recap = done ? metricText(negative)+" of "+metricText(done)+" completed trials had negative outcomes. "+
+      metricText(accepted)+" of all completed trials passed review." :
+      failed ? "No completed trials. "+metricText(failed)+" failed runs." : "No finished runs recorded for this selection.";
+  put($("insight"),recap+(done && failed ? " "+metricText(failed)+" runs failed separately." : ""));
+  const daily = $("daily");
+  daily.replaceChildren(...series.map(([date,n])=>{
+    const line = node("div","","day");
+    const stamp = node("time",date);
+    stamp.dateTime = date;
+    const rail = node("span","","rail"), bar = node("i","",key === "failed" ? "warning" : "");
+    rail.setAttribute("aria-hidden","true");
+    bar.style.width = (peak ? n/peak*100 : 0)+"%";
+    rail.append(bar);
+    line.append(stamp,rail,node("b",metricText(n)));
+    return line;
+  }));
+  if (!series.length) daily.append(node("p","No activity recorded yet.","muted"));
+  const signals = $("signals");
+  signals.replaceChildren(...archive.signals.filter(matches).map(s=>{
+    const item = node("div","","signal");
+    item.append(node("time",utc(s.time)+" UTC · "+s.lab),node("p",s.reason),
+                node("span",[s.source,s.target].filter(Boolean).join(" → "),"digest"));
+    return item;
+  }));
+  if (!signals.children.length) signals.append(node("p","No decisions recorded for this selection.","muted"));
+  put($("compare"),"Compare all laboratories ("+archive.labs.length+")");
+  $("compareRows").replaceChildren(...[all,...archive.labs].map(l=>{
+    const row = node("tr","",l===selected ? "current" : "");
+    const label = node("th",l.lab);
+    label.scope = "row";
+    label.append(node("span",l.name,"muted"));
+    row.append(label);
+    for (const field of ["done","failed","accepted","negative","mixed","distinct","transfers","slot_seconds","median_ms","peak"]) {
+      row.append(node("td",metricText(l[field])));
+    }
+    return row;
+  }));
+}
+async function pollHistory() {
+  try {
+    const response = await fetch("/api/history",{cache:"no-store",signal:AbortSignal.timeout(8500)});
+    if (!response.ok) throw new Error();
+    const next = await response.json();
+    if (!next.overall || ![next.labs,next.periods,next.signals].every(Array.isArray)) throw new Error();
+    const picker = $("pastLab"), ids = JSON.stringify(next.labs.map(l=>l.lab));
+    if (picker.dataset.ids !== ids) {
+      const previous = picker.value;
+      picker.replaceChildren(new Option("All laboratories",""),...next.labs.map(l=>new Option(l.lab,l.lab)));
+      if (next.labs.some(l=>l.lab===previous)) picker.value = previous;
+      picker.dataset.ids = ids;
+    }
+    archive = next;
+    showHistory();
+    put($("since"),next.started == null ? "All time" : "Since "+utc(next.started)+" UTC");
+    put($("historyNotice"),"");
+    $("historyData").hidden = false;
+  } catch {
+    put($("historyNotice"),archive ? "History is out of date. Retrying…" : "History unavailable. Retrying…");
+  }
+}
+$("pastLab").onchange = $("measure").onchange = showHistory;
+pollHistory();
+setInterval(pollHistory,10000);
+bind($("limits"), e=>({slots:e.slots.valueAsNumber,seconds:e.seconds.valueAsNumber}),"Director limits");
+bind($("interest"), e=>({topic:e.topic.value.trim(),level:Number(e.level.value)}),"Research interests");
+$("start").onclick = ()=>send({mode:"running"});
+$("pause").onclick = ()=>send({mode:"paused"});
+$("stop").onclick = ()=>send({mode:"stopped"});
+poll();
+setInterval(poll,2000);
+</script>
+</body>
+</html>

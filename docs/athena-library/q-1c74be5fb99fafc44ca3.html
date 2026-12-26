@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Does completing an edited row restore the original packet size? · ATHENA</title><style>:root{--paper:#f6f5ef;--ink:#112f33;--soft:#4a6265;--teal:#006f64;--pale:#d9eee5;--line:#cad4ce;--orange:#9a4609;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1030px;margin:auto;padding:0 34px 48px}
+a{color:var(--teal);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #d88031;outline-offset:4px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--ink);padding:19px 0}
+.brand,.tag,small,.step{font:600 12px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.brand{display:flex;gap:10px;align-items:center;text-decoration:none;color:var(--ink)}
+.logo{display:grid;grid-template-columns:repeat(4,7px);gap:2px}.logo i{width:7px;height:7px;background:var(--teal)}.logo i:nth-child(3n){background:#b4d6ca}
+.tag,.step{color:var(--teal)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.035em;line-height:1.09;text-wrap:balance}
+h1{font-size:clamp(40px,5.6vw,67px);margin:28px 0 12px}h2{font-size:clamp(26px,3.1vw,35px);margin:7px 0 12px}
+p{max-width:76ch}p+p{margin-top:10px}
+.lede{margin-bottom:24px;font-size:18px;max-width:73ch}
+.play{background:#123b3c;color:#fffefa;border-radius:14px;padding:24px 28px;font-variant-numeric:tabular-nums}
+.play .tag,.play output,.play strong{color:#9cead0}
+.play .tag{display:block;margin:0 0 11px}
+.play p{margin:13px 0 6px}
+.play .hint,.play small{color:#c1d9d1;font-size:13px}
+.controls,.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:18px;margin:8px 0 16px}
+.metrics{margin:18px 0 12px;gap:12px}
+.metrics>div{padding:6px 0 6px 16px;border-left:2px solid #538584}
+.metrics strong{display:block;font:normal clamp(24px,3.2vw,34px)/1.15 Georgia,serif;letter-spacing:-.01em;overflow-wrap:anywhere}
+.metrics small{display:block;text-transform:none;letter-spacing:0;margin-top:3px}
+label{font-size:14px;font-weight:600;display:block}
+input,select,button{font:inherit;max-width:100%}
+select,input[type=number],input[type=search]{background:#fffefa;color:var(--ink);border-radius:6px;padding:9px 10px;border:1px solid #adbeb9;width:100%;display:block;margin-top:6px}
+input,select,button{accent-color:#74dbb5}
+button,summary,select,input[type=range]{cursor:pointer}
+button{background:transparent;color:inherit;border:1px solid #9dbab3;border-radius:22px;padding:7px 14px;font-size:14px;font-weight:600;margin:8px 3px 2px 0}
+button:hover,button[aria-pressed=true]{background:var(--pale);color:var(--ink)}
+.check{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;margin:28px 0 22px}
+.boundary{border-left:3px solid #bd7341;padding-left:20px}
+.boundary .tag,.Negative{color:var(--orange)}
+.finding{font:normal 24px/1.3 Georgia,serif;margin:9px 0}
+details{border-top:1px solid var(--line);padding:10px 0}
+summary{color:var(--teal);font-weight:650;padding:4px 0}
+details p{margin:8px 0}
+code,.digest{font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.digest{display:block;color:var(--soft);padding:7px 0}
+footer{margin-top:24px;border-top:1px solid var(--ink);padding-top:16px}
+footer a{display:block;margin:6px 0}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;align-items:end;gap:14px;padding:18px 22px;border-radius:12px;background:var(--pale)}
+.filters button{min-height:41px;margin:0}
+.shelf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{background:#fffefa;display:flex;flex-direction:column;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:21px 23px}
+.card:hover{border-color:var(--teal)}
+.card p{color:var(--soft);font-size:15px}
+.card h2{font-size:29px}
+.card .row{margin-bottom:8px}
+.card .open{color:var(--teal);margin-top:auto;padding-top:17px;font-weight:600;font-size:14px}
+.card:first-child{background:#123b3c;color:#fffefa}
+.card:first-child .tag,.card:first-child p,.card:first-child .open{color:#bde9d8}
+#library-count{margin:20px 0 10px;color:var(--soft)}
+noscript{display:block;margin:12px 0}
+@media(max-width:720px){main{padding:0 17px 30px}.shelf,.check{grid-template-columns:1fr}.play,.card{padding:17px}.lede{font-size:16px}.filters{grid-template-columns:1fr 1fr;padding:14px;gap:10px}.filters label:first-child,.filters button{grid-column:1/-1}.filters>*{min-width:0}.controls,.metrics{gap:10px}.metrics{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}.brand,.tag,.step{font-size:11px}}
+@media print{body{background:white}button,.filters{display:none}*{print-color-adjust:exact}.play,.card{break-inside:avoid}}
+/* ATHENA keeps FRA-01's paper, typography and eight-cell mark. */
+main{overflow-wrap:anywhere}
+article{margin:20px 0 36px}
+article .row{margin:0 0 12px}
+article .tag.pending,article .tag.rejected{color:var(--orange)}
+article .row .tag{border:1px solid currentColor;padding:5px 10px;border-radius:20px}
+nav{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+nav label{flex:1 1 220px;min-width:0}
+nav button{min-height:41px;margin:0}
+.card .counts{margin-top:12px}
+select{min-width:0;text-overflow:ellipsis}
+button{min-height:41px}
+summary{min-height:36px}
+details a{display:block}
+.interactive article{scroll-margin-top:100vh}
+.interactive .play section>.tag{display:none}
+@media(min-width:940px){.shelf:has(>.card:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+<main><header><a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+ATHENA / Documentation</a><span class="tag">Accepted findings</span></header>
+<h1>Does completing an edited row restore the original packet size?</h1><nav hidden><label>Explore INV-LAB-003<select id="trials"><option value="t-c8ab2389e13107c54fff">Trial 281 · Accepted
+ · Negative</option><option value="t-7c4f14258d4a17301e70">Trial 344 · Accepted
+ · Negative</option>
+<option value="all">Compare all trials</option></select></label><button>Reset</button></nav>
+<article id="t-c8ab2389e13107c54fff">
+<div class="row"><span class="tag accepted">Accepted · Negative</span>
+<span class="digest">INV-LAB-003-00281</span></div>
+<p class="lede">Synthetic 4 × 4, step 1. 0 of 4 row endings fell back to the original 27 B. At 3 → 4 edits, the packet went from 39 to 39 B. All 12 trials decoded exactly.</p>
+<div class="play"><nav hidden><label>Choose a recorded case<select><option>0 edits · step 1</option><option>3 edits · step 1</option><option>4 edits · step 1</option><option>5 edits · step 1</option><option>7 edits · step 1</option><option>8 edits · step 1</option><option>9 edits · step 1</option><option>11 edits · step 1</option><option>12 edits · step 1</option><option>13 edits · step 1</option><option>15 edits · step 1</option><option>16 edits · step 1</option></select></label>
+<button>Try another case</button></nav><div aria-live="polite"><section><span class="tag">0 edits · step 1</span>
+<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
+<div><strong>27 B predicted</strong><small>Comparison</small></div></div>
+<p>0 full rows and 0 extra samples. Packet size change +0 B.</p></section><section><span class="tag">3 edits · step 1</span>
+<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>0 full rows and 3 extra samples. Packet size change +12 B.</p></section><section><span class="tag">4 edits · step 1</span>
+<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>1 full rows and 0 extra samples. Packet size change +12 B.</p></section><section><span class="tag">5 edits · step 1</span>
+<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>1 full rows and 1 extra samples. Packet size change +12 B.</p></section><section><span class="tag">7 edits · step 1</span>
+<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>1 full rows and 3 extra samples. Packet size change +12 B.</p></section><section><span class="tag">8 edits · step 1</span>
+<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>2 full rows and 0 extra samples. Packet size change +12 B.</p></section><section><span class="tag">9 edits · step 1</span>
+<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>2 full rows and 1 extra samples. Packet size change +12 B.</p></section><section><span class="tag">11 edits · step 1</span>
+<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>2 full rows and 3 extra samples. Packet size change +12 B.</p></section><section><span class="tag">12 edits · step 1</span>
+<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>3 full rows and 0 extra samples. Packet size change +12 B.</p></section><section><span class="tag">13 edits · step 1</span>
+<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>3 full rows and 1 extra samples. Packet size change +12 B.</p></section><section><span class="tag">15 edits · step 1</span>
+<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>3 full rows and 3 extra samples. Packet size change +12 B.</p></section><section><span class="tag">16 edits · step 1</span>
+<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>4 full rows and 0 extra samples. Packet size change +12 B.</p></section></div></div>
+<div class="check"><div><h2>Why it happens</h2><p>The first band stays unchanged. Flipping high bits only in the second band changes the differences, even across a whole row.</p></div>
+<div class="boundary"><h2>Where it breaks</h2><p>One tie or failure to restore the original size refutes the rule. At eight bits per residual even a changed difference can cost the same. Equal lengths alone cannot establish identical differences.</p></div></div>
+<details><summary>How the maths works</summary><p>Two synthetic byte bands share a ramp (row + column). The second adds the step. Keep the first band and subtract it from the second. Add it back for exact recovery. For each positive multiple k of 4 through 16, flip bit 7 in the last k target bytes. Require size(k−1) &gt; size(k) = size(0) at every boundary. Check the following edit where available and decode every frame exactly. Both sizes count literal bytes, four-row strip widths, packed residuals, byte padding, header and CRC32.</p><p><b>Hypothesis</b> · At 4 × 4, step 1, completing each edited row reduces the packet to its original byte count.</p><p><b>Test</b> · For each positive multiple k of 4 through 16, flip bit 7 in the last k target bytes. Require size(k−1) &gt; size(k) = size(0) at every boundary. Check the following edit where available and decode every frame exactly.</p><p><b>Selection</b> · Row alignment in LAB-003. 0/5 sweeps had drops. Interest +0.</p><p><b>Review</b> · Independent synthetic 4 × 4 review. Separate packet writer and decoder agreed on all 102 suffix cases and 24 row-ending decisions. See tests/test_oracle.py.</p></details>
+<details><summary>Evidence and reproduction</summary>
+<p>These controls show recorded observations. Replay with Python 3.12 in the original ATHENA workspace.</p>
+<code>python3 -m athena replay INV-LAB-003-00281</code>
+<span class="digest">Lab revision ce5faaab18cdb22a4cfd0615640ad797f2b26b63
+Input identity · bc9570017f7fc0c34fb10fc8a06c804dac947ed69a7c0a35501bef3dfacd0a58
+Engine SHA-256 d7bf89db4241b82b96bf53fbc099968c29b2eb22962d05d987dde856573c365e
+Evidence SHA-256 9ce5678ac78046a2e3a49245f89553feac228503287c8dce7da6bfa12e0f1758</span></details>
+<details><summary>What could we test next?</summary>
+<p><b>Candidate for INV-LAB-001</b> · Repeat the row boundary test under the next predictor.</p>
+<p>Suggested cases in INV-LAB-003 · 153, 343, 344, 409</p>
+<a href="q-c108028962aba59d6f3b.html#t-792293edaba6a385b6b3">Follow-up · INV-LAB-001-00281</a></details></article><article id="t-7c4f14258d4a17301e70">
+<div class="row"><span class="tag accepted">Accepted · Negative</span>
+<span class="digest">INV-LAB-003-00344</span></div>
+<p class="lede">Synthetic 4 × 4, step 64. 0 of 4 row endings fell back to the original 39 B. At 3 → 4 edits, the packet went from 39 to 39 B. All 12 trials decoded exactly.</p>
+<div class="play"><nav hidden><label>Choose a recorded case<select><option>0 edits · step 64</option><option>3 edits · step 64</option><option>4 edits · step 64</option><option>5 edits · step 64</option><option>7 edits · step 64</option><option>8 edits · step 64</option><option>9 edits · step 64</option><option>11 edits · step 64</option><option>12 edits · step 64</option><option>13 edits · step 64</option><option>15 edits · step 64</option><option>16 edits · step 64</option></select></label>
+<button>Try another case</button></nav><div aria-live="polite"><section><span class="tag">0 edits · step 64</span>
+<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>0 full rows and 0 extra samples. Packet size change +0 B.</p></section><section><span class="tag">3 edits · step 64</span>
+<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>0 full rows and 3 extra samples. Packet size change +0 B.</p></section><section><span class="tag">4 edits · step 64</span>
+<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>1 full rows and 0 extra samples. Packet size change +0 B.</p></section><section><span class="tag">5 edits · step 64</span>
+<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>1 full rows and 1 extra samples. Packet size change +0 B.</p></section><section><span class="tag">7 edits · step 64</span>
+<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>1 full rows and 3 extra samples. Packet size change +0 B.</p></section><section><span class="tag">8 edits · step 64</span>
+<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>2 full rows and 0 extra samples. Packet size change +0 B.</p></section><section><span class="tag">9 edits · step 64</span>
+<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>2 full rows and 1 extra samples. Packet size change +0 B.</p></section><section><span class="tag">11 edits · step 64</span>
+<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>2 full rows and 3 extra samples. Packet size change +0 B.</p></section><section><span class="tag">12 edits · step 64</span>
+<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>3 full rows and 0 extra samples. Packet size change +0 B.</p></section><section><span class="tag">13 edits · step 64</span>
+<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>3 full rows and 1 extra samples. Packet size change +0 B.</p></section><section><span class="tag">15 edits · step 64</span>
+<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
+<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
+<p>3 full rows and 3 extra samples. Packet size change +0 B.</p></section><section><span class="tag">16 edits · step 64</span>
+<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
+<div><strong>37 B predicted</strong><small>Comparison</small></div></div>
+<p>4 full rows and 0 extra samples. Packet size change -2 B.</p></section></div></div>
+<div class="check"><div><h2>Why it happens</h2><p>The first band stays unchanged. Flipping high bits only in the second band changes the differences, even across a whole row.</p></div>
+<div class="boundary"><h2>Where it breaks</h2><p>One tie or failure to restore the original size refutes the rule. At eight bits per residual even a changed difference can cost the same. Equal lengths alone cannot establish identical differences.</p></div></div>
+<details><summary>How the maths works</summary><p>Two synthetic byte bands share a ramp (row + column). The second adds the step. Keep the first band and subtract it from the second. Add it back for exact recovery. For each positive multiple k of 4 through 16, flip bit 7 in the last k target bytes. Require size(k−1) &gt; size(k) = size(0) at every boundary. Check the following edit where available and decode every frame exactly. Both sizes count literal bytes, four-row strip widths, packed residuals, byte padding, header and CRC32.</p><p><b>Hypothesis</b> · At 4 × 4, step 64, completing each edited row reduces the packet to its original byte count.</p><p><b>Test</b> · For each positive multiple k of 4 through 16, flip bit 7 in the last k target bytes. Require size(k−1) &gt; size(k) = size(0) at every boundary. Check the following edit where available and decode every frame exactly.</p><p><b>Selection</b> · Repeat row alignment across predictors.</p><p><b>Review</b> · Independent synthetic 4 × 4 review. Separate packet writer and decoder agreed on all 102 suffix cases and 24 row-ending decisions. See tests/test_oracle.py.</p></details>
+<details><summary>Evidence and reproduction</summary>
+<p>These controls show recorded observations. Replay with Python 3.12 in the original ATHENA workspace.</p>
+<code>python3 -m athena replay INV-LAB-003-00344</code>
+<span class="digest">Lab revision ce5faaab18cdb22a4cfd0615640ad797f2b26b63
+Input identity · f7233df411340aa02bb122600a635abf304a2ec3267d3ebc89d86ba060d8a60c
+Engine SHA-256 d7bf89db4241b82b96bf53fbc099968c29b2eb22962d05d987dde856573c365e
+Evidence SHA-256 782884ff005331c2fb3a4f82dd297515412fc756c857956b5a04455913ca147f</span></details>
+<details><summary>What could we test next?</summary>
+<p><b>Candidate for INV-LAB-001</b> · Repeat the row boundary test under the next predictor.</p>
+<p>Suggested cases in INV-LAB-003 · 216, 343, 472</p>
+<a href="q-5604249565c572a7cc03.html#t-19fc477b7c899f79bdac">Parent · INV-FRA-01-00344</a></details></article>
+<footer><a href="index.html">Discovery library</a>
+<a download href="register.json">Download the discovery register (JSON)</a>
+<a href="https://geeboh.github.io/TADA-Labs/" rel="noreferrer">FRA-01 library (online)</a></footer></main>
+<script>"use strict";
+
+const select = document.getElementById("trials"), trials = document.querySelectorAll("article");
+function show() {
+  const target = location.hash.slice(1);
+  select.value = [...select.options].some(o => o.value === target) ? target : select.options[0].value;
+  for (const trial of trials) trial.hidden = select.value !== "all" && trial.id !== select.value;
+}
+for (const trial of trials) {
+  const picker = trial.querySelector("select"), cases = trial.querySelectorAll("section");
+  picker.oninput = () => cases.forEach((c,i) => c.hidden = i !== picker.selectedIndex);
+  trial.querySelector("button").onclick = () => {
+    picker.selectedIndex = (picker.selectedIndex + 1) % cases.length;
+    picker.oninput();
+  };
+  trial.querySelector("nav").hidden = false;
+  picker.oninput();
+}
+select.closest("nav").hidden = false;
+document.documentElement.classList.add("interactive");
+select.oninput = () => { history.replaceState(null, "", "#" + select.value); show(); };
+document.querySelector("nav button").onclick = () => {
+  for (const picker of document.querySelectorAll("select")) { picker.selectedIndex = 0; picker.oninput(); }
+};
+window.onhashchange = () => { show(); window.scrollTo(0, 0); };
+show();
+</script></html>
