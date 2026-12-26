@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from statistics import median
 
 from .workspace import PORTFOLIO
-from . import reflection, improvement
+from . import reflection, improvement, frontier
 
 
 def report(db):
@@ -78,5 +78,5 @@ def _report(db):
             active += delta
             stats["peak"] = max(stats["peak"], active)
     signals = db.execute("SELECT lab,reason,source,target,time FROM signals ORDER BY time DESC,source,target")
-    return dict(improvement=improvement.report(db), reflection=reflection.report(db), overall=overall, labs=list(labs.values()), periods=[periods[k] for k in sorted(periods)],
+    return dict(methods=frontier.report(db), improvement=improvement.report(db), reflection=reflection.report(db), overall=overall, labs=list(labs.values()), periods=[periods[k] for k in sorted(periods)],
                 signals=[dict(r) for r in signals], started=started)

@@ -4,7 +4,7 @@ ATHENA runs several research programmes from one TADA-Labs checkout. Its first c
 
 ## Install and start
 
-From inside the existing Geeboh/TADA-Labs checkout on Linux, with Git, Python 3.12 and OMP on PATH and Bash GitGuard enabled, run this after the directorate is on main.
+From inside the existing Geeboh/TADA-Labs checkout on Linux, with Git, Python 3.12 and OMP on PATH and Bash GitGuard enabled, run this command.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Geeboh/TADA-Labs/main/athena-install | python3 - install --start
@@ -14,7 +14,7 @@ The bootstrap reads the public installer from GitHub. It checks the origin, fetc
 
 Use `~/.local/bin/athena` if the user bin directory is outside PATH. `athena status`, `athena history`, `athena flag terrain`, `athena pause`, `athena resume` and `athena stop` work from any directory. Stop drains the director and leaves the dashboard open. `athena shutdown` drains the managed dashboard and its director. `athena launch` restarts them. The log is in `.runtime/athena/dashboard.log`. If an existing director owns the ledger, the dashboard attaches to it. Closing a dashboard leaves a separately owned director running.
 
-Use `athena version` and `athena help` to inspect the local runtime. After shutdown and drain, `athena update --start` tests and activates the current main. `--revision` pins a full SHA already present in Git. `athena rollback` revalidates and selects the previous version. Neither operation migrates a changed research engine. Preserve the checkpoint and matching runtime if doctor refuses a transition. `athena uninstall` removes only its owned launcher and retains evidence, runtimes and research branches.
+Use `athena version` and `athena help` to inspect the local runtime. After shutdown and drain, `athena update --start` tests and activates the current main. `--revision` pins a full SHA already present in Git. `athena rollback` revalidates and selects the previous version. The main and generated experiment engines have separate fingerprints. After a methods study has been queued, select versions with a compatible methods engine. Rollback to a pre-methods launcher requires its earlier ledger, kept separately. Preserve the checkpoint and matching runtime if doctor refuses a transition. `athena uninstall` removes only its owned launcher and retains evidence, runtimes and research branches.
 
 ## Start a bounded run
 
@@ -35,7 +35,7 @@ To start the interactive director, run `python3 -m athena dashboard --start` and
 
 ## Run and steer the labs
 
-For a headless session run `python3 -m athena start --continuous`. The director waits when the current search is exhausted. It never repeats an unchanged case to fill idle time. Use another terminal in the same checkout for controls.
+For a headless session run `python3 -m athena start --continuous`. When existing methods run out, ATHENA opens the methods lab automatically. It can also develop new methods while the remaining experiments continue. Use another terminal in the same checkout for controls.
 
 | After `python3 -m athena` | Effect |
 | --- | --- |
@@ -45,6 +45,8 @@ For a headless session run `python3 -m athena start --continuous`. The director 
 | `lab pause FRA-01` or `lab resume FRA-01` | Change admission for that lab. Existing workers finish. |
 | `flag "row alignment" --level 3` | Prioritise a topic. Levels 1–3 increase preference. Level 0 clears it. |
 | `pause`, `resume`, `stop` | Pause admissions, resume them or drain and exit. With no active director, resume starts continuous work. |
+| `methods` | Inspect search status, recent formulas, decisions and completed recipient trials. |
+| `methods --develop` | Optionally queue one early search. An active director picks it up. Otherwise it waits for the next start. |
 | `status`, `history`, `brief LAB-001` | Inspect live state, retained history or a lab handoff. |
 
 Initial global capacity is the smaller of eight slots and the available CPU affinity count. Each lab starts with four slots. Worker processes have a 256 MiB address-space limit. Admissions pause below 512 MiB free disk space. Allow additional space for worktrees, evidence and library builds.
@@ -61,14 +63,29 @@ A single director holds a lock in the canonical checkout’s ignored `.runtime/a
 | FRA-01 · `research/fra-01` | Rotating byte prediction. The existing atlas, FRA1 format and LAB-F01 programme retain their own records. |
 | LAB-003 · `research/lab-003` | Reversible two-band prediction. |
 | INV-LAB-001, INV-FRA-01, INV-LAB-003 | Evidence can open a separate `investigation/row-alignment-*` branch for each predictor. |
+| METHODS · `research/athena-methods` | Develop and qualify new synthetic research methods in a separate worktree. |
 | LAB-002 · TESSERA | Queued after LAB-001, starting with IDEA-042N and O. |
 | LAB-004 and LAB-005 · ARGUS | Await adapters. ARGUS also needs an offline fixture. No hardware access. |
 
 If Git reports an occupied branch, preserve the existing checkout and inspect it. A blocked lab leaves independent work available. Production TADA, shared data and release scope stay untouched.
 
+## How ATHENA develops new methods
+
+ATHENA commissions a generation when there is completed research and no trial left queued or running. A paused or blocked queue is still outstanding work. A finite run stops at its assignment budget. Continuous runs also check every five seconds for coverage of every built-in protocol. Once all three original labs have tried single edits, suffix sweeps and row alignment in their investigation labs, another generation can run alongside the remaining parameter sweeps. This path requires 96 completed, non-rejected original cases since the previous search started, or 96 in total on first use. Only one generation and its recipient trials can be outstanding at once.
+
+1. **Develop.** The lab searches trees of byte operations, combining fresh proposals with mutations of up to six previous pairs. Transfer results rank the parents from the last 24 eligible generations. A formula reads its tokens left to right. The inputs L, U and D read left, upper and diagonal neighbours, with zero at missing edges. Each operation combines the last two values by addition, subtraction, floor average, minimum or maximum. Every result wraps to a byte. The interpreter permits at most 23 tokens.
+2. **Test.** Exclude familiar predictors and previously screened finalists by output on 189 fixed contexts. Score training tiles by compressed residual bytes plus the rule description. Test up to four finalists on two separate validation frames. A candidate must beat identity zlib on at least one, including header, rule and checksum. Left-only and above-only controls are recorded separately. A second decoder reads the actual packet and must reconstruct every original byte.
+3. **Invent a falsification test.** A second search designs a ranking formula using column, row and sample as L, U and D. Flip bit 7 of the top eighth by score, rounding the count down and breaking ties in row-major order. Compare with the same number of contiguous suffix edits. Require a new mask fingerprint, influence from all three inputs on probes, independently verified edits, exact recovery and a repeatable nonzero cost difference on a separate tile. Either direction is informative.
+4. **Incorporate.** The director replays the entire search. One transaction records the decision, fingerprints and, on admission, three new assignments. LAB-001, FRA-01 and LAB-003 apply the pair on separate synthetic sources with clean and noisy variants. Their findings and stress comparisons appear in the library. A saving in the qualification set may disappear on transfer. Every interpretation starts pending review.
+5. **Repeat.** The ledger freezes the inputs for replay and retains unsuccessful searches. A declined search produces no assignments. With an empty queue, continuous mode tries a new generation after five seconds, or after 60 seconds for a failed search. Ordinary pause, branch, disk, timeout and slot controls still apply. Interruptions reuse the same generation until the usual retry limit.
+
+Use the dashboard’s **Methods lab** section or `athena methods`. To inspect a completed generation, run `athena replay METHODS-100001` with the ID from the register. The linked recipient IDs share its number. Use `athena lab pause METHODS` to stop new searches while existing recipient work continues.
+
+These methods are executable data within a bounded family of synthetic compression experiments. Novelty is relative to retained probes. There is no guarantee of endless distinct successes or a priority claim. No generated source code, paid model call, external dataset or deployment is involved.
+
 ## Documentation and feedback
 
-Each trial records a hypothesis, falsification test, revision, input identity, measurements and outcome. The director commits the result and new assignments together. It can test longer edited suffixes, transfer a case to another predictor, compare disagreements or open a row-alignment investigation. The search covers a finite set of synthetic grids with sides 2–64 and steps 0–127. Repeated lab and case pairs are deduplicated. See [improvement and its limits](ATHENA-IMPROVEMENT.md).
+Each trial records a hypothesis, falsification test, revision, input identity, measurements and outcome. The director commits the result and new assignments together. It can test longer edited suffixes, transfer a case to another predictor, compare disagreements or open a row-alignment investigation. The original search covers a finite set of synthetic grids with sides 2–64 and steps 0–127. Repeated lab and case pairs are deduplicated. See [improvement and its limits](ATHENA-IMPROVEMENT.md).
 
 History groups attempts by UTC day and lab. A recovered trial retains its earlier failed attempts. Unknown durations contribute no estimated cost. Live failures show only trials still in a failed state. Slot-seconds multiply elapsed time by reserved capacity. They measure scheduling cost, without estimating CPU cycles or energy. A completed transfer means the recipient finished a linked case. Check both results before claiming agreement or reuse.
 

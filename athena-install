@@ -5,6 +5,7 @@ import fcntl
 import os
 from pathlib import Path
 import re
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -80,6 +81,20 @@ def materialize(root, versions, ref):
         else:
             stage.rename(path)
     return path / "athena-install"
+
+
+def compatible(state, target):
+    """Older launchers cannot decode an enrolled method or its recipient jobs."""
+    db_path = state / "director.db"
+    if not db_path.exists() or (target.parent / "athena" / "frontier.py").is_file():
+        return
+    db = sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)
+    try:
+        if (db.execute("SELECT 1 FROM sqlite_master WHERE name='method_rounds'").fetchone()
+                and db.execute("SELECT 1 FROM method_rounds").fetchone()):
+            raise ValueError("This ledger contains generated methods. Select a compatible runtime.")
+    finally:
+        db.close()
 
 
 def launch(version, state):
@@ -169,6 +184,7 @@ def main(args):
                     "refs/heads/research/fra-01:refs/remotes/origin/research/fra-01"],
                     cwd=root, env=ENV, check=True)
             target = materialize(root, versions, ref)
+            compatible(state, target)
             subprocess.run([sys.executable, "-B", "-S", "-m", "athena", "doctor"],
                            cwd=target.parent, check=True)
             LINK.parent.mkdir(parents=True, exist_ok=True)

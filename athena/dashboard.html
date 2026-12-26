@@ -259,6 +259,12 @@ Distinct pairs count each question and outcome combination once. Transfers count
 <p class="muted">Slot-seconds measure reserved slots multiplied by elapsed time. Peak workers counts overlapping runs that finished or failed.
 A dash means no timing is available. Daily counts use the finish date, or the start date if a failed run lacks a finish time.</p>
 </details>
+<details class="learning" id="methods" hidden>
+<summary>Methods lab <span id="methodState" class="muted"></span></summary>
+<p class="muted">When the queue runs out, ATHENA builds new predictors and designs experiments to challenge them. Only candidates that pass independent checks on held-out samples enter research trials. Findings still need review.</p>
+<div id="methodRuns" tabindex="0" role="region" aria-label="Recent method generations"></div>
+<p id="methodKey" class="muted">Read each formula from left to right. L, U and D represent the left, upper and upper-left neighbours. To rank edits they represent column, row and sample. Each operation combines the last two values.</p>
+</details>
 <details class="learning" id="reflection" hidden>
 <summary>Self-reflection <span id="incidentCount" class="muted"></span></summary>
 <p class="muted">All laboratories · Recorded causes, responses and recovery</p>
@@ -391,6 +397,14 @@ function showLab(lab) {
     row = $("lab").content.firstElementChild.cloneNode(true);
     row.querySelector(".tag").before(star(lab.lab));
     row.querySelector(".lab-grid").after(node("div","","allocation muted"));
+    if (lab.lab === "METHODS") {
+      const link = node("a","See method checks →","more");
+      link.href = "#methods";
+      link.onclick = () => { $("methods").open = true; };
+      link.id = "methodLink";
+      link.hidden = $("methods").hidden;
+      row.querySelector(".allocation").after(link);
+    }
     labRows.set(lab.lab,row);
     $("labs").append(row);
     bind(row.querySelector("form"), e => ({
@@ -590,8 +604,32 @@ function showImprovement(report) {
     return item;
   }));
 }
+function showMethods(report) {
+  $("methods").hidden = !report;
+  if ($("methodLink")) $("methodLink").hidden = !report;
+  const trials = n => metricText(n)+(n === 1 ? " trial" : " trials");
+  if (!report) return;
+  put($("methodState"),report.status+" · "+metricText(report.admitted)+" admitted · "+
+      metricText(report.declined)+" declined · "+trials(report.trials));
+  const runs = $("methodRuns");
+  runs.hidden = !report.recent.length;
+  $("methodKey").hidden = !report.recent.some(run=>run.program?.length);
+  runs.replaceChildren(...report.recent.map(run=>{
+    const row = node("div","","signal"), details = node("div"), result = node("div");
+    details.append(node("strong","Generation "+run.generation));
+    if (run.finished != null) details.append(node("time",utc(run.finished)+" UTC"));
+    details.append(node("p",metricText(run.tested)+" tested · "+trials(run.trials),"muted"));
+    const alert = ["failed","interrupted"].includes(run.decision);
+    result.append(node("span",run.decision,alert ? "tag warning" : "tag"),node("p",run.reason));
+    if (run.program?.length) result.append(node("code","Predict · "+run.program.join(" "),"digest"));
+    if (run.expression?.length) result.append(node("code","Rank edits · "+run.expression.join(" "),"digest"));
+    row.append(details,result);
+    return row;
+  }));
+}
 function showHistory() {
   if (!archive) return;
+  showMethods(archive.methods);
   showReflection(archive.reflection);
   showImprovement(archive.improvement);
   const all = archive.overall;
