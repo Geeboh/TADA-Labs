@@ -7,6 +7,7 @@ import signal
 import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 
 from . import advisory, director, ledger, research, web, workspace, frontier, pages
@@ -19,7 +20,7 @@ def show(data):
 def cli():
     p = argparse.ArgumentParser(prog="python3 -m athena", description=__doc__)
     subs = p.add_subparsers(dest="command", required=True)
-    for name in ("pause", "resume", "stop", "status", "history", "doctor", "checkpoint", "recover"):
+    for name in ("pause", "resume", "stop", "status", "url", "history", "doctor", "checkpoint", "recover"):
         subs.add_parser(name)
     site = subs.add_parser("pages", help="inspect the GitHub Pages publisher")
     site.add_argument("--publish", action="store_true", help="refresh the public edition now")
@@ -31,6 +32,8 @@ def cli():
     limits.add_argument("--continuous", action="store_true", help="stay available for new work")
     dash = subs.add_parser("dashboard")
     dash.add_argument("--managed", action="store_true", help=argparse.SUPPRESS)
+    dash.add_argument("--lan", nargs="?", const="auto", metavar="IP",
+                      help="enable unauthenticated controls on the selected private LAN IPv4")
     dash.add_argument("--port", type=int, default=8789)
     dash.add_argument("--start", action="store_true", help="run continuously alongside dashboard")
     settings = subs.add_parser("configure")
@@ -81,7 +84,9 @@ def dashboard(base, args, shutdown):
             threads[:] = [thread]
             thread.start()
 
-    with web.server(base, args.port, launch) as httpd:
+    endpoint = base / "dashboard.url"
+    endpoint.unlink(missing_ok=True)
+    with web.server(base, args.port, launch, lan=args.lan) as httpd:
         if not workspace.active(base):
             director.render(base)
         if args.start:
@@ -89,7 +94,14 @@ def dashboard(base, args, shutdown):
                 ledger.control(db, {"mode": "running"})
             if not workspace.active(base):
                 launch()
-        print(f"http://127.0.0.1:{httpd.server_port}/", flush=True)
+        address = web.url(httpd)
+        with tempfile.TemporaryDirectory(dir=base) as tmp:
+            record = Path(tmp) / "url"
+            record.write_text(address + "\n", encoding="ascii")
+            record.replace(endpoint)
+        if args.lan:
+            print("LAN dashboard · Full control without sign-in on this private network.", flush=True)
+        print(address, flush=True)
         httpd.timeout = 0.5
         try:
             while not shutdown.is_set():
@@ -98,6 +110,7 @@ def dashboard(base, args, shutdown):
                 httpd.handle_request()
         finally:
             shutdown.set()
+            endpoint.unlink(missing_ok=True)
             for thread in threads:
                 thread.join()
 
@@ -106,6 +119,16 @@ def main():
     args = cli()
     cmd = args.command
     base = workspace.home()
+    if cmd == "url":
+        try:
+            with workspace.exclusive(base, "dashboard"):
+                raise ValueError("Dashboard is not running")
+        except RuntimeError:
+            record = base / "dashboard.url"
+            if not record.is_file() or record.is_symlink():
+                raise ValueError("Dashboard is starting or has no recorded URL")
+            print(record.read_text().strip())
+            return
     shutdown = threading.Event()
     if cmd in ("dashboard", "start", "resume"):
         for sig in (signal.SIGINT, signal.SIGTERM):

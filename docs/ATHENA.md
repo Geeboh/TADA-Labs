@@ -4,7 +4,7 @@ ATHENA runs several research programmes from one TADA-Labs checkout. Its first c
 
 ## Install and start
 
-From inside the existing Geeboh/TADA-Labs checkout on Linux, with Git, Python 3.12 and OMP on PATH and Bash GitGuard enabled, run this command.
+From inside the existing Geeboh/TADA-Labs checkout on Linux, with Git, Python 3.12 and OMP on PATH and Bash GitGuard enabled, run this command for local access. For access from another computer use the [LAN command](#lan-dashboard) instead.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Geeboh/TADA-Labs/main/athena-install | python3 - install --start
@@ -12,11 +12,28 @@ curl -fsSL https://raw.githubusercontent.com/Geeboh/TADA-Labs/main/athena-instal
 
 Continuous operation includes [public library updates](#public-library-updates). To run offline after installation, export `ATHENA_PAGES=off` before launch.
 
-The bootstrap reads the public installer from GitHub. It checks the origin, fetches main and the existing FRA-01 research ref, stages versioned source under the canonical checkout, runs the offline tests and doctor, then activates a user-owned launcher. No sudo, branch switch, shell profile edit or system package installation is required. The separately launched process survives terminal closure on hosts that allow detached user processes. It has no reboot service. Open the printed URL on the host. For remote use, forward the loopback port over an existing trusted SSH connection.
+The bootstrap reads the public installer from GitHub. It checks the origin, fetches main and the existing FRA-01 research ref, stages versioned source under the canonical checkout, runs the offline tests and doctor, then activates a user-owned launcher. No sudo, branch switch, shell profile edit or system package installation is required. The separately launched process survives terminal closure on hosts that allow detached user processes. It has no reboot service. Open the printed URL. A fresh installation uses loopback until you select LAN access.
 
 Use `~/.local/bin/athena` if the user bin directory is outside PATH. `athena status`, `athena history`, `athena flag terrain`, `athena pause`, `athena resume` and `athena stop` work from any directory. Stop drains the director and leaves the dashboard open. `athena shutdown` drains the managed dashboard and its director. `athena launch` restarts them. The log is in `.runtime/athena/dashboard.log`. If an existing director owns the ledger, the dashboard attaches to it. Closing a dashboard leaves a separately owned director running.
 
 Use `athena version` and `athena help` to inspect the local runtime. After shutdown and drain, `athena update --start` tests and activates the current main. `--revision` pins a full SHA already present in Git. `athena rollback` revalidates and selects the previous version. The main and generated experiment engines have separate fingerprints. After a methods study has been queued, select versions with a compatible methods engine. Rollback to a pre-methods launcher requires its earlier ledger, kept separately. Preserve the checkpoint and matching runtime if doctor refuses a transition. `athena uninstall` removes only its owned launcher and retains evidence, runtimes and research branches.
+
+## LAN dashboard
+
+Run this in the TADA-Labs checkout on the research host, including when upgrading a previous managed installation.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Geeboh/TADA-Labs/main/athena-install | python3 - install --start --lan
+```
+
+Open the printed URL on another device. For a host whose address is 192.168.1.42, the URL would be `http://192.168.1.42:8789/`. To show the current address again, run `~/.local/bin/athena url` on the host.
+
+**This gives full access without a login.** Anyone who can reach the listener from a private IPv4 address can read the internal library, including pending trials, review notes and operational details, and change director settings, worker caps, interests and run state. HTTP traffic is unencrypted. Use a trusted network. Restrict inbound TCP 8789 to trusted devices in the host or container firewall. Keep the port off public networks and avoid forwarding it through a public proxy. The installer leaves firewall settings alone.
+
+- `--lan` selects a single private IPv4 address, preferring the lowest-metric default route. It ignores common container bridges during automatic selection. If the choice is ambiguous, specify the address, for example `--lan 192.168.1.42`. Use the address assigned to the machine or container running ATHENA.
+- The listener binds only to that address. Clients must connect from 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16. Use the printed numeric address and port. The dashboard checks the host and browser origin, and supplies its own form token. No password, account or manual token is required.
+- Managed launches remember the setting. Automatic selection runs again on each launch. Use `athena launch --lan` to switch an installed version to LAN access, or `athena launch --local` to restore loopback. An explicit selection checks the address before requesting a managed restart. In-flight assignments drain. If running in the foreground, close that dashboard with Ctrl+C first.
+- To run directly from source, use `python3 -m athena dashboard --start --lan`. Foreground sessions use their own flags and ignore the managed preference. To select a different foreground port add `--port 8791`.
 
 ## Start a bounded run
 
