@@ -133,9 +133,9 @@ def main():
             show(ledger.status(db, base))
         elif cmd == "pages":
             if args.publish and not pages.refresh(base):
-                show(pages.status(db))
+                show(pages.status(db, base))
                 return 2
-            show(pages.status(db))
+            show(pages.status(db, base))
         elif cmd == "methods":
             if args.develop:
                 frontier.commission(db, early=True)

@@ -19,15 +19,27 @@ REMOTE = "refs/remotes/origin/gh-pages"
 BEGIN, END = b"<!-- ATHENA start -->", b"<!-- ATHENA end -->"
 REVIEW = "athena/reviewed/"
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS publication_session (
+    id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER);
 CREATE TABLE IF NOT EXISTS publication (
     id INTEGER PRIMARY KEY CHECK(id=1), checked REAL, published REAL, revision TEXT, status TEXT);
 INSERT OR IGNORE INTO publication VALUES(1,0,NULL,NULL,'Awaiting first check');
 """
 
 
-def status(db):
+def record_session(db, continuous):
+    db.execute("INSERT OR REPLACE INTO publication_session VALUES(1,?)",
+               (continuous and os.getenv("ATHENA_PAGES") != "off",))
+
+
+def status(db, base=None):
+    enabled = os.getenv("ATHENA_PAGES") != "off"
+    if base is not None and w.active(base):
+        session = db.execute("SELECT enabled FROM publication_session").fetchone()
+        if session is not None:
+            enabled = bool(session[0])
     return dict(db.execute("SELECT checked,published,revision,status FROM publication").fetchone(),
-                url=URL, interval=INTERVAL, enabled=os.getenv("ATHENA_PAGES") != "off")
+                url=URL, interval=INTERVAL, enabled=enabled)
 
 
 def due(db):

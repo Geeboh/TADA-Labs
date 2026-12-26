@@ -148,6 +148,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None):
         if start:
             l.control(db, {"mode": "running"})
         with db:
+            pages.record_session(db, continuous)
             l.event(db, "Director started")
         count = 0
         prepared, running = {}, {}

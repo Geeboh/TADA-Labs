@@ -82,3 +82,12 @@ class PagesTests(unittest.TestCase):
                     self.assertTrue(pages.refresh(self.root))
         self.assertEqual(pages.status(self.db)["revision"], "new")
         self.assertEqual(self.db.execute("SELECT count(*) FROM trials WHERE state='queued'").fetchone()[0], 6)
+
+    def test_live_status_uses_directors_setting_across_shells(self):
+        with patch.dict("os.environ", ATHENA_PAGES="off"), self.db:
+            pages.record_session(self.db, True)
+        with patch.dict("os.environ", ATHENA_PAGES="on"):
+            with workspace.exclusive(self.root):
+                self.assertFalse(pages.status(self.db, self.root)["enabled"])
+                self.assertFalse(ledger.status(self.db, self.root)["publication"]["enabled"])
+            self.assertTrue(pages.status(self.db, self.root)["enabled"])
