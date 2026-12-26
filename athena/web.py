@@ -14,6 +14,7 @@ from threading import Lock
 from . import ledger, network, workspace
 
 LIBRARY = re.compile(r"/library/(index\.html|register\.json|q-[0-9a-f]{20}\.html)")
+TRIAL = re.compile(r"/trial/([A-Z][A-Z0-9-]{0,63}-[0-9]{5,19})")
 ASSETS = Path(__file__).parent
 
 
@@ -49,6 +50,8 @@ def server(base: Path, port: int, start_callback, *, lan=None):
     dashboard = dashboard.replace(b"<!-- NETWORK -->", banner.encode())
     rules_html = (ASSETS / "rules.html").read_text(encoding="utf8")
     rules_html = rules_html.replace("/*REPORT_STYLE*/", css).replace("<!-- NETWORK -->", banner).encode()
+    archive_html = (ASSETS / "archive.html").read_text(encoding="utf8")
+    archive_html = archive_html.replace("/*REPORT_STYLE*/", css).replace("<!-- NETWORK -->", banner).encode()
     controls = Lock()
 
     class Dashboard(BaseHTTPRequestHandler):
@@ -66,7 +69,7 @@ def server(base: Path, port: int, start_callback, *, lan=None):
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.send_header("Referrer-Policy", "no-referrer")
             policy = "frame-ancestors 'none'"
-            if self.path.startswith("/library/"):
+            if self.path.startswith(("/library/", "/trial/")):
                 # Keep even a locally modified report away from the control origin.
                 policy += ("; sandbox allow-scripts allow-downloads; default-src 'none'; "
                            "script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
@@ -95,6 +98,34 @@ def server(base: Path, port: int, start_callback, *, lan=None):
             if self.path == "/":
                 self.headers_for(200, "text/html", len(dashboard))
                 return self.wfile.write(dashboard)
+            route, _, query = self.path.partition("?")
+            if route == "/archive":
+                self.headers_for(200, "text/html", len(archive_html))
+                return self.wfile.write(archive_html)
+            if route == "/api/archive":
+                from . import archive
+                try:
+                    with closing(ledger.connect(base)) as db:
+                        db.execute("BEGIN")
+                        result = archive.report(db, query)
+                    return self.reply(200, **result)
+                except ValueError:
+                    return self.reply(400, error="Invalid filter or trial evidence")
+                except (sqlite3.Error, RuntimeError):
+                    return self.reply(503, error="Archive unavailable")
+            match = TRIAL.fullmatch(self.path)
+            if match:
+                from . import archive
+                try:
+                    with closing(ledger.connect(base)) as db:
+                        db.execute("BEGIN")
+                        page = archive.trial(db, match[1])
+                except (sqlite3.Error, ValueError, RuntimeError, OSError, TypeError, LookupError):
+                    return self.reply(503, error="Trial evidence unavailable")
+                if page is None:
+                    return self.reply(404, error="Completed trial not found")
+                self.headers_for(200, "text/html", len(page))
+                return self.wfile.write(page)
             if self.path == "/rules":
                 self.headers_for(200, "text/html", len(rules_html))
                 return self.wfile.write(rules_html)

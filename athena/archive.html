@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Trial archive · ATHENA</title>
+<style>
+/*REPORT_STYLE*/
+main{max-width:1150px}
+header nav{gap:20px;font-size:14px;font-weight:600}
+.warning,.rejected{color:var(--orange)}
+.warning{border-left:3px solid currentColor;background:#fae8d6;padding:10px;margin:12px 0}
+.filters{grid-template-columns:minmax(210px,2fr) minmax(165px,1fr) minmax(140px,1fr) auto auto}
+.filters select,.filters input{font-weight:400}
+.filters button{color:var(--teal);border-color:currentColor}
+.filters button[type=submit]{background:var(--teal);color:#fff}
+#bar{padding:16px 0 10px;color:var(--soft);font-size:14px}
+#bar button,footer button{color:var(--teal);margin:0}
+button:disabled{opacity:.45;cursor:default}
+details{padding:10px 0}
+summary{display:grid;grid-template-columns:minmax(175px,1fr) minmax(0,3fr) auto auto;
+    align-items:center;gap:16px;color:var(--ink);list-style:none}
+summary::-webkit-details-marker{display:none}
+summary>*{min-width:0}
+summary a{font-size:14px;padding:6px 0}
+summary::after{content:"+";font-size:24px;color:var(--teal)}
+details[open] summary::after{content:"−"}
+summary strong{display:block;color:var(--teal);font:600 13px var(--mono)}
+small,time{display:block;font-size:12px;color:var(--soft);margin-top:6px}
+time{font-weight:400}
+.answer{font:normal 18px/1.35 Georgia,serif}
+.evidence{padding:16px 20px;border-radius:10px;background:#fffefa;border:1px solid var(--line);margin:6px 0}
+.evidence p{max-width:84ch}
+.evidence code{display:block;margin-top:12px;color:var(--teal)}
+.empty{border-top:1px solid var(--line);padding:18px 0}
+@media(max-width:855px){.filters{grid-template-columns:1fr 1fr}.filters label:first-child{grid-column:1/-1}
+.filters button{grid-column:auto}}
+@media(max-width:660px){summary{grid-template-columns:minmax(0,1fr) auto;gap:6px}
+summary a{grid-area:1/2}summary::after{grid-area:2/2;justify-self:end}.answer{grid-column:1}.evidence{padding:12px}}
+</style>
+</head>
+<body>
+<main id="top">
+<header>
+<a class="brand" href="/"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>ATHENA / TADA Labs</a>
+<nav aria-label="Research views"><a href="/">Dashboard</a><a href="/rules">Foundational Rules</a><a href="/library/index.html">Discovery library →</a></nav>
+</header>
+<h1>Trial archive</h1>
+<p class="lede">Search all completed experiments, including routine checks and negative results. Open a trial for its measurements, limits and replay command.</p>
+<!-- NETWORK -->
+<noscript>Enable JavaScript to search this local archive.</noscript>
+<form role="search" class="filters" id="filters">
+<label>Search trials<input id="query" name="q" type="search" maxlength="160" placeholder="Trial ID, lab or question"></label>
+<label>Laboratory<select name="lab" id="lab"><option value="">All labs</option></select></label>
+<label>Review<select name="review" id="review"><option value="">All reviews</option>
+<option value="pending">Pending</option><option value="accepted">Accepted</option><option value="rejected">Rejected</option></select></label>
+<button type="submit">Search</button><button type="reset">Clear</button>
+</form>
+<div class="row" id="bar">
+<span role="status" id="range">Loading trials…</span>
+<nav aria-label="Results"><button class="prev" disabled>← Previous</button><button class="next" disabled>Next →</button></nav>
+</div>
+<div id="results"></div>
+<footer class="row"><a href="#top">Back to top ↑</a><nav aria-label="More results"><button class="prev" disabled>← Previous</button><button class="next" disabled>Next →</button></nav></footer>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id), form=$("filters");
+const number=new Intl.NumberFormat();
+let page=1, request=0;
+function node(tag,text,cls="") {
+  const item=document.createElement(tag);
+  item.className=cls;
+  item.textContent=text;
+  return item;
+}
+function card(trial) {
+  const row=node("details",""), head=node("summary",""), ref=node("div",""), title=node("div",trial.question,"answer");
+  ref.append(node("strong",trial.id));
+  if (trial.finished!=null) ref.append(node("time",new Date(trial.finished*1000).toLocaleString()));
+  title.append(node("small",trial.outcome+" · Review "+trial.review,trial.review));
+  head.append(ref,title);
+  const evidence=node("div","","evidence");
+  evidence.append(node("p",trial.finding),node("p",trial.why));
+  const limit=node("p","");
+  limit.append(node("b","Scope · "),trial.boundary);
+  evidence.append(limit);
+  if (/^[A-Z][A-Z0-9-]{0,63}-[0-9]{5,19}$/.test(trial.id)) {
+    const link=node("a","Try this trial");
+    link.href="/trial/"+encodeURIComponent(trial.id);
+    link.setAttribute("aria-label","Try this trial · "+trial.id);
+    head.append(link);
+    evidence.append(node("code","athena replay "+trial.id));
+  }
+  evidence.append(node("span","Evidence digest · "+trial.digest,"digest"));
+  row.append(head,evidence);
+  return row;
+}
+async function load(params,save=false) {
+  const id=++request;
+  document.querySelectorAll(".prev,.next").forEach(button=>button.disabled=true);
+  $("range").textContent="Loading trials…";
+  $("results").replaceChildren();
+  try {
+    const response=await fetch("/api/archive?"+params,{cache:"no-store",signal:AbortSignal.timeout(15000)});
+    if (!response.ok) throw new Error();
+    const data=await response.json();
+    if (id!==request) return;
+    page=data.page;
+    if (save) history.pushState(null,"","/archive?"+params);
+    $("query").value=params.get("q")||"";
+    $("review").value=params.get("review")||"";
+    $("lab").replaceChildren(new Option("All labs",""),...data.labs.map(lab=>new Option(lab,lab)));
+    $("lab").value=params.get("lab")||"";
+    const first=(page-1)*data.page_size+1;
+    $("range").textContent=data.count ? number.format(first)+"–"+number.format(first+data.results.length-1)+
+      " of "+number.format(data.count)+" completed trials · Newest first" : "0 completed trials";
+    $("results").replaceChildren(...data.results.map(card));
+    if (!data.count) $("results").append(node("p","No matching trials. Try a shorter search or clear the filters.","empty"));
+    document.querySelectorAll(".prev").forEach(button=>button.disabled=page<=1);
+    document.querySelectorAll(".next").forEach(button=>button.disabled=page>=data.pages);
+    if (save) $("bar").scrollIntoView();
+  } catch {
+    if (id===request) $("range").textContent="Could not load trials. Check the filters and try again.";
+  }
+}
+function search(target) {
+  const params=new URLSearchParams(new FormData(form));
+  params.set("page",target);
+  load(params,true);
+}
+form.onsubmit=e=>{e.preventDefault();search(1);};
+form.onreset=()=>load(new URLSearchParams(),true);
+document.querySelectorAll(".prev").forEach(button=>button.onclick=()=>search(page-1));
+document.querySelectorAll(".next").forEach(button=>button.onclick=()=>search(page+1));
+window.onpopstate=()=>load(new URLSearchParams(location.search));
+load(new URLSearchParams(location.search));
+</script>
+</body>
+</html>

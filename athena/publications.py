@@ -2,7 +2,7 @@
 import json
 import re
 
-from . import editions, fieldwork, frontier, method_checks, methods, research, synthesis, workspace
+from . import discoveries, editions, fieldwork, frontier, method_checks, methods, research, synthesis, workspace
 
 SEED = workspace.ROOT / "docs" / "athena-library" / "register.json"
 
@@ -18,6 +18,7 @@ def _identity(row, review="accepted"):
 def _search(case, recipe):
     """Rebuild a search card from its public decision, never its private search history."""
     generation = case - methods.OFFSET
+    measurements = []
     program, expression = recipe["program"], recipe["expression"]
     if program is None and expression is None:
         finding = f"Generation {generation} found no new pair that passed both gates."
@@ -29,12 +30,13 @@ def _search(case, recipe):
         checks = method_checks.qualify(program, generation)
         if not checks["passed"]:
             raise ValueError("method failed qualification")
+        measurements.append(dict(program=program, validation=checks))
         finding = (f"Generation {generation} admitted {' '.join(program)}. "
                    f"Rank edits by {' '.join(expression)}.")
         cases = [dict(label=m["label"], before=f"{m['raw']} B identity", after=f"{m['bytes']} B predicted",
                       interpretation=f"Complete frame size changed by {m['bytes'] - m['raw']:+d} B.")
                  for m in checks["measurements"]]
-    return dict(question=methods.QUESTION, finding=finding, cases=cases,
+    return dict(question=methods.QUESTION, finding=finding, cases=cases, measurements=measurements,
                 outcome="Positive" if program else "Negative", next=[],
                 why="A predictor changes the cost of an edit. The second formula ranks sites "
                     "for a fixed number of high-bit changes.",
@@ -112,7 +114,8 @@ def _accepted(db):
 
 
 def _render(records, *, reviewed=True):
-    files = dict(editions.emit(records.values(), reviewed=reviewed))
+    files = (dict(editions.emit(records.values(), reviewed=True)) if reviewed else
+             discoveries.build(records.values(), public=True))
     register = json.loads(files["register.json"])
     for row in register["records"]:
         recipe = records[row["id"]]["recipe"]
@@ -123,7 +126,7 @@ def _render(records, *, reviewed=True):
     return files
 
 
-PRELIMINARY = b'<span class="tag">Preliminary findings</span>'
+PRELIMINARY = discoveries.PRELIMINARY.encode()
 
 
 def preliminary(db, reviewed):
@@ -146,18 +149,7 @@ def preliminary(db, reviewed):
                 continue
             if len(row["result"]["cases"]) >= 2:
                 selected[row["id"]] = row
-    files = _render(selected, reviewed=False)
-    explanation = (b"ATHENA replayed these synthetic trials. Their interpretations still await "
-                   b"independent review." if selected else b"No preliminary findings are currently on display.")
-    notice = (b'<p class="lede">' + explanation +
-              b' <a href="../reviewed/index.html">Browse reviewed findings</a>.</p>')
-    for name, data in files.items():
-        if name.endswith(".html"):
-            label = b'<span class="tag">Internal review</span>'
-            if data.count(label) != 1:
-                raise ValueError("missing preliminary label")
-            files[name] = data.replace(label, PRELIMINARY).replace(b"</h1>", b"</h1>" + notice, 1)
-    return files
+    return _render(selected, reviewed=False)
 
 
 def _previous(previous):

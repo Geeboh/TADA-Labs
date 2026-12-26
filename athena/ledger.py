@@ -5,7 +5,7 @@ import os
 import sqlite3
 import time
 
-from . import research as r, interests, editions, funding, trends, reflection, improvement, frontier, pages
+from . import research as r, interests, documentation, funding, trends, reflection, improvement, frontier, pages
 from .science import LABS
 from . import maintenance, exchange, fieldwork, highlights, rules
 from .workspace import PORTFOLIO, active, assigned_branch, portfolio
@@ -349,15 +349,13 @@ def status(db, base):
         SELECT id,lab,reason,review,parent,hypothesis,json_extract(result,'$.question') AS question,json_extract(result,'$.finding') AS finding,
         json_extract(result,'$.outcome') AS outcome FROM trials WHERE state='done'
         ORDER BY finished DESC,id DESC LIMIT 12""")]
-    total = response["pending"] + response["accepted"] + response["rejected"]
     marker = base / "library.selection"
     featured = json.loads(marker.read_text()) if marker.is_file() and not marker.is_symlink() else None
-    for index, item in enumerate(response["recent"]):
+    for item in response["recent"]:
         item["score"] = interests.score(response["interests"], item)
-        if featured is not None and item["id"] not in featured:
+        if not featured or item["id"] not in featured:
             continue
-        url = editions.page(item["lab"], item["question"], item["id"],
-                            total-index if featured is None else 1, total if featured is None else 1)
+        url = documentation.discovery_page(item["lab"], item["question"], item["id"])
         if (base / "library" / url.split("#")[0]).is_file():
             item["page"] = url
     return response

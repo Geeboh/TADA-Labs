@@ -22,6 +22,15 @@ def page(lab: str, question: str, identity: str) -> str:
     return "q-" + _key(json.dumps((lab, question))) + ".html#t-" + _key(identity)
 
 
+def discovery_page(lab, question, identity):
+    # Different generated predictors may share a lab and question.
+    from . import methods
+    suffix = identity.rsplit("-", 1)[-1]
+    if suffix.isdecimal() and int(suffix) > methods.OFFSET:
+        question += "/" + identity
+    return page(lab, question, identity)
+
+
 def _page(title, body, script, css, edition):
     return f"""<!doctype html>
 <html lang="en"><meta charset="utf-8">
@@ -123,14 +132,15 @@ def _trial(r, pages):
                 links.append(f'<a href="{pages[target]}">{label} · {e(target)}</a>')
             elif target:
                 links.append(f'<p>{label} · {e(target)} (outside this edition)</p>')
+    experiment = r.get("experiment") or f"""<div class="play"><nav hidden><label>Choose a recorded case<select>{''.join(choices)}</select></label>
+<button>Try another case</button></nav><div aria-live="polite">{''.join(panels)}</div></div>"""
     source = e(res.get("input_sha256", "See the register for input details"))
     transfer = res["transfer"].removeprefix(res["recipient"] + " · ")
     return f"""<article id="{r['page'].split('#')[1]}">
 <div class="row"><span class="tag {state}">{STATES[state]} · {e(res['outcome'])}</span>
 <span class="digest">{e(r['id'])}</span></div>
 <p class="lede">{e(res['finding'])}</p>
-<div class="play"><nav hidden><label>Choose a recorded case<select>{''.join(choices)}</select></label>
-<button>Try another case</button></nav><div aria-live="polite">{''.join(panels)}</div></div>
+{experiment}
 <div class="check"><div><h2>Why it happens</h2><p>{e(res['why'])}</p></div>
 <div class="boundary"><h2>Where it breaks</h2><p>{e(res['boundary'])}</p></div></div>
 <details><summary>How the maths works</summary><p>{e(res['maths'])}</p>{notes}</details>
@@ -155,14 +165,15 @@ def _question(rows, pages):
 {''.join(_trial(r, pages) for r in rows)}"""
 
 
-EXPLORE = """
+TRIAL_NAV = """
 const select = document.getElementById("trials"), trials = document.querySelectorAll("article");
 function show() {
   const target = location.hash.slice(1);
   select.value = [...select.options].some(o => o.value === target) ? target : select.options[0].value;
   for (const trial of trials) trial.hidden = select.value !== "all" && trial.id !== select.value;
 }
-for (const trial of trials) {
+"""
+CASE_PICKER = """for (const trial of trials) {
   const picker = trial.querySelector("select"), cases = trial.querySelectorAll("section");
   picker.oninput = () => cases.forEach((c,i) => c.hidden = i !== picker.selectedIndex);
   trial.querySelector("button").onclick = () => {
@@ -172,7 +183,8 @@ for (const trial of trials) {
   trial.querySelector("nav").hidden = false;
   picker.oninput();
 }
-select.closest("nav").hidden = false;
+"""
+SHOW_TRIAL = """select.closest("nav").hidden = false;
 document.documentElement.classList.add("interactive");
 select.oninput = () => { history.replaceState(null, "", "#" + select.value); show(); };
 document.querySelector("nav button").onclick = () => {
@@ -183,16 +195,22 @@ show();
 """
 
 
-def build(records: Iterable[dict], *, reviewed_only: bool = False) -> dict[str, bytes]:
+def build(records: Iterable[dict], *, reviewed_only: bool = False, interactive=False) -> dict[str, bytes]:
     """One page per lab question. Only accepted records enter a reviewed edition."""
     # Stream from the ledger. Full measurement vectors remain there under the digest.
-    rows = []
+    rows, graphs = [], {}
     for record in records:
         if reviewed_only and record["review"] != "accepted":
             continue
         summary = {k: record[k] for k in FIELDS if k in record}
         result = record["result"]
         summary["result"] = {k: result[k] for k in RESULT_FIELDS if k in result}
+        if interactive and (result.get("measurements") or record["lab"] == "METHODS"):
+            from . import fieldwork, layout_graph, methods, playground, science
+            if fieldwork.valid(record["lab"]):
+                graphs[record["id"]] = (layout_graph, layout_graph.panel(record))
+            elif record["lab"].removeprefix("INV-") in (*science.LABS, methods.LAB):
+                graphs[record["id"]] = (playground, playground.panel(record))
         rows.append(summary)
     if any(r["review"] not in STATES for r in rows):
         raise ValueError("unknown review status")
@@ -218,5 +236,14 @@ def build(records: Iterable[dict], *, reviewed_only: bool = False) -> dict[str, 
              "index.html": _page("Discovery library", _index(groups, rows), SEARCH, css, edition)}
     for (_, question), trials in groups.items():
         name = trials[0]["page"].split("#")[0]
-        files[name] = _page(question, _question(trials, pages), EXPLORE, css, edition)
+        # Add graphs only after serializing the portable register. Prior reviewed
+        # editions and their evidence hashes must round-trip byte for byte.
+        script, styles = TRIAL_NAV + CASE_PICKER + SHOW_TRIAL, css
+        if all(row["id"] in graphs for row in trials):
+            widget = graphs[trials[0]["id"]][0]
+            for row in trials:
+                row["experiment"] = graphs[row["id"]][1]
+            script = TRIAL_NAV + SHOW_TRIAL + widget.SCRIPT
+            styles += widget.CSS
+        files[name] = _page(question, _question(trials, pages), script, styles, edition)
     return files

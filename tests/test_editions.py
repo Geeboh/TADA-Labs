@@ -68,7 +68,7 @@ class EditionTests(unittest.TestCase):
         self.assertEqual(len(json.loads(files["register.json"])["records"]), 257)
         self.assertNotIn(b'"hidden"', files["register.json"])
         rows[1]["review"] = "rejected"
-        self.assertEqual(dict(editions.emit(rows, reviewed=True)), documentation.build(rows, reviewed_only=True))
+        self.assertEqual(dict(editions.emit(rows, reviewed=True)), documentation.build(rows, reviewed_only=True, interactive=True))
 
     def test_rejects_duplicate_across_volumes(self):
         with self.assertRaisesRegex(ValueError, "duplicate trial"):

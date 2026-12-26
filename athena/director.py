@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from . import ledger as l, research, workspace as w, editions, reflection, improvement, frontier, pages, exchange, fieldwork, highlights
+from . import ledger as l, research, workspace as w, editions, reflection, improvement, frontier, pages, exchange, fieldwork, highlights, discoveries
 
 WORKER = Path(__file__).with_name("worker.py")
 
@@ -48,16 +48,25 @@ def _selection(db):
                           WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id""", (json.dumps(ids),))))
 
 
-def render(base, reviewed=False, check=False, *, curated=False):
+def render(base, reviewed=False, check=False, *, curated=True):
     """Write self-contained pages first. Replace the register and index last."""
-    name = "reviewed" if reviewed else "library"
+    curated = curated and not reviewed
+    name = "reviewed" if reviewed else "library" if curated else "trial-archive"
     folder = w.private(base, name)
     with w.exclusive(base, name, wait=True), closing(l.connect(base)) as db:
         db.execute("BEGIN")
         names = set()
         with tempfile.TemporaryDirectory(dir=base) as stage:
             shortlist = highlights.selected(db, review=None) if curated else None
-            for key, data in editions.emit(l.records(db, shortlist=shortlist), reviewed):
+            marker = base / "library.selection"
+            if curated and (marker.is_symlink() or (check and
+                    (not marker.is_file() or marker.read_text() != json.dumps(shortlist)))):
+                raise ValueError("stale or linked library.selection")
+            records = l.records(db, shortlist=shortlist)
+            output = discoveries.build(records).items() if curated else editions.emit(records, reviewed)
+            for key, data in output:
+                if not (reviewed or curated) and key.endswith(".html"):
+                    data = data.replace(b"Discovery library", b"Trial archive")
                 names.add(key)
                 current = folder / key
                 if current.is_symlink():
@@ -78,14 +87,10 @@ def render(base, reviewed=False, check=False, *, curated=False):
                     os.replace(folder / key, archive / key)
             for key in sorted(Path(stage).iterdir(), key=lambda p: (p.name == "index.html", p.name == "register.json")):
                 os.replace(key, folder / key.name)
-            if not reviewed and not check:
-                marker = base / "library.selection"
-                if curated:
-                    record = Path(stage) / "selection"
-                    record.write_text(json.dumps(shortlist))
-                    record.replace(marker)
-                else:
-                    marker.unlink(missing_ok=True)
+            if curated and not check:
+                record = Path(stage) / "selection"
+                record.write_text(json.dumps(shortlist))
+                record.replace(marker)
     return folder
 
 
@@ -128,7 +133,7 @@ def review(base, identity, decision, note):
         l.event(db, f"{identity} · {decision} · {row['digest']}")
     render(base, reviewed=True)
     if not w.active(base):
-        render(base, curated=(base / "library.selection").exists())
+        render(base)
 
 
 def prepare_ready(base, db, prepared, pending, setup):
@@ -194,7 +199,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 if (continuous or rendered != generation) and not edition and time.monotonic() >= next_edition:
                     selection = _selection(db) if continuous else generation
                     if selection != previous_selection:
-                        edition = editor.submit(render, base, curated=continuous)
+                        edition = editor.submit(render, base)
                         previous_selection = selection
                     rendered = generation
                     next_edition = time.monotonic() + (15 if continuous else max(3, generation / 100))
@@ -265,7 +270,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             if edition:
                 edition.result()
             if rendered != db.execute("SELECT generation FROM editorial").fetchone()[0]:
-                render(base, curated=continuous)
+                render(base)
         with db:
             if l.settings(db)["mode"] == "running":
                 db.execute("UPDATE director SET mode='stopped'")

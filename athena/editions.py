@@ -30,7 +30,7 @@ def _compact(records, reviewed):
     for row in records:
         if not reviewed or row["review"] == "accepted":
             result = row["result"]
-            yield dict(row, result={k: result[k] for k in doc.RESULT_FIELDS if k in result})
+            yield row if reviewed else dict(row, result={k: result[k] for k in doc.RESULT_FIELDS if k in result})
 
 
 def _index(groups, size, reviewed):
@@ -78,7 +78,7 @@ def emit(records, reviewed=False):
     stream = _compact(records, reviewed)
     head = list(islice(stream, LIMIT + 1))
     if len(head) <= LIMIT:
-        files = doc.build(head, reviewed_only=reviewed)
+        files = doc.build(head, reviewed_only=reviewed, interactive=reviewed)
         for name in sorted(files, key=lambda k: (k == "index.html", k == "register.json")):
             yield name, files[name]
         return
@@ -91,7 +91,7 @@ def emit(records, reviewed=False):
     stream = chain(head, stream)
     del head
     for volume, batch in enumerate(batched(stream, LIMIT), 1):
-        files = doc.build(batch, reviewed_only=reviewed)
+        files = doc.build(batch, reviewed_only=reviewed, interactive=reviewed)
         rows = json.loads(files.pop("register.json"))["records"]
         for row in rows:
             if row["id"] in seen:

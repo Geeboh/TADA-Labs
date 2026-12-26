@@ -51,8 +51,9 @@ def cli():
     flag.add_argument("topic")
     flag.add_argument("--level", type=int, default=2, choices=range(4), help="0 removes the preference")
     library = subs.add_parser("library")
-    library.add_argument("--reviewed", action="store_true")
-    library.add_argument("--all", action="store_true", help="generate the complete private trial edition")
+    selection = library.add_mutually_exclusive_group()
+    selection.add_argument("--reviewed", action="store_true")
+    selection.add_argument("--all", action="store_true", help="generate the complete private trial edition")
     library.add_argument("--check", action="store_true")
     subs.add_parser("replay").add_argument("id")
     check = subs.add_parser("review")
@@ -107,7 +108,7 @@ def dashboard(base, args, shutdown):
         if args.handover and workspace.active(base):
             raise RuntimeError("A separate director owns this ledger")
         if not workspace.active(base):
-            director.render(base, curated=args.start or (base / "library.selection").exists())
+            director.render(base)
         if args.start:
             with closing(ledger.connect(base)) as db:
                 ledger.control(db, {"mode": "running"})
@@ -245,10 +246,9 @@ def main():
                 with db:
                     count = db.execute("UPDATE trials SET state='queued' WHERE state='failed' AND attempts<3").rowcount
                     ledger.event(db, f"Requeued {count} failed trials")
-                director.render(base, curated=(base / "library.selection").exists())
+                director.render(base)
         elif cmd == "library":
-            curated = not args.reviewed and not args.all and (base / "library.selection").is_file()
-            print(director.render(base, args.reviewed, args.check, curated=curated) / "index.html")
+            print(director.render(base, args.reviewed, args.check, curated=not args.all) / "index.html")
         elif cmd == "replay":
             show(director.replay(db, args.id))
         elif cmd == "review":

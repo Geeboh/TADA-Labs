@@ -199,7 +199,7 @@ def report(db, base):
                 """SELECT t.id,lab,review,measurement,json_extract(result,'$.question')""" + source +
                 """ AND rule=? AND formula=? ORDER BY review='accepted' DESC,effect DESC,finished DESC,id LIMIT 3""",
                 (key, formula)):
-            page = documentation.page(lab, question, identity) if identity in ids else None
+            page = documentation.discovery_page(lab, question, identity) if identity in ids else None
             examples.append(dict(id=identity, lab=lab, review=review, measurement=measurement,
                                  page="/library/" + page if page else None))
         groups[tier]["rules"].append(dict(id=key, title=title, formula=formula, variables=variables,
