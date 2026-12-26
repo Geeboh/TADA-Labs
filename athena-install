@@ -113,8 +113,17 @@ def remember(state, mode):
         os.replace(path, state / "dashboard.network")
 
 
-def drain(state, address):
-    """An explicit address change can replace a managed session after preflight."""
+def policy(state, enabled):
+    marker = state / "updates.off"
+    if enabled is False:
+        if not marker.is_symlink():
+            marker.touch(mode=0o600)
+    elif enabled is True:
+        marker.unlink(missing_ok=True)
+
+
+def drain(state, address, *, managed=False):
+    """Stop taking new work and wait for all of the dashboard's workers."""
     marker = state / "shutdown"
     with (state / "dashboard.lock").open("a") as running:
         try:
@@ -129,9 +138,14 @@ def drain(state, address):
             with socket.socket() as probe:
                 probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 probe.bind((address, 8789))
-        print("Draining the managed dashboard before changing its address. Foreground sessions require Ctrl+C.",
+        print("Draining the managed dashboard. Foreground sessions require Ctrl+C.",
               flush=True)
         marker.touch()
+        if managed:
+            # The supervisor verified the running session. Even long assignments
+            # must finish before switching, without an arbitrary drain timeout.
+            fcntl.flock(running, fcntl.LOCK_EX)
+            return
         deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             try:
@@ -142,13 +156,15 @@ def drain(state, address):
         raise RuntimeError("Dashboard still active. Wait for a managed drain or close the foreground session.")
 
 
-def launch(version, state, address):
+def launch(version, state, address, *, supervised=False):
     log = state / "dashboard.log"
     if log.is_symlink():
         raise ValueError("Linked log file")
     with log.open("ab") as out:
         offset = out.tell()
         command = [sys.executable, "-B", "-S", "-m", "athena", "dashboard", "--start", "--managed"]
+        if supervised:
+            command.append("--handover")
         if address != "127.0.0.1":
             command.extend(["--lan", address])
         child = subprocess.Popen(command,
@@ -156,7 +172,7 @@ def launch(version, state, address):
                                  stdout=out, stderr=out)
     with log.open("rb") as stream:
         stream.seek(offset)
-        for _ in range(300):
+        for _ in range(1200 if supervised else 300):
             line = stream.readline()
             if line.strip() == f"http://{address}:8789/".encode():
                 if address != "127.0.0.1":
@@ -166,6 +182,10 @@ def launch(version, state, address):
             if child.poll() is not None:
                 raise RuntimeError(f"Dashboard startup failed. See {log}")
             time.sleep(.1)
+    if supervised:
+        child.terminate()
+        child.wait()
+        raise RuntimeError("Timed out waiting for the new dashboard")
     print(f"Startup is still in progress. See {log}")
 
 
@@ -182,7 +202,8 @@ def main(args):
     versions = folder(state, "versions")
     if cmd == "help":
         print("athena install|update [--start [--lan [IP] | --local]] | launch [--lan [IP] | --local] "
-              "| url | shutdown | version | rollback | uninstall")
+              "| updates | url | shutdown | version | rollback | uninstall")
+        print("Managed installs update automatically. Use --no-auto-update to opt out or --auto-update to resume.")
         args = ["--help"]
     if cmd == "version":
         print(HERE.name if installed else git(cwd,"rev-parse","HEAD"))
@@ -194,14 +215,20 @@ def main(args):
     if cmd in ("install", "update"):
         parser.add_argument("--start", action="store_true")
         parser.add_argument("--revision", help="pin a fetched commit by full SHA")
-    parser.set_defaults(network=None)
+    parser.set_defaults(network=None, auto_update=None, revision=None, start=False)
     if cmd in ("install", "update", "launch"):
+        parser.add_argument("--auto-update", action=argparse.BooleanOptionalAction,
+                            help="check for tested ATHENA updates on managed runs (default on)")
         selection = parser.add_mutually_exclusive_group()
         selection.add_argument("--lan", dest="network", nargs="?", const="auto", metavar="IP",
                                help="allow full controls without signing in on the selected private IPv4")
         selection.add_argument("--local", dest="network", action="store_const", const="local",
                                help="return to loopback-only access")
     options = parser.parse_args(args[1:])
+    if options.revision or cmd == "rollback":
+        if options.auto_update:
+            parser.error("a revision pin and --auto-update cannot be combined")
+        options.auto_update = False
     if options.network and cmd != "launch" and not options.start:
         parser.error("--lan and --local require --start when installing or updating")
     with (state / "installation.lock").open("a") as lock:
@@ -215,8 +242,9 @@ def main(args):
             try:
                 fcntl.flock(running, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                if options.network is None:
+                if options.network is None and not options.start:
                     if cmd == "launch":
+                        policy(state, options.auto_update)
                         print("Dashboard already running. Use athena url for its address.")
                         return
                     raise ValueError("Dashboard already running. Drain it before changing versions. Use athena shutdown for managed sessions.")
@@ -258,8 +286,8 @@ def main(args):
             raise ValueError("Install ATHENA first")
         if starting:
             address = selected_address(target.parent, mode)
-            if options.network is not None:
-                drain(state, address)
+            drain(state, address)
+        policy(state, options.auto_update)
         if cmd != "launch":
             LINK.parent.mkdir(parents=True, exist_ok=True)
             if current and current != target:

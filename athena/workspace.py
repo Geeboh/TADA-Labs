@@ -4,8 +4,12 @@ import json
 import os
 from contextlib import contextmanager
 from pathlib import Path
+import re
+import secrets
 import shlex
+import stat
 import subprocess
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 PORTFOLIO = json.loads(Path(__file__).with_name("portfolio.json").read_bytes())
@@ -78,28 +82,92 @@ def active(base):
         return True
 
 
+_REVISION = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+
+
+def _assignment(base, lab):
+    """A missing record means the original branch, never an arbitrary run ref."""
+    source = branch_spec(lab)["branch"]
+    if base.is_symlink():
+        raise ValueError("refusing linked runtime")
+    try:
+        fd = os.open(base / f"assignment-{lab}.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return source, None
+    except OSError as exc:
+        raise ValueError(f"{lab} cannot read branch assignment") from exc
+    try:
+        info = os.fstat(fd)
+        if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 1024
+                or info.st_uid != os.getuid() or info.st_mode & 0o022):
+            raise ValueError(f"{lab} unsafe branch assignment")
+        data = json.loads(os.read(fd, 1024))
+    finally:
+        os.close(fd)
+    if (not isinstance(data, dict) or data.get("source") != source or data.get("lab") != lab
+            or not isinstance(data.get("branch"), str) or not isinstance(data.get("revision"), str)
+            or not re.fullmatch(rf"athena/run-{re.escape(lab.lower())}-[0-9a-f]{{16}}", data["branch"])
+            or not _REVISION.fullmatch(data["revision"])):
+        raise ValueError(f"{lab} invalid branch assignment")
+    return data["branch"], data["revision"]
+
+
+def assigned_branch(base, lab):
+    return _assignment(base, lab)[0]
+
+
+def _reserve(base, lab, branch, revision):
+    # Record intent before Git starts, so a crash after checkout is recoverable.
+    # Publish without replacing an existing reservation, even during a race.
+    record = dict(lab=lab, source=branch_spec(lab)["branch"], branch=branch, revision=revision)
+    with tempfile.NamedTemporaryFile(dir=base) as stage:
+        stage.write(json.dumps(record).encode())
+        stage.flush()
+        os.fsync(stage.fileno())
+        os.link(stage.name, base / f"assignment-{lab}.json")
+
+
 def check_tree(tree, lab, root=ROOT):
-    if tree.is_symlink() or not (tree / ".git").is_file():
+    marker = tree / ".git"
+    if (tree.name != lab or tree.parent.is_symlink() or tree.is_symlink()
+            or marker.is_symlink() or not marker.is_file()):
         raise ValueError(f"{lab} needs an owned linked worktree")
+    branch, pin = _assignment(tree.parent.parent, lab)
     shared = ("rev-parse", "--path-format=absolute", "--git-common-dir")
     if git(tree, *shared) != git(root, *shared):
         raise ValueError("different repository")
-    if git(tree, "symbolic-ref", "HEAD") != "refs/heads/" + branch_spec(lab)["branch"]:
+    if git(tree, "symbolic-ref", "HEAD") != "refs/heads/" + branch:
         raise ValueError(f"{lab} branch changed")
     if git(tree, "status", "--porcelain", "--untracked-files=normal"):
         raise ValueError(f"{lab} worktree has uncommitted changes")
-    return git(tree, "rev-parse", "HEAD")
+    revision = git(tree, "rev-parse", "HEAD")
+    if pin and revision != pin:
+        raise ValueError(f"{lab} assigned revision changed")
+    return revision
 
 
 def prepare(base, lab, root=ROOT):
     spec = branch_spec(lab)
     if spec["mode"] not in ("active", "eligible"):
         raise ValueError(f"{lab} is {spec['mode']}")
+    branch, pin = _assignment(base, lab)
     tree = private(base, "trees") / lab
     if not tree.exists() and not tree.is_symlink():
-        branch = spec["branch"]
         refs = git(root, "for-each-ref", "--format=%(refname)").splitlines()
-        if "refs/heads/" + branch in refs:
+        # NUL fields keep paths and lock reasons distinct from branch names.
+        # A prunable checkout is still a reservation. Never enter or prune it.
+        fields = git(root, "worktree", "list", "--porcelain", "-z").split("\0")
+        reserve = not pin and "branch refs/heads/" + branch in fields
+        if reserve:
+            pin = git(root, "show-ref", "--verify", "--hash", "refs/heads/" + branch)
+            if not _REVISION.fullmatch(pin):
+                raise ValueError(f"{lab} invalid local branch revision")
+            branch = f"athena/run-{lab.lower()}-{secrets.token_hex(8)}"
+        if pin:
+            if "refs/heads/" + branch in refs or "branch refs/heads/" + branch in fields:
+                raise ValueError(f"{lab} private branch already reserved without its worktree")
+            args = ["worktree", "add", "--no-track", "-b", branch, str(tree), pin]
+        elif "refs/heads/" + branch in refs:
             args = ["worktree", "add", str(tree), branch]
         else:
             remote = "refs/remotes/origin/" + branch
@@ -109,5 +177,7 @@ def prepare(base, lab, root=ROOT):
             start = remote if remote in refs else (root.name if installed else "HEAD")
             args = ["worktree", "add", "--no-track", "-b", branch, str(tree), start]
         guard(root)
+        if reserve:
+            _reserve(base, lab, branch, pin)
         command(root, "omp", "bash", "-c", shlex.join(["git", *args]))
     return tree, check_tree(tree, lab, root)

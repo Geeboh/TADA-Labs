@@ -39,9 +39,10 @@ def url(httpd):
 def server(base: Path, port: int, start_callback, *, lan=None):
     address = network.resolve(lan)
     token = secrets.token_hex(32)
+    instance = secrets.token_hex(16)
     html = (ASSETS / "dashboard.html").read_text(encoding="utf8")
     css = (ASSETS / "style.css").read_text(encoding="utf8")
-    dashboard = html.replace("/*REPORT_STYLE*/", css).replace("__TOKEN__", token).encode()
+    dashboard = html.replace("/*REPORT_STYLE*/", css).replace("__TOKEN__", token).replace("__INSTANCE__", instance).encode()
     banner = ('<p class="warning">LAN access is on. Anyone who can reach this dashboard '
               'on the private network can view research and change controls without signing in.</p>'
               if lan else '')
@@ -101,6 +102,7 @@ def server(base: Path, port: int, start_callback, *, lan=None):
                             status = report(db)
                         else:
                             status = ledger.status(db, base)
+                            status["instance"] = instance
                     return self.reply(200, **status)
                 except (sqlite3.Error, ValueError, RuntimeError):
                     return self.reply(503, error="Director status unavailable")

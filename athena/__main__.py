@@ -10,7 +10,7 @@ import sys
 import tempfile
 import threading
 
-from . import advisory, director, ledger, research, web, workspace, frontier, pages
+from . import advisory, director, ledger, research, web, workspace, frontier, pages, maintenance
 
 
 def show(data):
@@ -23,6 +23,8 @@ def cli():
     for name in ("pause", "resume", "stop", "status", "url", "history", "doctor", "checkpoint", "recover"):
         subs.add_parser(name)
     site = subs.add_parser("pages", help="inspect the GitHub Pages publisher")
+    subs.add_parser("updates", help="inspect managed software updates")
+    subs.choices["doctor"].add_argument("--read-only", action="store_true", help=argparse.SUPPRESS)
     site.add_argument("--publish", action="store_true", help="refresh the public edition now")
     methods = subs.add_parser("methods", help="inspect the autonomous methods laboratory")
     methods.add_argument("--develop", action="store_true", help="queue one early generation, without waiting for exhaustion")
@@ -32,6 +34,7 @@ def cli():
     limits.add_argument("--continuous", action="store_true", help="stay available for new work")
     dash = subs.add_parser("dashboard")
     dash.add_argument("--managed", action="store_true", help=argparse.SUPPRESS)
+    dash.add_argument("--handover", action="store_true", help=argparse.SUPPRESS)
     dash.add_argument("--lan", nargs="?", const="auto", metavar="IP",
                       help="enable unauthenticated controls on the selected private LAN IPv4")
     dash.add_argument("--port", type=int, default=8789)
@@ -70,23 +73,37 @@ def cli():
 
 def dashboard(base, args, shutdown):
     threads = []
+    ready = threading.Event()
+    scheduler = None
 
-    def background():
+    def background(supervisor):
         try:
-            director.run(base, continuous=True, start=False, shutdown=shutdown)
+            director.run(base, continuous=True, start=False, shutdown=shutdown, ready=ready)
         except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
             with closing(ledger.connect(base)) as db, db:
                 ledger.event(db, f"Director error · {exc}")
+        finally:
+            if supervisor:
+                supervisor.close()
 
     def launch():
+        nonlocal scheduler
         if not any(t.is_alive() for t in threads):
-            thread = threading.Thread(target=background)
+            if args.managed and args.start:
+                try:
+                    scheduler = maintenance.Scheduler(base)
+                except OSError:
+                    scheduler = None
+                    print("Could not schedule updates for this session", flush=True)
+            thread = threading.Thread(target=background, args=(scheduler,))
             threads[:] = [thread]
             thread.start()
 
     endpoint = base / "dashboard.url"
     endpoint.unlink(missing_ok=True)
     with web.server(base, args.port, launch, lan=args.lan) as httpd:
+        if args.handover and workspace.active(base):
+            raise RuntimeError("A separate director owns this ledger")
         if not workspace.active(base):
             director.render(base)
         if args.start:
@@ -94,6 +111,10 @@ def dashboard(base, args, shutdown):
                 ledger.control(db, {"mode": "running"})
             if not workspace.active(base):
                 launch()
+            if args.handover:
+                while not ready.wait(.1):
+                    if shutdown.is_set() or not any(t.is_alive() for t in threads):
+                        raise RuntimeError("Director did not start")
         address = web.url(httpd)
         with tempfile.TemporaryDirectory(dir=base) as tmp:
             record = Path(tmp) / "url"
@@ -108,6 +129,8 @@ def dashboard(base, args, shutdown):
                 if args.managed and (base / "shutdown").exists():
                     break
                 httpd.handle_request()
+                if scheduler and not shutdown.is_set() and any(t.is_alive() for t in threads):
+                    scheduler.tick()
         finally:
             shutdown.set()
             endpoint.unlink(missing_ok=True)
@@ -119,6 +142,9 @@ def main():
     args = cli()
     cmd = args.command
     base = workspace.home()
+    if cmd == "updates":
+        show(maintenance.status(base))
+        return
     if cmd == "url":
         try:
             with workspace.exclusive(base, "dashboard"):
@@ -133,7 +159,12 @@ def main():
     if cmd in ("dashboard", "start", "resume"):
         for sig in (signal.SIGINT, signal.SIGTERM):
             signal.signal(sig, lambda *_: shutdown.set())
-    with closing(ledger.initialize(base)) as db:
+    if cmd == "doctor" and args.read_only:
+        connection = sqlite3.connect((base / "director.db").as_uri() + "?mode=ro", uri=True)
+        connection.row_factory = sqlite3.Row
+    else:
+        connection = ledger.initialize(base)
+    with closing(connection) as db:
         cfg = ledger.settings(db)
         if cmd == "dashboard":
             with workspace.exclusive(base, "dashboard"):
@@ -191,7 +222,7 @@ def main():
                 raise ValueError("specify a laboratory")
             row = db.execute("SELECT * FROM labs WHERE lab=?", (args.lab,)).fetchone()
             if args.action == "inspect":
-                show(dict(row))
+                show(dict(row, branch=workspace.assigned_branch(base, args.lab)))
                 return
             if args.action == "scale" and args.workers is None:
                 raise ValueError("supply --workers")

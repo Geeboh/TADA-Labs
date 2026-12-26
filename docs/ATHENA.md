@@ -10,13 +10,29 @@ From inside the existing Geeboh/TADA-Labs checkout on Linux, with Git, Python 3.
 curl -fsSL https://raw.githubusercontent.com/Geeboh/TADA-Labs/main/athena-install | python3 - install --start --local
 ```
 
-Continuous operation includes [public library updates](#public-library-updates). To run offline after installation, export `ATHENA_PAGES=off` before launch.
+Managed operation includes [software updates](#automatic-software-updates) and [public library updates](#public-library-updates). For offline research after installation use `ATHENA_PAGES=off athena launch --no-auto-update` when starting the service.
 
 The bootstrap reads the public installer from GitHub. It checks the origin, fetches main and the existing FRA-01 research ref, stages versioned source under the canonical checkout, runs the offline tests and doctor, then activates a user-owned launcher. No sudo, branch switch, shell profile edit or system package installation is required. The separately launched process survives terminal closure on hosts that allow detached user processes. It has no reboot service. Open the printed URL. The explicit `--local` option overrides any remembered LAN setting. Without a selection, managed launches reuse the previous setting or default to loopback on first use.
 
 Use `~/.local/bin/athena` if the user bin directory is outside PATH. `athena status`, `athena history`, `athena flag terrain`, `athena pause`, `athena resume` and `athena stop` work from any directory. Stop drains the director and leaves the dashboard open. `athena shutdown` drains the managed dashboard and its director. `athena launch` restarts them. The log is in `.runtime/athena/dashboard.log`. If an existing director owns the ledger, the dashboard attaches to it. Closing a dashboard leaves a separately owned director running.
 
-Use `athena version` and `athena help` to inspect the local runtime. After shutdown and drain, `athena update --start` tests and activates the current main. `--revision` pins a full SHA already present in Git. `athena rollback` revalidates and selects the previous version. The main and generated experiment engines have separate fingerprints. After a methods study has been queued, select versions with a compatible methods engine. Rollback to a pre-methods launcher requires its earlier ledger, kept separately. Preserve the checkpoint and matching runtime if doctor refuses a transition. `athena uninstall` removes only its owned launcher and retains evidence, runtimes and research branches.
+Use `athena version` and `athena help` to inspect the local runtime. For a manual upgrade, `athena update --start` tests main, drains the managed session and starts the new version. `--revision` pins a full SHA already present in Git. `athena rollback` revalidates and selects the previous version. The main and generated experiment engines have separate fingerprints. After a methods study has been queued, select versions with a compatible methods engine. Rollback to a pre-methods launcher requires its earlier ledger, kept separately. Preserve the checkpoint and matching runtime if doctor refuses a transition. `athena uninstall` removes only its owned launcher and retains evidence, runtimes and research branches.
+
+## Automatic software updates
+
+**Enabled by default.** If your installed version predates this updater, run the following once from your existing checkout. The installer reads the saved dashboard setting, including an explicit LAN address. Refresh any older dashboard tab once after the upgrade.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Geeboh/TADA-Labs/main/athena-install | python3 - install --start
+```
+
+The managed dashboard schedules its first check after 30 seconds and checks every 15 minutes while its own director is running. Foreground commands, bounded experiments, paused or stopped sessions and dashboards attached to another director never initiate a software upgrade. This is separate from both Pages publication and the improvement lab’s live scheduling adjustments.
+
+1. A background process uses OMP GitGuard to fetch main from Geeboh/TADA-Labs. It checks for a descendant of the installed revision that changes ATHENA. Unattended activation requires a successful Offline LAB regression run for that exact main push. Changes to the pinned experiment engines require a separate compatibility decision.
+2. The updater stages a versioned runtime, runs the offline tests and checks the existing ledger and worktrees with read-only doctor. Labs keep working. Loss of connectivity, pending CI or failed checks leave the current runtime in place. A stop, pause, replacement session or opt-out during staging cancels activation.
+3. For an eligible build, ATHENA stops assigning work and lets current jobs finish. During the handover the dashboard briefly disconnects. The launcher switches versions and waits for the director to start on the same address. The new process uses the existing ledger, per-lab pauses, queue, flags and branch assignments. A failed startup triggers a restart of the previous version and holds that failed revision until a different build appears.
+
+The Activity panel and `athena updates` show the latest check. Use `athena version` for the installed commit. The local log is `.runtime/athena/dashboard.log`. Update choices are local to the host. Use `athena launch --no-auto-update` to opt out persistently or `athena launch --auto-update` to resume automatic checks. These switches work on a running managed dashboard without a restart. Explicit `--revision` pins and manual `rollback` also disable automatic checks so the selection persists.
 
 ## LAN dashboard
 
@@ -86,7 +102,7 @@ A single director holds a lock in the canonical checkout’s ignored `.runtime/a
 | LAB-002 · TESSERA | Queued after LAB-001, starting with IDEA-042N and O. |
 | LAB-004 and LAB-005 · ARGUS | Await adapters. ARGUS also needs an offline fixture. No hardware access. |
 
-If Git reports an occupied branch, preserve the existing checkout and inspect it. A blocked lab leaves independent work available. Production TADA, shared data and release scope stay untouched.
+If another worktree holds the requested branch, ATHENA creates a private `athena/run-<lab>-<id>` branch at that local branch’s committed revision. It leaves the other checkout and uncommitted files alone. The private assignment persists across launches. The dashboard and `athena lab inspect FRA-01` show the actual branch. A previously blocked lab retries setup on restart with its original queue. No manual worktree removal or `recover` is needed for a branch collision. Missing pins, drift or changes in ATHENA’s own checkout still block that lab while independent work proceeds. Production TADA, shared data and release scope stay untouched.
 
 ## How ATHENA develops new methods
 

@@ -70,6 +70,36 @@ class LanInstallerTests(unittest.TestCase):
         self.assertFalse((self.state / "shutdown").exists())
         self.assertFalse((self.state / "dashboard.network").exists())
 
+    def test_software_updates_default_on_and_live_opt_out_survives_launch(self):
+        disabled = self.state / "updates.off"
+        with patch.dict(self.variables, {"launch": Mock()}), redirect_stdout(StringIO()):
+            self.app["main"](["launch"])
+            self.assertFalse(disabled.exists())
+            with (self.state / "dashboard.lock").open("a") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                self.app["main"](["launch", "--no-auto-update"])
+                self.assertTrue(disabled.exists())
+                self.assertFalse((self.state / "shutdown").exists())
+            self.app["main"](["launch"])
+            self.assertTrue(disabled.exists())
+            self.app["main"](["launch", "--auto-update"])
+            self.assertFalse(disabled.exists())
+
+    def test_bootstrap_preserves_lan_and_drains_existing_dashboard(self):
+        (self.state / "dashboard.network").write_text("10.20.30.5")
+        launch, drain = Mock(), Mock()
+        with (patch.dict(self.variables, {"selected_address": lambda version, mode: mode,
+                                        "launch": launch, "drain": drain,
+                                        "materialize": Mock(return_value=self.target)}),
+              patch.object(subprocess, "run"), redirect_stdout(StringIO()),
+              (self.state / "dashboard.lock").open("a") as lock):
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.app["main"](["install", "--start"])
+            drain.assert_called_once_with(self.state, "10.20.30.5")
+            launch.assert_called_once_with(self.version, self.state, "10.20.30.5")
+            self.app["main"](["update", "--start", "--revision", self.version.name])
+            self.assertTrue((self.state / "updates.off").exists())
+
     def test_explicit_change_drains_managed_dashboard(self):
         marker = self.state / "shutdown"
         with (self.state / "dashboard.lock").open("a") as lock:

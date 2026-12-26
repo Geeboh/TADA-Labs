@@ -10,7 +10,9 @@ TADA Labs is an independent research, experimentation, and incubation project as
 
 ATHENA assigns falsifiable experiments to parallel workers in separate laboratory branches. Its Documentation Department maintains an interactive register. Evidence, user interests and historical results influence the next experiments. The live dashboard controls capacity, flags and lab activity. The [methods lab](docs/ATHENA.md#how-athena-develops-new-methods) invents and verifies new prediction rules and ways to challenge them, then sends successful pairs back to the labs. A separate improvement lab tests changes to future scheduling while research continues.
 
-Continuous mode checks for [public library updates](docs/ATHENA.md#public-library-updates) every 15 minutes. It shares aggregate activity and accepted synthetic trials. Set `ATHENA_PAGES=off` before launching for local-only research.
+Managed ATHENA [updates itself](docs/ATHENA.md#automatic-software-updates) by default. It tests compatible changes from main while labs run, lets active assignments finish and resumes the saved queue on the same dashboard address. Use `athena updates` for status or `athena launch --no-auto-update` to opt out.
+
+Continuous mode also checks for [public library updates](docs/ATHENA.md#public-library-updates) every 15 minutes. It shares aggregate activity and accepted synthetic trials. Set `ATHENA_PAGES=off` before launching to disable publication.
 
 For an [unauthenticated LAN dashboard](docs/ATHENA.md#lan-dashboard), run this in the existing checkout. Open the printed private IPv4 URL from another device on the trusted network. Anyone who can reach the service from a private address can view the research and operate the controls.
 

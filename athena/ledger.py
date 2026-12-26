@@ -7,7 +7,8 @@ import time
 
 from . import research as r, interests, editions, funding, trends, reflection, improvement, frontier, pages
 from .science import LABS
-from .workspace import PORTFOLIO, active
+from . import maintenance
+from .workspace import PORTFOLIO, active, assigned_branch
 
 ADAPTERS = tuple(k for k, v in PORTFOLIO.items() if v["mode"] in ("active", "eligible"))
 
@@ -287,12 +288,20 @@ def records(db, identity=None):
 def status(db, base):
     cfg = settings(db)
     response = dict(cfg, publication=pages.status(db, base), interests=interests.flags(db), active=active(base), labs=[], pending=0, accepted=0, rejected=0)
+    try:
+        response["updates"] = maintenance.status(base)
+    except (OSError, ValueError):
+        response["updates"] = {"result": "Status unavailable"}
     for lab, entry in PORTFOLIO.items():
         info = dict(entry, lab=lab, cap=0, busy=0, cost=0, queued=0, done=0, failed=0, blocked="", running=[])
         if lab in ADAPTERS:
             spec = db.execute("SELECT * FROM labs WHERE lab=?", (lab,)).fetchone()
             info["funding"], info["allocation"] = funding.award(db, lab)
             info.update(cap=spec["cap"], blocked=spec["blocked"], revision=spec["revision"])
+            try:
+                info["branch"] = assigned_branch(base, lab)
+            except (OSError, ValueError) as exc:
+                info.update(branch="unverified", blocked=str(exc))
             if spec["enabled"]:
                 info["mode"] = "active"
             if spec["paused"]:
