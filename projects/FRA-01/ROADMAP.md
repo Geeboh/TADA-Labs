@@ -35,6 +35,18 @@ The programme and FRA-01 identifier come from the owner. The letters and titles 
 | FRA-01Y | Distributed mathematical discovery | **Open.** Partition a finite search into reproducible local shards. Reject duplicate or missing work, replay contributions and compare with a single-worker result before considering distribution. |
 | FRA-01Z | Cross-project knowledge transfer and publication | **Pilot.** Record evidence and proposed recipients under [STD-KTR-01](CHARTER.md). Track recipient replay and rejection. External publication needs appropriate permission. |
 
+## Approved LAB-F01 extension · 26 December 2026
+
+All eight fringe questions and expanded measurements are part of FRA-01. The [48-item register](../LAB-F01/ROADMAP.md) tracks the broader research. [Replay results and limitations](FRINGE.md) supersede earlier Open labels only for the bounded experiments below. Preserve historical results and IDs.
+
+| FRA-01 work | Current implementation and unresolved question |
+| --- | --- |
+| D, E, G, H, P, V | Full-map invariants, alias failures and old decoder checks. Test a second evaluator on unchanged packets. |
+| I, J, K, Q, S, T | First-answer distributions, exact limits, alternative layouts, optimiser history, counterexamples and operation costs. Measure physical reads and energy where available. |
+| L, M, N, W | Early mask queries, signed 16-bit pairs, multibit errors, grouped losses, aggregate repair and minimax forests. Test independently framed streams. |
+| O, R, U | FRA1 composition on all three synthetic partitions and both pinned suites. Reject unconditional remapping and continue the residual control. |
+| X, Y, Z | Independent oracles, loss under even-only sampling, shared uncertainty and [recipient tests](../LAB-F01/TRANSFER.md). Distribution and external adoption remain open. |
+
 ## Order of work
 
 1. **Establish the baseline.** Regenerate [atlas v1](data/atlas.json) and [the first search](data/search.json). Compare exact bytes, test independent reconstruction and isolate any discrepancy before using that run. Preserve old vectors, failed alternatives and evidence files.

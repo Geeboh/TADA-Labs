@@ -1,0 +1,51 @@
+{
+  "runs": {
+    "calgary": {
+      "halfbyte": {
+        "bytes": 29429,
+        "sha256": "73a44aa12fe012eaf249bd9dac5c6e1d5513433795be9aa001f5cb05de0427a8"
+      },
+      "purpose-calgary": {
+        "bytes": 13465,
+        "sha256": "29ebbbe040b251f6e2d74dff7f717f8bf7df291ca764c05fb846b2960fc67f43"
+      }
+    },
+    "canterbury": {
+      "halfbyte": {
+        "bytes": 29429,
+        "sha256": "73a44aa12fe012eaf249bd9dac5c6e1d5513433795be9aa001f5cb05de0427a8"
+      },
+      "purpose-canterbury": {
+        "bytes": 10172,
+        "sha256": "3c4576148fba92a444bb468d11f7be411ae2557eea52db76d7920ad88f75a781"
+      }
+    },
+    "synthetic": {
+      "halfbyte": {
+        "bytes": 29429,
+        "sha256": "73a44aa12fe012eaf249bd9dac5c6e1d5513433795be9aa001f5cb05de0427a8"
+      },
+      "integer": {
+        "bytes": 674,
+        "sha256": "5c63e1ee42a1d2e13da36c66f84af4508e0e83b3cc8b165ad353d1f513e4f738"
+      },
+      "invariants": {
+        "bytes": 49362,
+        "sha256": "e275682812573fefb3df10171f68c307dca1a65271248ab95c936a3bf11071e9"
+      },
+      "purpose-synthetic": {
+        "bytes": 8064,
+        "sha256": "eaf2ae0523fe97f0676b441a80f5502cfa3790c711b3a486bd6daaed43736396"
+      },
+      "recovery": {
+        "bytes": 2455,
+        "sha256": "66e53b3d736f6f1ed5f0de40bbc9f1567073da23d879d3555713615b955cd5e0"
+      },
+      "terrain": {
+        "bytes": 12199,
+        "sha256": "d0264e22ac085faf630dd62f2b39e0355dda7cdbb7f3716ec9a2117ce8ccd982"
+      }
+    }
+  },
+  "schema": "fra01.fringe-ledger/1"
+}

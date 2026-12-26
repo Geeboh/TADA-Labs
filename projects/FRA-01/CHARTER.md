@@ -10,7 +10,7 @@ The first [atlas](ATLAS.md) makes the distinction tangible. Seven primitives can
 
 ## Scope and evidence
 
-The owner approved exhaustive exploration of the 8-bit domain, a novel lossless compressor as an experimental instrument, detailed observations on known corpora and a path to continuous self-improvement. The [A–Z register](ROADMAP.md), primitive choices, data splits, resource limits and specific corpus choices are working proposals and implementation decisions. They can change with evidence. LAB-F01's broader algebraic representation questions remain separate. Preserve the original research code and every versioned result.
+The owner approved exhaustive exploration of the 8-bit domain, a novel lossless compressor as an experimental instrument, detailed observations on known corpora and a path to continuous self-improvement. The [A–Z register](ROADMAP.md), primitive choices, data splits, resource limits and specific corpus choices are working proposals and implementation decisions. They can change with evidence. The [LAB-F01 register](../LAB-F01/ROADMAP.md) retains its own IDs. The owner approved the eight [fringe experiments](FRINGE.md), expanded instrumentation, cross-project invariance testing and purpose-specific compilation in FRA-01 on 26 December 2026. Preserve the original research code and every versioned result.
 
 | Claim | Evidence required | Limit |
 | --- | --- | --- |

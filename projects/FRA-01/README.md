@@ -19,6 +19,10 @@ python3 -B -m unittest discover -s tests -v
 | Deterministic self-improvement, queue, checkpoints and stop controls | [Cycle](CYCLE.md) |
 | Research intent, next experiments and OMP development handoff | [Charter](CHARTER.md), [roadmap](ROADMAP.md), [OMP prompt](../../prompts/fra-01.md) |
 
+## Addressing, resilience and automatic discovery
+
+Run `python3 -B -S -m fra01 fringe --check` for all eight [fringe pilots](FRINGE.md), including integer-first encoding and LAB-001 mutation tests. The [interactive note](demos/FRA-01-Half-a-Byte.html) works offline. The two optional pinned arms use `fringe --known canterbury --check` and `fringe --known calgary --check` after acquisition. Each learning job also tests invariants under bank and input reordering. Keep campaigns from earlier revisions with their original implementation.
+
 ## Try the codec
 
 From `projects/FRA-01`, run a round trip on a tracked synthetic dataset or substitute an authorised local, operator-owned file.

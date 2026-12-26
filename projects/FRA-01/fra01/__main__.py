@@ -31,6 +31,9 @@ def parse(argv):
     sub = parser.add_subparsers(dest="action", required=True)
     sub.add_parser("start", help="rebuild and check atlas, learner, example, and all synthetic reports")
     sub.add_parser("status", help="inspect local checkpoint history")
+    fringe = sub.add_parser("fringe", help="run reversible addressing, invariance and recovery probes")
+    fringe.add_argument("--known", choices=acquire.NAMES, help="run the named pinned corpus arm only")
+    fringe.add_argument("--check", action="store_true", help="compare against the versioned evidence")
     fetch = sub.add_parser("fetch", help="download a pinned public corpus (network opt-in)")
     fetch.add_argument("name", choices=acquire.NAMES)
     bench = sub.add_parser("bench", help="evaluate one dataset offline")
@@ -82,6 +85,10 @@ def main(argv=None):
         return 0
     directory = Path(tempfile.mkdtemp(dir=safe_directory(RUNTIME / "runs")))
     emit({"directory": str(directory)})
+    if args.action == "fringe":
+        from .fringe import execute
+        emit({"fringe": execute(directory, known=args.known, check=args.check)})
+        return 0
     if args.action == "start":
         ids = experiment.replay(directory)
         emit({"verified": ["atlas", "search", "example", "findings"], "ids": ids})

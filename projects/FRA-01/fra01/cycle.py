@@ -11,7 +11,7 @@ import re
 import tempfile
 import time
 
-from . import atlas, corpus, learn
+from . import atlas, corpus, invariants, learn
 
 PROJECT = Path(__file__).resolve().parents[1]
 ROOT = PROJECT.parents[1]
@@ -226,6 +226,8 @@ def run(state, *, limit=1, generate=False, poll=10, stopped=lambda: False, wait=
                 except (OSError, ValueError) as exc:
                     record["error"] = str(exc)
                     failures += 1
+            if "search" in record:
+                record["invariance"] = invariants.campaign_probes(tuple(record["search"]["ids"]))
             record.update(wall_ns=time.perf_counter_ns() - start, cpu_ns=time.process_time_ns() - cpu)
             new_digest = digest(canonical(record))
             payload = canonical({"record": record, "digest": new_digest})

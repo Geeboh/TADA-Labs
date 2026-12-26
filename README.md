@@ -16,6 +16,12 @@ The original idea and IDEA-034A–P roadmap are approved for incubation. Impleme
 
 The [42 approved research items](projects/LAB-002/ROADMAP.md) cover IDEA-042A–Z and IDEA-042-AA–AP, including seam-aware coding and task-aware fidelity. Keep LAB-001 active first. At handoff, use the [LAB-002 OMP prompt](prompts/lab-002-tessera.md) to begin **IDEA-042N and IDEA-042O together**. The [pilot and results](projects/LAB-002/BENCHMARK-EVIDENCE.md) cover constant RGB blocks only. The real validity-mask benchmark is pending.
 
+## LAB-F01 · Mathematical representation and algebraic deduplication
+
+[Charter](projects/LAB-F01/CHARTER.md) · [Approved F01-A–AV](projects/LAB-F01/ROADMAP.md) · [Cross-project invariance and transfer](projects/LAB-F01/TRANSFER.md)
+
+The [FRA-01 experiments](projects/FRA-01/FRINGE.md) measure earlier answers, mathematical resilience and failure cases. Replay with `(cd projects/FRA-01 && python3 -B -S -m fra01 fringe --check)`.
+
 ## FRA-01 · 8-bit representation atlas and lossless compressor
 
 [Run the offline experiment](projects/FRA-01/README.md) · [First measurements](projects/FRA-01/BENCHMARK-EVIDENCE.md) · [OMP handoff](prompts/fra-01.md)
