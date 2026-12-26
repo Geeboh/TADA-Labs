@@ -104,6 +104,23 @@ A single director holds a lock in the canonical checkout’s ignored `.runtime/a
 
 If another worktree holds the requested branch, ATHENA creates a private `athena/run-<lab>-<id>` branch at that local branch’s committed revision. It leaves the other checkout and uncommitted files alone. The private assignment persists across launches. The dashboard and `athena lab inspect FRA-01` show the actual branch. A previously blocked lab retries setup on restart with its original queue. No manual worktree removal or `recover` is needed for a branch collision. Missing pins, drift or changes in ATHENA’s own checkout still block that lab while independent work proceeds. Production TADA, shared data and release scope stay untouched.
 
+## Foundational Rules
+
+Open **Foundational Rules** in the dashboard header or add `/rules` to its printed address. The page follows the same network settings as the dashboard. It refreshes every 30 seconds, with filters for significance and a search for formulas, implications, lab names and example IDs. Use `athena rules` or `GET /api/rules` for the same data.
+
+The director records a compact mathematical observation with each qualifying result and indexes older trials in batches of 64. No new experiment runs when a reader opens the page. The four groups have different meanings.
+
+| Group | Evidence required |
+| --- | --- |
+| Ordinary | A cost identity agrees with each measured frame of a trial, including partial strips and padding. |
+| Notable | A measured boundary effect, or a learned predictor beating the best control on both clean and noisy frames by at least 8 bytes and 20%. |
+| Surprising | A measured counterexample, such as a smaller packet after an extra edit, or two layouts in opposite cost order. |
+| Groundbreaking | The same learned formula halves the best control’s frame size or better on both clean and noisy inputs across all three predictor labs. Each lab must have an independently accepted trial. This is a local benchmark and says nothing about priority outside ATHENA. |
+
+For example, `C(k + 1) < C(k)` means the recorded packet used fewer bytes after one additional high-bit edit. It disproves a monotonic cost assumption for that protocol. It cannot tell us whether further edits will help. Each card separates the formula and definitions from its practical implication and scope.
+
+A rule appears only when there is a matching measurement. The extractor recognises the current strip format, edit effects, layout trade-offs and validated byte-predictor expressions. New measurement formats need an extractor. Rules group repeated observations and show review counts and up to three examples. Open the interactive comparison for a highlighted example, or run `athena replay ID` for any local trial ID. Rejected, incomplete and failed trials do not support current rules. A group may be empty.
+
 ## New fields and cross-lab checks
 
 Every five seconds the continuous director considers new fields alongside existing labs. A new field needs its own falsifiable question and executable testing protocol. Its identity is the pair of objectives under test. Larger tiles, different input families and repeated confirmations stay within that field. A question opens once, on its own branch, with its own worker budget, history and pinned engine. The dashboard can pause, scale or flag it like an original lab.

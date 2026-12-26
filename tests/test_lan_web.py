@@ -56,6 +56,10 @@ class LanDashboardTests(unittest.TestCase):
 
     def test_anonymous_view_and_control(self):
         self.simulated_lan()
+        self.assertIn(b'href="/rules"', self.request("/"))
+        self.assertIn(b"Foundational Rules", self.request("/rules"))
+        self.assertIn(b"LAN access is on", self.request("/rules"))
+        self.assertEqual(len(json.loads(self.request("/api/rules"))["groups"]), 4)
         headers = self.controls()
         self.request("/api/control", headers=headers, change={"mode": "running"})
         self.start.assert_called_once_with()

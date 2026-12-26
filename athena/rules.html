@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Foundational Rules · ATHENA</title>
+<style>
+/*REPORT_STYLE*/
+main{max-width:1150px}
+header nav{gap:20px;font-size:14px;font-weight:600}
+h1{font-size:clamp(38px,5vw,61px)}
+h3{font-size:clamp(22px,2.5vw,27px);line-height:1.16}
+.sub{color:var(--soft);font-size:14px}
+.warning{background:#fae8d6;border-left:3px solid var(--orange);color:var(--orange);padding:9px 14px;margin:0 0 16px}
+#connection{font:13px var(--mono);color:var(--teal)}
+#connection[data-stale]{color:var(--orange)}
+#connection::before{content:"";display:inline-block;height:9px;width:9px;background:currentColor;border-radius:50%;margin-right:8px}
+.play .row{margin-bottom:16px}
+.play .tag{margin:0}
+#tiers{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+#tiers button{display:flex;align-items:center;justify-content:space-between;text-align:left;gap:8px;
+    border-color:#538584;margin:0;padding:11px 16px;border-radius:8px;font-variant-numeric:tabular-nums}
+#tiers strong{font:normal 30px/1 Georgia,serif}
+#tiers button:hover strong,#tiers button[aria-pressed=true] strong{color:var(--teal)}
+#tiers button[aria-pressed=true]{background:#9cead0}
+#tiers button:focus-visible{outline-color:#ffd599}
+.search{display:flex;align-items:end;gap:14px;margin:20px 0 10px}
+.search label{flex:1;min-width:0}
+.search input{font-weight:400}
+.search button{margin:0;color:var(--teal)}
+#filters{margin-bottom:26px}
+.group{border-top:1px solid var(--ink);margin:0 0 30px;padding-top:9px}
+h2{margin-bottom:6px}
+.group>p{max-width:88ch}
+.empty{color:var(--soft);margin:16px 0;padding:15px 0;border-top:1px solid var(--line)}
+article{background:#fffefa;border:1px solid var(--line);border-radius:12px;margin:16px 0;padding:20px 22px 0}
+article:focus-within{border-color:var(--teal)}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:22px;align-items:start;margin:15px 0}
+.math{border-radius:8px;background:var(--pale);padding:14px 17px}
+.formula{font:normal clamp(21px,2.3vw,28px)/1.35 Georgia,"Cambria Math",serif;color:var(--ink);white-space:pre-wrap}
+.math p+p{margin-top:6px}
+.effect{margin-top:3px}
+.limit{border-left:3px solid #bd7341;padding-left:11px;font-size:14px;color:var(--soft)}
+.limit b{color:var(--orange)}
+details{padding:7px 0}
+summary{font-size:14px;line-height:1.7;font-variant-numeric:tabular-nums}
+details ul{list-style:none;margin:0;padding:0}
+details li{padding:11px 0;border-top:1px solid var(--line)}
+details li p{margin:4px 0 0}
+details a{display:inline}
+@media(max-width:880px){#tiers{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.pair{grid-template-columns:minmax(0,1fr);gap:12px}article{padding:15px 15px 0}
+    #tiers button{align-items:start;flex-direction:column-reverse;padding:10px 12px;font-size:13px}
+    #tiers strong{font-size:26px}.search{gap:9px}.search button{padding:7px 12px}}
+@media print{article{break-inside:avoid}.search,#connection{display:none}}
+</style>
+</head>
+<body>
+<main id="top">
+<header>
+<a class="brand" href="/"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>ATHENA / TADA Labs</a>
+<nav aria-label="Research views"><a href="/">← Dashboard</a><a href="/library/index.html">Discovery library →</a></nav>
+</header>
+<div class="row"><h1>Foundational Rules</h1><span id="connection" role="status">Connecting…</span></div>
+<p class="lede">See the relationships ATHENA has found, what they imply and where they hold. Open the evidence to inspect individual measurements and review status.</p>
+<!-- NETWORK -->
+<noscript>Enable JavaScript to load the current rules from ATHENA.</noscript>
+<p id="error" class="warning" role="alert" hidden></p>
+<div id="view" hidden>
+<section class="play" aria-label="Rules by significance">
+<div class="row"><span class="tag" id="scope"></span><span class="hint" id="latest"></span></div>
+<div id="tiers" role="group" aria-label="Filter by significance"></div>
+</section>
+<div id="filters" role="search">
+<div class="search">
+<label>Search the rules<input id="search" type="search" autocomplete="off" placeholder="Formula, implication, lab or trial"></label>
+<button id="reset" type="button">Show all</button>
+</div>
+<p id="count" class="sub" role="status"></p>
+</div>
+<div id="groups"></div>
+</div>
+<footer class="row sub"><span>ATHENA · Checked every 30 seconds</span><a href="#top">Back to top ↑</a></footer>
+</main>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const format = new Intl.NumberFormat();
+const quantity = (n, noun) => format.format(n)+" "+noun+(n===1?"":"s");
+function element(tag, text, cls) {
+  const el = document.createElement(tag);
+  if (text != null) el.textContent = text;
+  if (cls) el.className = cls;
+  return el;
+}
+function evidence(example) {
+  const li = element("li");
+  const line = element("div",null,"row");
+  const safe = typeof example.page === "string" &&
+    /^\/library\/q-[a-f0-9]{20}\.html(?:#t-[a-f0-9]{20})?$/.test(example.page);
+  const reference = element(safe ? "a" : "code",example.id);
+  if (safe) reference.href = example.page;
+  line.append(reference,element("span",example.lab+" · "+example.review,"sub"));
+  li.append(line,element("p",example.measurement));
+  return li;
+}
+function displayRule(rule) {
+  const row = element("article");
+  const heading = element("div",null,"row");
+  heading.append(element("h3",rule.title),element("span",rule.labs.join(" · "),"tag"));
+  const pair = element("div",null,"pair");
+  const math = element("div",null,"math");
+  math.append(element("p",rule.formula,"formula"),element("p",rule.variables,"sub"));
+  const text = element("div");
+  const limit = element("p",null,"limit");
+  limit.append(element("b","Scope · "),rule.boundary);
+  text.append(element("span","Implication","tag"),element("p",rule.implication,"effect"),limit);
+  pair.append(math,text);
+  const details = element("details");
+  details.dataset.rule = rule.id;
+  details.append(element("summary","Evidence · "+quantity(rule.observations,"observation")+
+                         " · "+format.format(rule.accepted)+" accepted"));
+  if (rule.examples.length) {
+    const list = element("ul");
+    list.append(...rule.examples.map(evidence));
+    details.append(list);
+  } else {
+    details.append(element("p","No individual examples are available yet.","sub"));
+  }
+  row.append(heading,pair,details);
+  return row;
+}
+let data, tier = "", previous;
+function filter() {
+  const query = $("search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const open = new Set([...document.querySelectorAll("details[open]")].map(d=>d.dataset.rule));
+  const focus = document.activeElement;
+  const activeRule = focus?.closest("details")?.dataset.rule;
+  let shown = 0, total = 0;
+  const sections = [];
+  for (const group of data.groups) {
+    total += group.rules.length;
+    if (tier && tier !== group.name) continue;
+    const section = element("section",null,"group");
+    section.append(element("h2",group.name),element("p",group.criterion,"sub"));
+    const matches = group.rules.filter(r=>{
+      const text = [r.title,r.id,r.formula,r.variables,r.implication,r.boundary,...r.labs,
+                    ...r.examples.flatMap(x=>[x.id,x.lab,x.measurement])].join(" ").toLowerCase();
+      return query.every(word=>text.includes(word));
+    });
+    if (!matches.length && query.length && !tier) continue;
+    if (!matches.length) {
+      section.append(element("p",group.rules.length ? "No matches in this group." :
+        "No rule meets this criterion yet.","empty"));
+    }
+    section.append(...matches.map(displayRule));
+    shown += matches.length;
+    sections.push(section);
+  }
+  $("groups").replaceChildren(...sections);
+  for (const detail of document.querySelectorAll("details[data-rule]")) {
+    detail.open = open.has(detail.dataset.rule);
+    if (detail.dataset.rule === activeRule) {
+      const link = [...detail.querySelectorAll("a")].find(a=>a.href === focus.href);
+      (link || detail.querySelector("summary")).focus({preventScroll:true});
+    }
+  }
+  $("count").textContent = (shown || !total ? "Showing "+format.format(shown)+" of "+quantity(total,"rule")
+    : "No matching rules")+(tier ? " · "+tier : " · All groups");
+  for (const button of $("tiers").children) {
+    button.setAttribute("aria-pressed",String(tier === button.value));
+  }
+}
+function render(next) {
+  const names = next.groups.map(g=>g.name);
+  if (!names.includes(tier)) tier = "";
+  if (!data || JSON.stringify(names) !== JSON.stringify(data.groups.map(g=>g.name))) {
+    $("tiers").replaceChildren(...names.map(name=>{
+      const button = element("button");
+      button.type = "button";
+      button.value = name;
+      button.append(element("span",name),element("strong"));
+      button.onclick = ()=>{tier = tier === name ? "" : name; filter();};
+      return button;
+    }));
+  }
+  next.groups.forEach((group,i)=>{
+    const button = $("tiers").children[i];
+    button.querySelector("strong").textContent = format.format(group.rules.length);
+    button.setAttribute("aria-label",group.name+" · "+quantity(group.rules.length,"rule"));
+  });
+  $("scope").textContent = quantity(next.trials,"trial")+" · "+quantity(next.labs,"lab")+
+    (next.remaining ? " · "+format.format(next.remaining)+" to scan" : "");
+  $("latest").textContent = next.updated == null ? "Awaiting evidence" :
+    "Latest evidence · "+new Date(next.updated*1000).toLocaleString();
+  data = next;
+  filter();
+  $("view").hidden = false;
+}
+$("search").oninput = ()=>{if (data) filter();};
+$("reset").onclick = ()=>{tier = ""; $("search").value = ""; filter();};
+async function refresh() {
+  try {
+    const response = await fetch("/api/rules",{cache:"no-store",signal:AbortSignal.timeout(15000)});
+    if (!response.ok) throw new Error("Rules unavailable");
+    const next = await response.json();
+    const signature = JSON.stringify(next);
+    if (signature !== previous) {
+      render(next);
+      previous = signature;
+    }
+    $("error").hidden = true;
+    $("connection").removeAttribute("data-stale");
+    if ($("connection").textContent !== "Live") $("connection").textContent = "Live";
+  } catch {
+    $("connection").setAttribute("data-stale","");
+    $("connection").textContent = "Disconnected";
+    $("error").hidden = false;
+    $("error").textContent = (data ? "Showing the last available rules." : "Cannot load the rules.")+
+      " ATHENA will retry in 30 seconds.";
+  } finally {
+    setTimeout(refresh,30000);
+  }
+}
+refresh();
+</script>
+</body>
+</html>

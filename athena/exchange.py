@@ -2,7 +2,7 @@
 import json
 import time
 
-from . import fieldwork, interests, research as r, science, highlights
+from . import fieldwork, interests, research as r, science, highlights, rules
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS exchange_cursor(id INTEGER PRIMARY KEY, pos INTEGER);
@@ -139,6 +139,7 @@ def advance(db):
         if db.execute("SELECT mode FROM director").fetchone()[0] != "running":
             return
         backfill(db)
+        rules.backfill(db)
         opened = _open(db, interests.flags(db))
         for lab, in db.execute("""SELECT lab FROM labs WHERE enabled AND NOT paused AND blocked=''
                 AND lab!='METHODS'""").fetchall():
