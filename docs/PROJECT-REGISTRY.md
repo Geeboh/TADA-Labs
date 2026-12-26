@@ -21,4 +21,5 @@ Approved research does not mean the selected codec, data format, software implem
 | LAB-004 | Overlooked correlations | Recorded for future investigation. No storage operations. |
 | LAB-005 | ARGUS hardware preservation | Awaiting an offline fixture and adapter. No device access. |
 | INV-* | Row-alignment investigations | Three predictor-specific branches admitted by evidence. No new TADA IDEA numbers. |
+| EXTRACTION | [Mathematical relationship extraction](ATHENA.md#relationship-extraction-lab) | Autonomous side lab for synthesis, falsification and full historical rescans. Empirical results remain subject to review. |
 | ATHENA | Research methodology | Isolated side lab for reversible scheduling policy changes. |

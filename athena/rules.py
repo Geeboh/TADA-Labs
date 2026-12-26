@@ -2,7 +2,7 @@
 from itertools import combinations
 import json
 
-from . import documentation, fieldwork, methods, research, science, synthesis
+from . import documentation, extraction, fieldwork, methods, research, science, synthesis
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS rule_scan(id INTEGER PRIMARY KEY, pos INTEGER);
@@ -17,7 +17,7 @@ BEGIN DELETE FROM rule_evidence WHERE trial=OLD.id; END;
 
 TIERS = {
     "Ordinary": "Accounting identities checked against recorded measurements.",
-    "Notable": "A useful predictor or boundary effect observed in at least one experiment.",
+    "Notable": "A measured predictor, boundary effect or empirical relationship. Check how often it fails.",
     "Surprising": "A measured counterexample to an expectation, within the tested conditions.",
     "Groundbreaking": "ATHENA’s local benchmark. The same learned rule must cut the strongest control’s size "
                      "by at least half on both clean and noisy frames in all three predictor labs, with independent "
@@ -208,4 +208,5 @@ def report(db, base):
     remaining = db.execute("""SELECT count(*) FROM trials t WHERE t.rowid>(SELECT pos FROM rule_scan)
         AND t.state='done' AND t.review!='rejected' AND t.digest IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM rule_evidence e WHERE e.trial=t.id)""").fetchone()[0]
-    return dict(trials=stats[0], labs=stats[1], updated=stats[2], remaining=remaining, groups=list(groups.values()))
+    lab = extraction.report(db, base, groups)
+    return dict(extraction=lab, trials=stats[0], labs=stats[1], updated=stats[2], remaining=remaining, groups=list(groups.values()))

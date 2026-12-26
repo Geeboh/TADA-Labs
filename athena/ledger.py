@@ -7,7 +7,7 @@ import time
 
 from . import research as r, interests, documentation, funding, trends, reflection, improvement, frontier, pages
 from .science import LABS
-from . import maintenance, exchange, fieldwork, highlights, rules
+from . import maintenance, exchange, fieldwork, highlights, rules, extraction
 from .workspace import PORTFOLIO, active, assigned_branch, portfolio
 
 ADAPTERS = tuple(k for k, v in PORTFOLIO.items() if v["mode"] in ("active", "eligible"))
@@ -52,7 +52,7 @@ def initialize(base):
     db = connect(base)
     db.execute("PRAGMA journal_mode=WAL")
     db.executescript(SCHEMA + reflection.SCHEMA + improvement.SCHEMA + frontier.SCHEMA + pages.SCHEMA
-                     + exchange.SCHEMA + highlights.SCHEMA + rules.SCHEMA)
+                     + exchange.SCHEMA + highlights.SCHEMA + rules.SCHEMA + extraction.SCHEMA)
     slots = min(8, len(os.sched_getaffinity(0)))
     with db:
         db.execute("INSERT OR IGNORE INTO director VALUES(1,'stopped',?,60,?)", (slots, r.engine()))
@@ -62,6 +62,7 @@ def initialize(base):
                 continue
             for i in (0, 1):
                 propose(db, lab, i, None, "Seed a matched small-tile comparison.", 10)
+        extraction.initialize(db)
         exchange.backfill(db)
         rules.backfill(db)
     return db

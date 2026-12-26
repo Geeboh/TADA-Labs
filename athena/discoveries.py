@@ -143,7 +143,7 @@ def trial(record):
     return _html(title, body, False, widget.SCRIPT, widget.CSS, archived=True)
 
 
-def build(records, *, public=False):
+def build(records, *, public=False, leads=()):
     """Each selected finding has exactly one card and one experiment."""
     files, cards, register = {}, [], []
     for record in records:
@@ -183,8 +183,17 @@ Evidence {escape(record['digest'])}</p></details></article>"""
              "Open a finding to try it, see why it happens and learn where it stops holding.")
     if not cards:
         intro = "No finding has met the selection criteria yet. The library will update as the experiments continue."
+    patterns = ""
+    if not public:
+        for item in leads:
+            if re.fullmatch("[a-f0-9]{64}", item["id"]):
+                patterns += (f'<p><a href="/rules#extracted/{item["id"]}">{escape(item["title"])} →</a></p>')
+        if patterns:
+            patterns = ('<section class="next"><div class="step">Relationship lab · Preliminary</div>'
+                        '<h2>Patterns in earlier trials</h2><p>Explore the evidence and counterexamples '
+                        'for patterns that also appeared outside the original test set.</p>' + patterns + '</section>')
     index = f"""<h1>Discovery library</h1><p class="lede">{intro}</p>
-<div class="shelf">{''.join(cards)}</div>
+<div class="shelf">{''.join(cards)}</div>{patterns}
 <section class="next"><div class="step">From the original FRA-01 collection · Online</div>
 <h2><a href="{ORIGINAL}half-byte.html" rel="noreferrer">What survives half a byte?</a></h2>
 <p>Toggle a cell, reveal four bits and see whether a receiver can already tell if a path crosses the map.</p>

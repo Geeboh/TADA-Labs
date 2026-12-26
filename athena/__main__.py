@@ -24,7 +24,8 @@ def cli():
         subs.add_parser(name)
     site = subs.add_parser("pages", help="inspect the GitHub Pages publisher")
     subs.add_parser("updates", help="inspect managed software updates")
-    subs.add_parser("rules", help="show the mathematical rules supported by current experiments")
+    subs.add_parser("rules", help="show the mathematical rules supported by current experiments").add_argument(
+        "--replay", type=int, metavar="GENERATION", help="repeat a relationship lab search and its checks")
     subs.choices["doctor"].add_argument("--read-only", action="store_true", help=argparse.SUPPRESS)
     site.add_argument("--publish", action="store_true", help="refresh the public edition now")
     methods = subs.add_parser("methods", help="inspect the autonomous methods laboratory")
@@ -204,8 +205,9 @@ def main():
             from .history import report
             show(report(db))
         elif cmd == "rules":
-            from . import rules
-            show(rules.report(db, base))
+            from . import rules, relationship_lab
+            db.execute("BEGIN")
+            show(rules.report(db, base) if args.replay is None else relationship_lab.replay(db, args.replay))
         elif cmd == "doctor":
             workspace.guard(workspace.ROOT)
             if cfg["engine"] != research.engine():

@@ -98,6 +98,7 @@ A single director holds a lock in the canonical checkout’s ignored `.runtime/a
 | FRA-01 · `research/fra-01` | Rotating byte prediction. The existing atlas, FRA1 format and LAB-F01 programme retain their own records. |
 | LAB-003 · `research/lab-003` | Reversible two-band prediction. |
 | INV-LAB-001, INV-FRA-01, INV-LAB-003 | Evidence can open a separate `investigation/row-alignment-*` branch for each predictor. |
+| EXTRACTION · `research/athena-extraction` | Develop and test mathematical relationship detectors alongside the research labs. Revisit the full ledger with every new method. |
 | METHODS · `research/athena-methods` | Develop and qualify new synthetic research methods in a separate worktree. |
 | LAB-002 · TESSERA | Queued after LAB-001, starting with IDEA-042N and O. |
 | LAB-004 and LAB-005 · ARGUS | Await adapters. ARGUS also needs an offline fixture. No hardware access. |
@@ -113,13 +114,27 @@ The director records a compact mathematical observation with each qualifying res
 | Group | Evidence required |
 | --- | --- |
 | Ordinary | A cost identity agrees with each measured frame of a trial, including partial strips and padding. |
-| Notable | A measured boundary effect, or a learned predictor beating the best control on both clean and noisy frames by at least 8 bytes and 20%. |
+| Notable | A measured boundary effect, an empirical pattern found by the extraction lab, or a learned predictor beating the best control on both clean and noisy frames by at least 8 bytes and 20%. |
 | Surprising | A measured counterexample, such as a smaller packet after an extra edit, or two layouts in opposite cost order. |
 | Groundbreaking | The same learned formula halves the best control’s frame size or better on both clean and noisy inputs across all three predictor labs. Each lab must have an independently accepted trial. This is a local benchmark and says nothing about priority outside ATHENA. |
 
 For example, `C(k + 1) < C(k)` means the recorded packet used fewer bytes after one additional high-bit edit. It disproves a monotonic cost assumption for that protocol. It cannot tell us whether further edits will help. Each card separates the formula and definitions from its practical implication and scope.
 
-A rule appears only when there is a matching measurement. The extractor recognises the current strip format, edit effects, layout trade-offs and validated byte-predictor expressions. New measurement formats need an extractor. Rules group repeated observations and show review counts and up to three examples. Open the interactive comparison for a highlighted example, or run `athena replay ID` for any local trial ID. Rejected, incomplete and failed trials do not support current rules. A group may be empty.
+A rule appears only when there is a matching measurement. The extractor recognises the current strip format, edit effects, layout trade-offs and validated byte-predictor expressions. The relationship extraction lab can learn additional tests over supported measurement formats. New formats still need a trusted measurement reader. Rules group repeated observations and show review counts and up to three examples. Open the interactive comparison for a highlighted example, or run `athena replay ID` for any local trial ID. Rejected, incomplete and failed trials do not support current rules. A group may be empty.
+
+## Relationship extraction lab
+
+Open **Foundational Rules → Relationship extraction lab** to see the assigned branch, recent decisions and each method’s scan progress. Each row distinguishes matches, counterexamples, skipped trials and outstanding work. Open the evidence for a learned rule to explore the measured points, then follow a trial link to reproduce the original experiment.
+
+A continuous director commissions the side lab automatically once one programme has at least 12 completed, non-rejected sweep, layout or predictor-transfer trials of one kind. No need to empty the queue. The shared Git writer prepares a dedicated worktree. A low-priority process runs the installed search implementation in that directory. The director continues to dispatch experiments. A setup or search failure defers this lab and retries after a minute. Global pause and the free-space reserve suspend new work.
+
+1. **Develop a test.** Rotate through eligible programmes. Combine a measured feature and cost with a transformation and an exact test. Available operations include differences, changes over a whole row, second differences, agreement or reversal of order, constant rates and coincident minima or maxima. A search explores up to 128 proposals and up to 32 more mutations of admitted methods. It removes exact repeats and collapses equivalent rankings on the development sample. No generated source code runs.
+2. **Try to disprove it.** The worker sees up to 48 development trials. Freeze up to eight finalists in development order and reproduce the search. Test on up to 24 held-out trials with separate input groups. A method must match at least three informative development conditions and two informative held-out conditions, with no observed contradiction in either set. Independent calculations must agree, and exchanging the highest and lowest costs must break each match. The split can be reused across generations. These are local qualification checks and cannot establish a universal law.
+3. **Incorporate and look back.** Admit the first passing proposal in one transaction with its audit record and an empty scan position. Each method starts at the oldest completed measurements, including negative results, trials already checked by other methods and trials outside the Discovery Library. Batches contain up to 128 trials. Pauses, restarts and updates retain progress. A trial that finishes late enters the scan even if originally queued years earlier. Already completed entries without a usable measurement, incompatible formats, rejected results and evidence that fails its identity check count as skipped. Failures and unfinished jobs supply no scientific observations.
+4. **Keep the exceptions.** A match supports a conditional observation. A counterexample remains visible beside it. Accepting the underlying experiment never certifies a new mathematical statement. If a qualifying trial is rejected or replaced, the dependent method is withdrawn. A changed detector implementation also requires fresh qualification. The audit history is retained.
+5. **Share and repeat.** After the full historical pass, the local library and lab briefs can highlight up to two patterns that match at least 12 distinct additional conditions and at least 90% of the informative additional conditions. Require support from two predictor programmes or, for layout studies, two tile widths. Same-condition aliases count once, and a conflicting observation takes precedence. This does not grant public review or publish private results. Another search can start after a minute and 96 new completions, or after five minutes even with no new trials. Each admitted detector continues to examine new completions.
+
+Use `athena rules` for a snapshot. Use `athena rules --replay 1` to reproduce the first generation from the recorded sample IDs, evidence identities, parent detectors and decisions. Substitute the generation shown in the dashboard. Replay refuses changed inputs or a different implementation. The lab sees only this installation’s ATHENA ledger. It does not import Git history, arbitrary files or external research.
 
 ## New fields and cross-lab checks
 
