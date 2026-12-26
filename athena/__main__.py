@@ -10,7 +10,7 @@ import sys
 import tempfile
 import threading
 
-from . import advisory, director, ledger, research, web, workspace, frontier, pages, maintenance
+from . import advisory, director, ledger, research, web, workspace, frontier, pages, maintenance, exchange
 
 
 def show(data):
@@ -44,27 +44,28 @@ def cli():
     settings.add_argument("--seconds", type=int)
     lab = subs.add_parser("lab")
     lab.add_argument("action", choices=["list", "pause", "resume", "scale", "inspect"])
-    lab.add_argument("lab", nargs="?", choices=ledger.ADAPTERS)
+    lab.add_argument("lab", nargs="?")
     lab.add_argument("--workers", type=int, help="maximum concurrent light workers")
     flag = subs.add_parser("flag")
     flag.add_argument("topic")
     flag.add_argument("--level", type=int, default=2, choices=range(4), help="0 removes the preference")
     library = subs.add_parser("library")
     library.add_argument("--reviewed", action="store_true")
+    library.add_argument("--all", action="store_true", help="generate the complete private trial edition")
     library.add_argument("--check", action="store_true")
     subs.add_parser("replay").add_argument("id")
     check = subs.add_parser("review")
     check.add_argument("id")
     check.add_argument("decision", choices=["accepted", "rejected"])
     check.add_argument("--note", required=True, help="independent reviewer and evidence")
-    subs.add_parser("brief").add_argument("lab", nargs="?", choices=ledger.ADAPTERS)
+    subs.add_parser("brief").add_argument("lab", nargs="?")
     plan = subs.add_parser("vigil")
-    plan.add_argument("lab", choices=ledger.ADAPTERS)
+    plan.add_argument("lab")
     plan.add_argument("--root", type=Path, help="trusted VIGIL checkout for a live preview")
     plan.add_argument("--seconds", type=int, default=480)
     plan.add_argument("--tokens", type=int, default=7000)
     suggest = subs.add_parser("suggest", help="send up to four summary records to a configured OMP provider")
-    suggest.add_argument("lab", choices=ledger.ADAPTERS)
+    suggest.add_argument("lab")
     suggest.add_argument("--model", required=True)
     suggest.add_argument("--seconds", type=int, required=True)
     suggest.add_argument("--cost", type=float, required=True, help="USD threshold between requests")
@@ -105,7 +106,7 @@ def dashboard(base, args, shutdown):
         if args.handover and workspace.active(base):
             raise RuntimeError("A separate director owns this ledger")
         if not workspace.active(base):
-            director.render(base)
+            director.render(base, curated=args.start or (base / "library.selection").exists())
         if args.start:
             with closing(ledger.connect(base)) as db:
                 ledger.control(db, {"mode": "running"})
@@ -166,6 +167,9 @@ def main():
         connection = ledger.initialize(base)
     with closing(connection) as db:
         cfg = ledger.settings(db)
+        if getattr(args, "lab", None) and not db.execute(
+                "SELECT 1 FROM labs WHERE lab=?", (args.lab,)).fetchone():
+            raise ValueError("unknown lab")
         if cmd == "dashboard":
             with workspace.exclusive(base, "dashboard"):
                 dashboard(base, args, shutdown)
@@ -204,6 +208,7 @@ def main():
             if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise ValueError("ledger corruption")
             frontier.check_runtime(db)
+            exchange.check_runtime(db)
             for lab, revision in db.execute("SELECT lab,revision FROM labs WHERE revision!=''"):
                 if workspace.check_tree(base / "trees" / lab, lab) != revision:
                     raise ValueError(f"{lab} revision changed")
@@ -236,9 +241,10 @@ def main():
                 with db:
                     count = db.execute("UPDATE trials SET state='queued' WHERE state='failed' AND attempts<3").rowcount
                     ledger.event(db, f"Requeued {count} failed trials")
-                director.render(base)
+                director.render(base, curated=(base / "library.selection").exists())
         elif cmd == "library":
-            print(director.render(base, args.reviewed, args.check) / "index.html")
+            curated = not args.reviewed and not args.all and (base / "library.selection").is_file()
+            print(director.render(base, args.reviewed, args.check, curated=curated) / "index.html")
         elif cmd == "replay":
             show(director.replay(db, args.id))
         elif cmd == "review":

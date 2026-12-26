@@ -28,6 +28,17 @@ class InstallerTests(unittest.TestCase):
             with self.subTest(url=url), patch.dict(self.scope, {"git": lambda *_: url}):
                 self.app["check_origin"](Path.cwd())
 
+    def test_pre_field_rollback_blocked_even_before_checkout(self):
+        with TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            (state / "athena").mkdir()
+            (state / "athena/frontier.py").touch()
+            db = sqlite3.connect(state / "director.db")
+            db.executescript("CREATE TABLE field_labs(lab); INSERT INTO field_labs VALUES('FIELD-ACCESS-STORAGE');")
+            db.close()
+            with self.assertRaisesRegex(ValueError, "field experiments"):
+                self.app["compatible"](state, state / "athena-install")
+
     def test_pre_methods_rollback_cannot_misread_new_trials(self):
         with TemporaryDirectory() as tmp:
             state = Path(tmp)

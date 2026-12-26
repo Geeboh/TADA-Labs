@@ -85,7 +85,7 @@ class DirectorTests(unittest.TestCase):
             for i in range(96):
                 n = research.sweep(32, i)
                 key = ledger.propose(self.db, lab, n, None, "fixture", 1)
-                self.db.execute("""UPDATE trials SET state='done',started=?,finished=?,result=?
+                self.db.execute("""UPDATE trials SET state='done',allocated=4,started=?,finished=?,result=?
                     WHERE id=?""", (i, i+.4, json.dumps({"outcome":"Negative"}), key))
             for n in range(96,100):
                 ledger.propose(self.db, lab, research.sweep(32,n), None, "fixture", 99)

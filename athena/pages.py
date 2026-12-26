@@ -18,6 +18,7 @@ REF = "refs/heads/gh-pages"
 REMOTE = "refs/remotes/origin/gh-pages"
 BEGIN, END = b"<!-- ATHENA start -->", b"<!-- ATHENA end -->"
 REVIEW = "athena/reviewed/"
+DRAFT = "athena/preliminary/"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS publication_session (
     id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER);
@@ -47,7 +48,7 @@ def due(db):
     return state["enabled"] and time.time() >= state["checked"] + INTERVAL
 
 
-def link(source, stamp, reviewed):
+def link(source, stamp, reviewed, preliminary=0):
     """Keep the original FRA-01 controls, links, evidence and markup intact."""
     if source.count(BEGIN) != source.count(END) or source.count(BEGIN) > 1:
         raise ValueError("invalid publication markers")
@@ -61,8 +62,10 @@ def link(source, stamp, reviewed):
     if source.count(anchor) != 1 or b"</p>" not in source.split(anchor)[1]:
         raise ValueError("unknown library layout")
     split = source.index(b"</p>", source.index(anchor)) + 4
+    label = "finding" if preliminary == 1 else "findings"
     nav = (f'<nav class="row" style="margin:0 0 18px" aria-label="ATHENA research">'
            f'<a href="athena/index.html"><b>ATHENA activity →</b></a>'
+           f'<a href="athena/preliminary/index.html">{preliminary} preliminary {label} →</a>'
            f'<a href="athena/reviewed/index.html">{reviewed} reviewed trials →</a>'
            f'<small>Updated {stamp[:10]} {stamp[11:16]} UTC</small></nav>').encode()
     return source[:split] + BEGIN + nav + END + source[split:]
@@ -73,18 +76,22 @@ def edition(db, prior, now):
     stats = bulletin.snapshot(db)
     previous = {k.removeprefix(REVIEW): v for k, v in prior.items() if k.startswith(REVIEW)}
     files = publications.export(db, previous)
-    count = len(json.loads(files["register.json"])["records"])
+    accepted = {r["id"] for r in json.loads(files["register.json"])["records"]}
+    count = len(accepted)
+    rolling = publications.preliminary(db, accepted)
+    preliminary = len(json.loads(rolling["register.json"])["records"])
     output = {REVIEW + k: v for k, v in files.items()}
+    output.update({DRAFT + k: v for k, v in rolling.items()})
     if not set(previous) <= files.keys():
         raise ValueError("publication would drop prior reviewed files")
 
     def build(stamp):
         if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", stamp):
             raise ValueError("invalid publication date")
-        record = dict(updated=stamp, reviewed=count, activity=stats)
+        record = dict(updated=stamp, reviewed=count, preliminary=preliminary, activity=stats)
         return {**output, "athena/activity.json": (json.dumps(record, sort_keys=True) + "\n").encode(),
-                "athena/index.html": bulletin.render(stats, stamp, count),
-                **{key: link(prior[key], stamp, count) for key in ("index.html", "research.html")}}
+                "athena/index.html": bulletin.render(stats, stamp, count, preliminary),
+                **{key: link(prior[key], stamp, count, preliminary) for key in ("index.html", "research.html")}}
 
     if "athena/activity.json" in prior:
         last = build(json.loads(prior["athena/activity.json"])["updated"])
@@ -128,7 +135,7 @@ def checkout(base, parent):
 
 def owned(key):
     return key in ("index.html", "research.html", "athena/index.html", "athena/activity.json") or bool(
-        re.fullmatch(r"athena/reviewed/(?:index[.]html|register[.]json|q-[a-f0-9]{20}[.]html)", key))
+        re.fullmatch(r"athena/(?:reviewed|preliminary)/(?:index[.]html|register[.]json|q-[a-f0-9]{20}[.]html)", key))
 
 
 def read(tree):
@@ -145,24 +152,39 @@ def read(tree):
 
 
 def commit(tree, parent, prior, files):
-    changes = sorted(k for k, v in files.items() if prior.get(k) != v)
+    # A rejection, promotion or a more recent example retires its draft. Limit
+    # deletions to generated question pages, and verify removals in the commit.
+    retired = {k for k in prior.keys() - files.keys() if k.startswith(DRAFT)}
+    if any(not re.fullmatch(r"athena/preliminary/q-[a-f0-9]{20}[.]html", k)
+           or publications.PRELIMINARY not in prior[k] for k in retired):
+        raise ValueError("unexpected preliminary file")
+    changes = sorted(retired | {k for k, v in files.items() if prior.get(k) != v})
     if not changes:
         return parent
     if not all(owned(k) for k in changes):
         raise ValueError("unexpected publication path")
     for key in changes:
         path = tree / key
+        if key in retired:
+            if path.is_symlink() or path.read_bytes() != prior[key]:
+                raise ValueError("preliminary file changed")
+            path.unlink()
+            continue
         path.parent.mkdir(exist_ok=True, parents=True)
         path.write_bytes(files[key])
     guarded(tree, "add", "--", *changes)
     guarded(tree, "-c", "user.name=ATHENA Documentation", "-c", "user.email=athena@tada-labs.invalid",
-            "commit", "-m", "Refresh ATHENA research activity and reviewed trials")
+            "commit", "-m", "Refresh ATHENA activity, preliminary findings and reviewed trials")
     head = w.git(tree, "rev-parse", "HEAD")
     # Check the actual commit, including any effects of local hooks or Git filters.
     if (w.git(tree, "show", "-s", "--format=%P", head) != parent or
             sorted(w.git(tree, "diff", "--no-renames", "--name-only", parent, head).splitlines()) != changes):
         raise ValueError("unexpected publication change")
     for key in changes:
+        if key in retired:
+            if w.git(tree, "ls-tree", head, "--", key):
+                raise ValueError("retired preliminary page still present")
+            continue
         blob = subprocess.check_output(["git", "show", f"{head}:{key}"], cwd=tree, timeout=30)
         if blob != files[key] or not w.git(tree, "ls-tree", head, "--", key).startswith("100644 blob "):
             raise ValueError("publication bytes differ")

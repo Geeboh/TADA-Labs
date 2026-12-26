@@ -260,6 +260,11 @@ Distinct pairs count each question and outcome combination once. Transfers count
 <p class="muted">Slot-seconds measure reserved slots multiplied by elapsed time. Peak workers counts overlapping runs that finished or failed.
 A dash means no timing is available. Daily counts use the finish date, or the start date if a failed run lacks a finish time.</p>
 </details>
+<details class="learning" id="exchange" hidden>
+<summary>New fields and cross-lab checks <span id="exchangeCount" class="muted"></span></summary>
+<p class="muted">Repeated observations across programmes can open a new field. A transfer counts as checked once the receiving lab runs its own experiment.</p>
+<div id="fieldList" tabindex="0" role="region" aria-label="New fields"></div>
+</details>
 <details class="learning" id="methods" hidden>
 <summary>Methods lab <span id="methodState" class="muted"></span></summary>
 <p class="muted">When the queue runs out, ATHENA builds new predictors and designs experiments to challenge them. Only candidates that pass independent checks on held-out samples enter research trials. Findings still need review.</p>
@@ -276,6 +281,9 @@ A dash means no timing is available. Daily counts use the finish date, or the st
 <p class="muted">A separate lab evaluates scheduling changes on <code id="policyBranch"></code>.
 An adopted policy applies to future assignments only. Running experiments keep their original settings.</p>
 <div id="policy" role="group" aria-label="Current scheduling policy"></div>
+<h3>Worker performance</h3>
+<p class="muted" id="performanceSummary"></p>
+<div id="workloads" tabindex="0" role="region" aria-label="Workload comparisons"></div>
 <div id="policyRuns" tabindex="0" role="region" aria-label="Recent policy decisions"></div>
 </details>
 </div>
@@ -284,7 +292,7 @@ An adopted policy applies to future assignments only. Running experiments keep t
 <section>
 <div class="row section"><a href="https://geeboh.github.io/TADA-Labs/athena/" rel="noreferrer" target="_blank">Public research activity ↗</a>
 <span class="muted" id="publication"></span></div>
-<div class="row section"><h2>Recent findings</h2><a class="more" href="/library/index.html">See all →</a></div>
+<div class="row section"><h2>Recent trials</h2><a class="more" href="/library/index.html">Discovery highlights →</a></div>
 <p class="sub" id="reviews"></p>
 <div id="recent"></div>
 </section>
@@ -602,6 +610,19 @@ function showImprovement(report) {
   put($("policyState"),(report.active ? "Active" : "Idle")+" · Policy v"+report.version+
       (runs.length ? " · Latest decision · "+runs[0].decision : " · No runs yet"));
   put($("policyBranch"),report.branch);
+  const perf = report.performance;
+  if (perf) {
+    put($("performanceSummary"),perf.summary+" Comparing consecutive groups of "+perf.window+" attempts in each workload.");
+    $("workloads").replaceChildren(...perf.classes.map(c=>{
+      const row = node("div","","signal"), group = node("div"), measures = node("div");
+      group.append(node("strong",c.lab+" · Weight "+c.weight),
+        node("span",c.status,c.status==="regression" ? "tag warning" : "tag"));
+      measures.append(node("p",c.reason),node("p",c.before.per_minute+" → "+c.after.per_minute+
+        " completions per busy minute · "+c.after.failures+" failed · "+c.after.p95_ms+" ms p95","muted"));
+      row.append(group,measures);
+      return row;
+    }));
+  }
   $("policy").replaceChildren(...Object.entries(report.policy).map(([key,value])=>{
     const pill = node("span",key.replaceAll("_"," ")+" ");
     pill.append(node("b",value));
@@ -642,6 +663,17 @@ function showMethods(report) {
 }
 function showHistory() {
   if (!archive) return;
+  const exchange = archive.exchange;
+  $("exchange").hidden = !exchange;
+  if (exchange) {
+    put($("exchangeCount"),exchange.fields.length+" fields · "+exchange.completed+" of "+exchange.checks+" routed checks completed");
+    $("fieldList").replaceChildren(...exchange.fields.map(field=>{
+      const row = node("div","","signal"), label = node("div");
+      label.append(node("strong",field.lab),node("time",utc(field.opened)+" UTC"));
+      row.append(label,node("p",field.reason));
+      return row;
+    }));
+  }
   showMethods(archive.methods);
   showReflection(archive.reflection);
   showImprovement(archive.improvement);

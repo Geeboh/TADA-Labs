@@ -1,17 +1,17 @@
-"""Build the public, accepted-only ATHENA edition without copying a private library."""
+"""Reconstruct reviewed and preliminary public editions from synthetic trials."""
 import json
 import re
 
-from . import editions, frontier, method_checks, methods, research, synthesis, workspace
+from . import editions, fieldwork, frontier, method_checks, methods, research, synthesis, workspace
 
 SEED = workspace.ROOT / "docs" / "athena-library" / "register.json"
 
 
-def _identity(row):
+def _identity(row, review="accepted"):
     lab, case = row["lab"], row["case"]
-    if (type(case) is not int or not 0 <= case < 2**63 or row["review"] != "accepted"
+    if (type(case) is not int or not 0 <= case < 2**63 or row["review"] != review
             or row["id"] != f"{lab}-{case:05d}" or not re.fullmatch("[a-f0-9]{64}", row["digest"])):
-        raise ValueError("invalid accepted trial")
+        raise ValueError("invalid public trial")
     return lab, case
 
 
@@ -46,14 +46,18 @@ def _search(case, recipe):
                 transfer="Test on fresh synthetic frames." if program else "Try a fresh search.")
 
 
-def _record(row, recipe=None):
+def _record(row, recipe=None, *, review="accepted"):
     """Only validated identifiers, hashes and data-only formulas may affect public prose."""
-    lab, case = _identity(row)
+    lab, case = _identity(row, review)
     if case <= methods.OFFSET:
-        result = research.investigate(lab, case)
+        if fieldwork.valid(lab):
+            result = fieldwork.run(lab, case)
+            engine = fieldwork.engine()
+        else:
+            result = research.investigate(lab, case)
+            engine = research.engine()
         if research.digest(result) != row["digest"] or recipe is not None:
-            raise ValueError("accepted evidence differs from replay")
-        engine = research.engine()
+            raise ValueError("public evidence differs from replay")
     else:
         engine = methods.engine()
         if set(recipe) != {"program", "expression"}:
@@ -72,32 +76,43 @@ def _record(row, recipe=None):
     revision = row["revision"]
     if not re.fullmatch("[a-f0-9]{40}", revision or ""):
         revision = "unrecorded"
-    return dict(id=row["id"], lab=lab, case=case, review="accepted", digest=row["digest"],
+    return dict(id=row["id"], lab=lab, case=case, review=review, digest=row["digest"],
                 engine=engine, revision=revision, parent=None, result=result, recipe=recipe)
 
 
+def _local(db, trial, review):
+    row = dict(trial)
+    lab, case = _identity(row, review)
+    result = json.loads(row.pop("result"))
+    if research.digest(result) != row["digest"]:
+        raise ValueError("corrupt public evidence")
+    recipe = None
+    if fieldwork.valid(lab):
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='field_labs' AND type='table'").fetchone():
+            raise ValueError("missing field register")
+        pin = db.execute("SELECT runtime FROM field_labs WHERE lab=?", (lab,)).fetchone()
+        if not pin:
+            raise ValueError("missing field runtime")
+        row["engine"] = pin[0]
+    elif case > methods.OFFSET:
+        frontier.check(db, lab, case, result)
+        row.update(engine=methods.engine(), result=result)
+        design = result.get("design") or result
+        recipe = dict(program=result["program"], expression=design.get("expression"))
+    else:
+        row["engine"] = db.execute("SELECT engine FROM director").fetchone()[0]
+    return _record(row, recipe, review=review)
+
+
 def _accepted(db):
-    if db is None:
-        return
-    engine = db.execute("SELECT engine FROM director").fetchone()[0]
-    for trial in db.execute("""SELECT id, lab, number AS 'case', revision, digest, review, result
-                              FROM trials WHERE state='done' AND review='accepted' ORDER BY id"""):
-        row = dict(trial, engine=engine)
-        lab, case = _identity(row)
-        result = json.loads(row.pop("result"))
-        if research.digest(result) != row["digest"]:
-            raise ValueError("corrupt accepted evidence")
-        recipe = None
-        if case > methods.OFFSET:
-            frontier.check(db, lab, case, result)
-            row.update(engine=methods.engine(), result=result)
-            design = result.get("design") or result
-            recipe = dict(program=result["program"], expression=design.get("expression"))
-        yield _record(row, recipe)
+    if db is not None:
+        for trial in db.execute("""SELECT id, lab, number AS 'case', revision, digest, review, result
+                                  FROM trials WHERE state='done' AND review='accepted' ORDER BY id"""):
+            yield _local(db, trial, "accepted")
 
 
-def _render(records):
-    files = dict(editions.emit(records.values(), reviewed=True))
+def _render(records, *, reviewed=True):
+    files = dict(editions.emit(records.values(), reviewed=reviewed))
     register = json.loads(files["register.json"])
     for row in register["records"]:
         recipe = records[row["id"]]["recipe"]
@@ -105,6 +120,43 @@ def _render(records):
             row["recipe"] = recipe
         row["public_sha256"] = research.digest(row)
     files["register.json"] = (research.dump(register) + "\n").encode()
+    return files
+
+
+PRELIMINARY = b'<span class="tag">Preliminary findings</span>'
+
+
+def preliminary(db, reviewed):
+    """A rolling selection only. Never copy HTML or unpublished prose from any source."""
+    selected = {}
+    if db is not None:
+        from . import highlights
+        for identity in highlights.selected(db):
+            if identity in reviewed:
+                continue
+            trial = db.execute("""SELECT id, lab, number AS 'case', revision, digest, review, result
+                                FROM trials WHERE id=? AND state='done' AND review='pending'""",
+                               (identity,)).fetchone()
+            if not trial:
+                continue
+            try:
+                row = _local(db, trial, "pending")
+            except (KeyError, TypeError, IndexError, ValueError, AttributeError, RecursionError):
+                # An unreproducible draft must disappear without blocking other withdrawals.
+                continue
+            if len(row["result"]["cases"]) >= 2:
+                selected[row["id"]] = row
+    files = _render(selected, reviewed=False)
+    explanation = (b"ATHENA replayed these synthetic trials. Their interpretations still await "
+                   b"independent review." if selected else b"No preliminary findings are currently on display.")
+    notice = (b'<p class="lede">' + explanation +
+              b' <a href="../reviewed/index.html">Browse reviewed findings</a>.</p>')
+    for name, data in files.items():
+        if name.endswith(".html"):
+            label = b'<span class="tag">Internal review</span>'
+            if data.count(label) != 1:
+                raise ValueError("missing preliminary label")
+            files[name] = data.replace(label, PRELIMINARY).replace(b"</h1>", b"</h1>" + notice, 1)
     return files
 
 

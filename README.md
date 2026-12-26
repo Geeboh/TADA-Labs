@@ -12,7 +12,9 @@ ATHENA assigns falsifiable experiments to parallel workers in separate laborator
 
 Managed ATHENA [updates itself](docs/ATHENA.md#automatic-software-updates) by default. It tests compatible changes from main while labs run, lets active assignments finish and resumes the saved queue on the same dashboard address. Use `athena updates` for status or `athena launch --no-auto-update` to opt out.
 
-Continuous mode also checks for [public library updates](docs/ATHENA.md#public-library-updates) every 15 minutes. It shares aggregate activity and accepted synthetic trials. Set `ATHENA_PAGES=off` before launching to disable publication.
+When several programmes expose a new question, ATHENA can [commission a field lab](docs/ATHENA.md#new-fields-and-cross-lab-checks) on its own branch. All labs share evidence and compatible experiments can be repeated under another lab’s protocol. Performance reviews compare like workloads and check proposed scheduling changes before applying them.
+
+Continuous mode also checks for [public library updates](docs/ATHENA.md#public-library-updates) every 15 minutes. The Documenter can publish an interactive preliminary finding while the lab is still working. It screens for substantial surprises, collapses repeated findings and keeps independently reviewed trials separate. Set `ATHENA_PAGES=off` before launching to disable publication.
 
 For an [unauthenticated LAN dashboard](docs/ATHENA.md#lan-dashboard), run this in the existing checkout. Open the printed private IPv4 URL from another device on the trusted network. Anyone who can reach the service from a private address can view the research and operate the controls.
 

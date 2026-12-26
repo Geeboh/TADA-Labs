@@ -7,8 +7,8 @@ import time
 
 from . import research as r, interests, editions, funding, trends, reflection, improvement, frontier, pages
 from .science import LABS
-from . import maintenance
-from .workspace import PORTFOLIO, active, assigned_branch
+from . import maintenance, exchange, fieldwork, highlights
+from .workspace import PORTFOLIO, active, assigned_branch, portfolio
 
 ADAPTERS = tuple(k for k, v in PORTFOLIO.items() if v["mode"] in ("active", "eligible"))
 
@@ -51,7 +51,8 @@ def connect(base):
 def initialize(base):
     db = connect(base)
     db.execute("PRAGMA journal_mode=WAL")
-    db.executescript(SCHEMA + reflection.SCHEMA + improvement.SCHEMA + frontier.SCHEMA + pages.SCHEMA)
+    db.executescript(SCHEMA + reflection.SCHEMA + improvement.SCHEMA + frontier.SCHEMA + pages.SCHEMA
+                     + exchange.SCHEMA + highlights.SCHEMA)
     slots = min(8, len(os.sched_getaffinity(0)))
     with db:
         db.execute("INSERT OR IGNORE INTO director VALUES(1,'stopped',?,60,?)", (slots, r.engine()))
@@ -61,6 +62,7 @@ def initialize(base):
                 continue
             for i in (0, 1):
                 propose(db, lab, i, None, "Seed a matched small-tile comparison.", 10)
+        exchange.backfill(db)
     return db
 
 
@@ -73,6 +75,9 @@ def event(db, text):
 
 
 def propose(db, lab, case, parent, reason, priority):
+    if fieldwork.valid(lab) and db.execute("SELECT 1 FROM field_labs WHERE lab=?", (lab,)).fetchone():
+        hypothesis, test = fieldwork.protocol(lab, case)
+        return enqueue(db, lab, case, parent, reason, priority, hypothesis, test, 1)
     if lab not in ADAPTERS or lab == frontier.LAB:
         raise ValueError("unknown adapter")
     hypothesis, test = r.protocol(lab, case)
@@ -153,7 +158,8 @@ def control(db, change):
             interests.set_flag(db, change["topic"], change["level"])
             for source in LABS:
                 incubate(db, source)
-        elif (set(change) == {"lab", "cap", "paused"} and change["lab"] in ADAPTERS
+        elif (set(change) == {"lab", "cap", "paused"} and isinstance(change["lab"], str)
+              and db.execute("SELECT 1 FROM labs WHERE lab=?", (change["lab"],)).fetchone()
               and type(change["paused"]) is bool):
             db.execute("UPDATE labs SET cap=?,paused=? WHERE lab=?",
                        (integer("cap", 64), change["paused"], change["lab"]))
@@ -196,7 +202,9 @@ def claim(db, allowed):
             if free < cost:
                 return None
             payload = {}
-            if trial["number"] > frontier.OFFSET:
+            if fieldwork.valid(lab):
+                payload["field"] = db.execute("SELECT runtime FROM field_labs WHERE lab=?", (lab,)).fetchone()[0]
+            elif trial["number"] > frontier.OFFSET:
                 try:
                     payload["method"] = frontier.inputs(db, lab, trial["number"])
                 except ValueError as exc:
@@ -225,7 +233,12 @@ def finish(db, job, result):
             or (job["lab"], job["number"]) != (result["lab"], result["case"])):
         raise ValueError("worker identity mismatch")
     generated = job["number"] > frontier.OFFSET
-    if generated:
+    derived = fieldwork.valid(job["lab"])
+    if derived:
+        if job.get("field") != fieldwork.engine():
+            raise ValueError("field engine changed")
+        fieldwork.verify(job["lab"], job["number"], result)
+    elif generated:
         # Replay outside the write transaction. Only the director can commit results.
         frontier.check(db, job["lab"], job["number"], result)
     with db:
@@ -235,7 +248,15 @@ def finish(db, job, result):
         if updated.rowcount != 1:
             raise ValueError("unclaimed result")
         reflection.success(db, job["lab"], job["id"])
-        if generated:
+        exchange.observe(db, job['id'], result)
+        if derived:
+            children = []
+            for number in result["next"]:
+                child = propose(db, job["lab"], number, job["id"], "Vary one layout condition.", 2)
+                if child:
+                    children.append(child)
+                    break
+        elif generated:
             children = frontier.incorporate(db, job, result)
         else:
             children = assign(db, job["id"], result)
@@ -268,20 +289,25 @@ def recover(db):
         return count
 
 
-def records(db, identity=None):
+def records(db, identity=None, *, shortlist=None):
     links = defaultdict(list)
-    for row in db.execute("SELECT parent,id FROM trials WHERE parent IS NOT NULL ORDER BY id"):
+    selected = None if shortlist is None else r.dump(shortlist)
+    for row in db.execute("""SELECT parent,id FROM trials WHERE parent IS NOT NULL
+            AND (? IS NULL OR parent IN (SELECT value FROM json_each(?))) ORDER BY id""", (selected, selected)):
         links[row["parent"]].append(row["id"])
     engine = settings(db)["engine"]
+    fields = dict(db.execute("SELECT lab,runtime FROM field_labs")) if db.execute(
+        "SELECT 1 FROM labs WHERE lab GLOB 'FIELD-*'").fetchone() else {}
     for row in db.execute("""SELECT (SELECT runtime FROM method_rounds m WHERE m.number=t.number) runtime,
                            id,lab,number AS 'case',revision,digest,review,review_note,parent,
                            reason,hypothesis,test,result FROM trials t WHERE state='done'
-                           AND (? IS NULL OR id=?) ORDER BY finished,id""", (identity, identity)):
+                           AND (? IS NULL OR id=?) AND (? IS NULL OR id IN (SELECT value FROM json_each(?)))
+                           ORDER BY finished,id""", (identity, identity, selected, selected)):
         result = json.loads(row["result"])
         if r.digest(result) != row["digest"] or (result["lab"], result["case"]) != (row["lab"], row["case"]):
             raise ValueError(f"invalid evidence for {row['id']}")
         record = dict(row, result=result, assigned=links[row["id"]])
-        record["engine"] = record.pop("runtime") or engine
+        record["engine"] = record.pop("runtime") or fields.get(row["lab"], engine)
         yield record
 
 
@@ -292,9 +318,9 @@ def status(db, base):
         response["updates"] = maintenance.status(base)
     except (OSError, ValueError):
         response["updates"] = {"result": "Status unavailable"}
-    for lab, entry in PORTFOLIO.items():
+    for lab, entry in portfolio(db).items():
         info = dict(entry, lab=lab, cap=0, busy=0, cost=0, queued=0, done=0, failed=0, blocked="", running=[])
-        if lab in ADAPTERS:
+        if lab in ADAPTERS or fieldwork.valid(lab):
             spec = db.execute("SELECT * FROM labs WHERE lab=?", (lab,)).fetchone()
             info["funding"], info["allocation"] = funding.award(db, lab)
             info.update(cap=spec["cap"], blocked=spec["blocked"], revision=spec["revision"])
@@ -321,9 +347,14 @@ def status(db, base):
         json_extract(result,'$.outcome') AS outcome FROM trials WHERE state='done'
         ORDER BY finished DESC,id DESC LIMIT 12""")]
     total = response["pending"] + response["accepted"] + response["rejected"]
+    marker = base / "library.selection"
+    featured = json.loads(marker.read_text()) if marker.is_file() and not marker.is_symlink() else None
     for index, item in enumerate(response["recent"]):
         item["score"] = interests.score(response["interests"], item)
-        url = editions.page(item["lab"], item["question"], item["id"], total-index, total)
+        if featured is not None and item["id"] not in featured:
+            continue
+        url = editions.page(item["lab"], item["question"], item["id"],
+                            total-index if featured is None else 1, total if featured is None else 1)
         if (base / "library" / url.split("#")[0]).is_file():
             item["page"] = url
     return response

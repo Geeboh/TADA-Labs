@@ -3,10 +3,10 @@ from contextlib import closing
 import json
 import time
 
-from . import calibration, workspace as w
+from . import calibration, performance, workspace as w
 from .research import dump, digest
 
-SCHEMA = """
+SCHEMA = performance.SCHEMA + """
 CREATE TABLE IF NOT EXISTS policies (
     version INTEGER PRIMARY KEY, settings TEXT, time REAL, previous TEXT);
 INSERT OR IGNORE INTO policies VALUES(0,'{}',0,'{}');
@@ -26,7 +26,7 @@ def report(db):
     runs = [dict(x) for x in db.execute("""SELECT time,trigger,decision,reason,version
         FROM improvements ORDER BY rowid DESC LIMIT 12""")]
     return dict(branch=w.SIDE["branch"], active=bool(runs and runs[0]["decision"] == "running"),
-                version=version, policy=rules, runs=runs)
+                version=version, policy=rules, runs=runs, performance=performance.report(db, rules))
 
 
 def reserve(db, lab, weight):
@@ -37,13 +37,13 @@ def reserve(db, lab, weight):
 
 
 def due(db):
-    previous = db.execute("SELECT * FROM improvements ORDER BY rowid DESC LIMIT 1").fetchone()
+    previous = db.execute("SELECT time,decision,incidents,sample FROM improvements ORDER BY rowid DESC LIMIT 1").fetchone()
     if previous and previous["decision"] == "running":
         return None
     sample = db.execute("SELECT count(*) FROM trials WHERE state='done'").fetchone()[0]
     incidents = db.execute("SELECT coalesce(max(rowid),0) FROM lessons").fetchone()[0]
-    prior = previous["incidents"] if previous else 0
-    delta = sample - (previous["sample"] if previous else 0)
+    prior = (previous["incidents"] or 0) if previous else 0
+    delta = sample - ((previous["sample"] or 0) if previous else 0)
     queue = db.execute("SELECT count(*) FROM trials WHERE state='queued'").fetchone()[0]
     if previous and previous["decision"] == "blocked" and time.time()-previous["time"] < 60:
         return None
@@ -52,6 +52,16 @@ def due(db):
         trigger = "New unresolved operational incident"
     elif (queue >= 64 and delta >= 96) or (previous and previous["decision"] == "blocked"):
         trigger = f"Backlog of {queue} trials"
+    elif delta + incidents - prior >= performance.WINDOW:
+        signals = performance.report(db, policy(db)[1])
+        # Leave the shared setup thread time for publications after a rejected fit.
+        last_study = (previous["time"] or 0) if previous else 0
+        cooling = previous and previous["decision"] == "retained" and time.time()-last_study < 60
+        top = next((c for c in signals["classes"] if c["latest"] > last_study and
+                    (c["status"] == "regression" or (c["status"] == "opportunity" and not cooling))), None)
+        if top is None:
+            return None
+        trigger = f"Performance {top['status']} · {top['lab']}/{top['weight']} · {top['reason']}"
     else:
         return None
     with db:
@@ -61,9 +71,13 @@ def due(db):
 
 def assess(db, run_id, sha):
     version, current = policy(db)
-    rows = [dict(x) for x in db.execute("""SELECT id,lab,number,weight,
+    # Never re-activate a rolled-back change on the same observations.
+    cutoff = db.execute("""SELECT max(p.time) FROM policies p JOIN improvements i
+        ON i.version=p.version WHERE i.decision='rolled back'""").fetchone()[0]
+    rows = [dict(x) for x in db.execute("""SELECT id,lab,number,weight,started,
           (finished-started)*1000 AS elapsed_ms FROM trials WHERE state='done'
-          AND review!='rejected' AND finished>started ORDER BY finished DESC,id DESC LIMIT 384""")][::-1]
+          AND review!='rejected' AND finished>started AND (? IS NULL OR started>=?)
+          ORDER BY finished DESC,id DESC LIMIT 384""", (cutoff, cutoff))][::-1]
     verdict = calibration.evaluate(rows, current)
     verdict.update(revision=sha, inputs=digest(rows), sample=rows)
     decision, reason = "retained", verdict["reason"]
@@ -75,16 +89,63 @@ def assess(db, run_id, sha):
         # Recheck under the activation lock. An incident can outlive a policy.
         timeout = db.execute("""SELECT 1 FROM lessons WHERE kind='Timeout'
                                 AND status='open' LIMIT 1""").fetchone()
+        metrics = verdict["performance"] = performance.report(db, current)
+        regression = next((c for c in metrics["classes"]
+                           if c["post_activation"] and c["status"] == "regression"), None)
         if timeout:
             candidate = {}
+            db.execute("DELETE FROM reservation_watch")
             decision = "rolled back" if current else "retained"
             reason = "An unresolved timeout favours the original conservative reservations."
+        elif regression:
+            key = f"{regression['lab']}/{regression['weight']}"
+            prior = db.execute("SELECT prior FROM reservation_watch WHERE workload=?", (key,)).fetchone()[0]
+            candidate = current.copy()
+            if prior is None:
+                candidate.pop(key, None)
+            else:
+                candidate[key] = prior
+            db.execute("DELETE FROM reservation_watch WHERE workload=?", (key,))
+            decision = "rolled back"
+            reason = f"{regression['lab']}/{regression['weight']} · {regression['reason']}"
         elif verdict["improved"]:
-            decision = "activated"
+            held = sorted(rows[verdict["train"]:], key=lambda r: (r["started"], r["id"]))
+            slots = db.execute("SELECT slots FROM director").fetchone()[0]
+            caps = dict(db.execute("SELECT lab,cap FROM labs"))
+            before, after = (performance.replay(held, rules, slots, caps)
+                             for rules in (current, candidate))
+            verdict["replay"] = dict(before=before, after=after, slots=slots, caps=caps)
+            changed = {key for key in candidate if candidate[key] != current.get(key, int(key.rsplit("/", 1)[1]))}
+            observed = {f"{c['lab']}/{c['weight']}": c for c in metrics["classes"]}
+            watched = {r[0] for r in db.execute("SELECT workload FROM reservation_watch")}
+            # An unrelated performance signal can trigger a replay for a sparse class.
+            # Never change a class without a full, healthy, comparable baseline.
+            if changed - observed.keys() or any(not observed[key]["post_activation"] for key in changed & watched):
+                candidate = current
+                reason = "Wait for a complete performance baseline in every changed workload."
+            elif any(observed[key]["after"]["failures"] for key in changed):
+                candidate = current
+                reason = "Recent failed attempts in a changed workload. Keep current reservations."
+            elif any(t > before["lab_finish_ms"][lab] for lab, t in after["lab_finish_ms"].items()):
+                candidate = current
+                reason = "Replay delayed a lab. Keep current reservations."
+            elif after["elapsed_ms"] >= before["elapsed_ms"] and after["slot_ms"] >= before["slot_ms"]:
+                candidate = current
+                reason = "Replay saved neither time nor slot capacity. Keep current reservations."
+            else:
+                decision = "activated"
+                reason = (f"Held-out replay changed elapsed time from {before['elapsed_ms']:.1f} to "
+                          f"{after['elapsed_ms']:.1f} ms and slot cost from {before['slot_ms']:.1f} "
+                          f"to {after['slot_ms']:.1f} slot-ms. Monitor live outcomes.")
         if candidate != current:
             version += 1
+            activated = time.time()
+            if decision == "activated":
+                for key in changed:
+                    db.execute("INSERT OR REPLACE INTO reservation_watch VALUES(?,?,?,?)",
+                               (key, activated, current.get(key), dump(observed[key]["after"])))
             db.execute("INSERT INTO policies VALUES(?,?,?,?)",
-                       (version, dump(candidate), time.time(), dump(current)))
+                       (version, dump(candidate), activated, dump(current)))
         db.execute("""UPDATE improvements SET decision=?,reason=?,version=?,evidence=? WHERE rowid=?""",
                    (decision, reason, version, dump(verdict), run_id))
         db.execute("INSERT INTO events VALUES(?,?)", (time.time(), f"Improvement lab · {decision} · {reason}"))

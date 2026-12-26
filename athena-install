@@ -85,15 +85,18 @@ def materialize(root, versions, ref):
 
 
 def compatible(state, target):
-    """Older launchers cannot decode an enrolled method or its recipient jobs."""
+    """Keep queued field and method trials on a compatible runtime."""
     db_path = state / "director.db"
-    if not db_path.exists() or (target.parent / "athena" / "frontier.py").is_file():
+    if not db_path.exists():
         return
     db = sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)
     try:
-        if (db.execute("SELECT 1 FROM sqlite_master WHERE name='method_rounds'").fetchone()
-                and db.execute("SELECT 1 FROM method_rounds").fetchone()):
-            raise ValueError("This ledger contains generated methods. Select a compatible runtime.")
+        for table, adapter, label in (("method_rounds", "frontier.py", "generated methods"),
+                                      ("field_labs", "fieldwork.py", "field experiments")):
+            if (not (target.parent / "athena" / adapter).is_file()
+                    and db.execute("SELECT 1 FROM sqlite_master WHERE name=?", (table,)).fetchone()
+                    and db.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()):
+                raise ValueError(f"This ledger contains {label}. Select a compatible runtime.")
     finally:
         db.close()
 
