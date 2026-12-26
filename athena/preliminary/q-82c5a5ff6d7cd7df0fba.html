@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Cheaper to send, costlier to change · ATHENA</title><style>:root{--paper:#f6f5ef;--ink:#112f33;--soft:#4a6265;--teal:#006f64;--pale:#d9eee5;--line:#cad4ce;--orange:#9a4609;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1030px;margin:auto;padding:0 34px 48px}
+a{color:var(--teal);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #d88031;outline-offset:4px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--ink);padding:19px 0}
+.brand,.tag,small,.step{font:600 12px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.brand{display:flex;gap:10px;align-items:center;text-decoration:none;color:var(--ink)}
+.logo{display:grid;grid-template-columns:repeat(4,7px);gap:2px}.logo i{width:7px;height:7px;background:var(--teal)}.logo i:nth-child(3n){background:#b4d6ca}
+.tag,.step{color:var(--teal)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.035em;line-height:1.09;text-wrap:balance}
+h1{font-size:clamp(40px,5.6vw,67px);margin:28px 0 12px}h2{font-size:clamp(26px,3.1vw,35px);margin:7px 0 12px}
+p{max-width:76ch}p+p{margin-top:10px}
+.lede{margin-bottom:24px;font-size:18px;max-width:73ch}
+.play{background:#123b3c;color:#fffefa;border-radius:14px;padding:24px 28px;font-variant-numeric:tabular-nums}
+.play .tag,.play output,.play strong{color:#9cead0}
+.play .tag{display:block;margin:0 0 11px}
+.play p{margin:13px 0 6px}
+.play .hint,.play small{color:#c1d9d1;font-size:13px}
+.controls,.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:18px;margin:8px 0 16px}
+.metrics{margin:18px 0 12px;gap:12px}
+.metrics>div{padding:6px 0 6px 16px;border-left:2px solid #538584}
+.metrics strong{display:block;font:normal clamp(24px,3.2vw,34px)/1.15 Georgia,serif;letter-spacing:-.01em;overflow-wrap:anywhere}
+.metrics small{display:block;text-transform:none;letter-spacing:0;margin-top:3px}
+label{font-size:14px;font-weight:600;display:block}
+input,select,button{font:inherit;max-width:100%}
+select,input[type=number],input[type=search]{background:#fffefa;color:var(--ink);border-radius:6px;padding:9px 10px;border:1px solid #adbeb9;width:100%;display:block;margin-top:6px}
+input,select,button{accent-color:#74dbb5}
+button,summary,select,input[type=range]{cursor:pointer}
+button{background:transparent;color:inherit;border:1px solid #9dbab3;border-radius:22px;padding:7px 14px;font-size:14px;font-weight:600;margin:8px 3px 2px 0}
+button:hover,button[aria-pressed=true]{background:var(--pale);color:var(--ink)}
+.check{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;margin:28px 0 22px}
+.boundary{border-left:3px solid #bd7341;padding-left:20px}
+.boundary .tag,.Negative{color:var(--orange)}
+.finding{font:normal 24px/1.3 Georgia,serif;margin:9px 0}
+details{border-top:1px solid var(--line);padding:10px 0}
+summary{color:var(--teal);font-weight:650;padding:4px 0}
+details p{margin:8px 0}
+code,.digest{font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.digest{display:block;color:var(--soft);padding:7px 0}
+footer{margin-top:24px;border-top:1px solid var(--ink);padding-top:16px}
+footer a{display:block;margin:6px 0}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;align-items:end;gap:14px;padding:18px 22px;border-radius:12px;background:var(--pale)}
+.filters button{min-height:41px;margin:0}
+.shelf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{background:#fffefa;display:flex;flex-direction:column;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:21px 23px}
+.card:hover{border-color:var(--teal)}
+.card p{color:var(--soft);font-size:15px}
+.card h2{font-size:29px}
+.card .row{margin-bottom:8px}
+.card .open{color:var(--teal);margin-top:auto;padding-top:17px;font-weight:600;font-size:14px}
+.card:first-child{background:#123b3c;color:#fffefa}
+.card:first-child .tag,.card:first-child p,.card:first-child .open{color:#bde9d8}
+#library-count{margin:20px 0 10px;color:var(--soft)}
+noscript{display:block;margin:12px 0}
+@media(max-width:720px){main{padding:0 17px 30px}.shelf,.check{grid-template-columns:1fr}.play,.card{padding:17px}.lede{font-size:16px}.filters{grid-template-columns:1fr 1fr;padding:14px;gap:10px}.filters label:first-child,.filters button{grid-column:1/-1}.filters>*{min-width:0}.controls,.metrics{gap:10px}.metrics{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}.brand,.tag,.step{font-size:11px}}
+@media print{body{background:white}button,.filters{display:none}*{print-color-adjust:exact}.play,.card{break-inside:avoid}}
+/* ATHENA keeps FRA-01's paper, typography and eight-cell mark. */
+main{overflow-wrap:anywhere}
+article{margin:20px 0 36px}
+article .row{margin:0 0 12px}
+article .tag.pending,article .tag.rejected{color:var(--orange)}
+article .row .tag{border:1px solid currentColor;padding:5px 10px;border-radius:20px}
+nav{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+nav label{flex:1 1 220px;min-width:0}
+nav button{min-height:41px;margin:0}
+.card .counts{margin-top:12px}
+select{min-width:0;text-overflow:ellipsis}
+button{min-height:41px}
+summary{min-height:36px}
+details a{display:block}
+.interactive article{scroll-margin-top:100vh}
+.interactive .play section>.tag{display:none}
+@media(min-width:940px){.shelf:has(>.card:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+main{max-width:1090px}
+header nav,footer nav{align-items:center;gap:10px 20px;font-size:14px;font-weight:600}
+h1{max-width:23ch;line-height:1.04;margin:28px 0 16px}
+.shelf{margin:20px 0 32px}
+.card h2{font-size:clamp(25px,3vw,32px);margin:12px 0 8px}
+.card p{line-height:1.55}
+.card .stat{font:normal clamp(27px,3vw,39px)/1.2 Georgia,serif;margin:13px 0 4px}
+.card .caption{font-size:14px;margin:0 0 15px}
+.card .tag{white-space:normal}
+.next{border-top:1px solid var(--line);padding:16px 0 0;margin:20px 0}
+.next a{font-weight:600}
+.next p{font-size:15px;color:var(--soft);max-width:66ch}
+.crumb{margin-top:16px}
+.crumb a{font-size:14px}
+article{margin:0;scroll-margin-top:80px}
+article .lede{max-width:70ch}
+.details{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0}
+.details>section{background:#fffefa;border:1px solid var(--line);border-radius:12px;padding:20px}
+.details h2{font-size:26px;margin-bottom:9px}
+.scope{border-left:3px solid var(--orange);padding-left:14px;color:var(--soft);margin:20px 0}
+.scope strong{color:var(--orange)}
+details{font-size:14px}
+details summary{color:var(--teal);font-weight:600}
+details code{display:block;padding:6px 0}
+details p{max-width:90ch}
+@media(max-width:700px){.details{grid-template-columns:1fr}header nav{gap:14px}}
+
+.layout{--mint:#8ff0ca;--yellow:#ffd48a;--blue:#b4ccff}
+.layout h2{margin:0;font-size:clamp(23px,3vw,32px)}
+.layout p{margin:6px 0 14px;font-size:15px}
+.layout button{margin:0}
+.layout .s0{--tone:var(--mint)}
+.layout .s1{--tone:var(--yellow)}
+.layout .s2{--tone:var(--blue)}
+.layout .series-bar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.layout .series-bar label{display:flex;gap:6px;align-items:center;cursor:pointer;padding:7px 0;margin-left:auto}
+.layout input{width:17px;height:17px;margin:0}
+.layout i{display:inline-block;width:12px;height:12px;background:var(--tone);border-radius:50%;margin-right:9px}
+.layout .s1 i{border-radius:1px;transform:rotate(45deg)}
+.layout .s2 i{border-radius:1px}
+.layout button.series{border:1px dashed #92aaa6;color:#c1d9d1;padding:8px 12px;background:transparent}
+.layout .series[aria-pressed=false] i{background:none;border:1px solid var(--tone)}
+.layout .series[aria-pressed=true],.layout .series:hover{background:#204e4f;border:1px solid var(--tone);color:white}
+.layout .series span{font-weight:400}
+.layout .chart{position:relative;margin:20px 0 8px;font:13px/1.35 system-ui}
+.layout .y-title,.layout .x-title{font-weight:600;font-size:14px}
+.layout .x-title{text-align:center;margin-top:26px}
+.layout .lg-plot{position:relative;height:clamp(238px,29vw,310px);margin:16px 21px 0 43px}
+.layout svg{width:100%;height:100%;overflow:visible;display:block}
+.layout svg text{fill:#c1d9d1;font:12px var(--mono)}
+.layout .dot{position:absolute;transform:translate(-50%,-50%);background:none;border:0;border-radius:50%;padding:0;width:30px;height:30px;min-height:0;display:grid;place-items:center;color:var(--tone)}
+.layout .dot i{margin:0;box-shadow:0 0 0 2px #123b3c;width:13px;height:13px}
+.layout .dot b{position:absolute;font:700 13px var(--mono);text-shadow:0 0 3px #123b3c,0 0 4px #123b3c;white-space:nowrap}
+.layout .dot[aria-pressed=true]:before,.layout .dot:hover:before{content:"";position:absolute;inset:2px;border:2px solid currentColor;border-radius:50%}
+.layout .dot:hover,.layout .dot:focus{z-index:2}
+.layout .lg-tip{position:absolute;z-index:3;border-radius:7px;background:#fffdf5;color:var(--ink);padding:10px 13px;pointer-events:none;box-shadow:0 3px 14px #001f2370;line-height:1.55}
+.layout .lg-tip b{display:block}
+.layout .lg-comparison{border-top:1px solid #497070;margin:14px 0;padding-top:8px;min-height:99px}
+.layout table{border-collapse:collapse;width:100%;font-size:14px;table-layout:fixed}
+.layout th,.layout td{padding:3px 0;border:0;text-align:right;color:inherit;overflow-wrap:anywhere}
+.layout th{color:#c1d9d1;font-size:13px;font-weight:500}
+.layout th:first-child,.layout td:first-child{text-align:left;width:42%}
+.layout .delta{font-weight:700;color:#fff;line-height:1.7}
+.layout .gain{color:var(--mint)}
+.layout .loss{color:var(--yellow)}
+.layout details{border-color:#497070;padding-bottom:0}
+.layout summary{color:var(--mint)}
+.layout .pick{border:0;text-align:left;padding:7px 5px;font-size:inherit}
+.layout .pick i{box-shadow:0 0 0 1px #123b3c}
+@media(max-width:850px){.layout .series span{display:none}}
+@media(max-width:590px){
+.layout{padding:15px 12px}
+.layout button,.layout label,.layout table,.layout .delta{font-size:12px}
+.layout .series-bar{gap:5px}
+.layout button.series{padding:9px 7px}
+.layout .series-bar label{margin:0}
+.layout i{width:9px;height:9px;margin-right:5px}
+.layout .lg-plot{margin-left:35px;margin-right:16px;height:260px}
+.layout .dot b,.layout svg text{font-size:11px}
+.layout th{font-size:11px}
+.layout .row{gap:5px}
+.layout .lg-restore{padding:7px 9px}
+}
+</style>
+<main><header><a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+ATHENA / TADA Labs</a><nav><a href="../reviewed/index.html">Reviewed findings</a></nav></header><article id="t-4da0d9a1999409164abe"><div class="row crumb"><a href="index.html">← All discoveries</a>
+<span class="tag">Preliminary · FIELD-DELIVERY-REWRITE</span></div><h1>Cheaper to send, costlier to change</h1><p class="lede">On the same synthetic FRA-01 input, switching from 25 rows to 1 row per frame cut the cost of updating one byte from 366 to 94 bytes. The cost of sending the data with a retry rose from 910 to 1,890 bytes.</p>
+<section class="play layout" aria-label="Compare frame layouts"
+data-graph="{&quot;points&quot;:[{&quot;s&quot;:0,&quot;n&quot;:1,&quot;x&quot;:74,&quot;y&quot;:1890,&quot;label&quot;:&quot;LAB-001 \u00b7 1 row&quot;},{&quot;s&quot;:0,&quot;n&quot;:4,&quot;x&quot;:38,&quot;y&quot;:630,&quot;label&quot;:&quot;LAB-001 \u00b7 4 rows&quot;},{&quot;s&quot;:0,&quot;n&quot;:25,&quot;x&quot;:102,&quot;y&quot;:350,&quot;label&quot;:&quot;LAB-001 \u00b7 25 rows&quot;},{&quot;s&quot;:1,&quot;n&quot;:1,&quot;x&quot;:94,&quot;y&quot;:1890,&quot;label&quot;:&quot;FRA-01 \u00b7 1 row&quot;},{&quot;s&quot;:1,&quot;n&quot;:4,&quot;x&quot;:58,&quot;y&quot;:1120,&quot;label&quot;:&quot;FRA-01 \u00b7 4 rows&quot;},{&quot;s&quot;:1,&quot;n&quot;:25,&quot;x&quot;:366,&quot;y&quot;:910,&quot;label&quot;:&quot;FRA-01 \u00b7 25 rows&quot;},{&quot;s&quot;:2,&quot;n&quot;:1,&quot;x&quot;:144,&quot;y&quot;:3710,&quot;label&quot;:&quot;LAB-003 \u00b7 1 row&quot;},{&quot;s&quot;:2,&quot;n&quot;:4,&quot;x&quot;:73,&quot;y&quot;:1190,&quot;label&quot;:&quot;LAB-003 \u00b7 4 rows&quot;},{&quot;s&quot;:2,&quot;n&quot;:50,&quot;x&quot;:179,&quot;y&quot;:490,&quot;label&quot;:&quot;LAB-003 \u00b7 50 rows&quot;}],&quot;pins&quot;:[5,3],&quot;x&quot;:&quot;Update one byte&quot;,&quot;y&quot;:&quot;Send with one retry&quot;}">
+<div class="row"><h2>Which layout costs less?</h2><button class="lg-restore">Reset</button></div>
+<p>Each point shows the number of rows per frame. Lower left costs less on both measures.</p>
+<div class="series-bar"><button class="series s0" data-series="0" aria-pressed="true"><i></i>LAB-001 <span>Terrain</span></button><button class="series s1" data-series="1" aria-pressed="true"><i></i>FRA-01 <span>Rotating bytes</span></button><button class="series s2" data-series="2" aria-pressed="true"><i></i>LAB-003 <span>Two bands</span></button><label><input class="lg-connect" type="checkbox" checked> Link layouts</label></div>
+<div class="chart" role="group" aria-label="Measured layouts in bytes">
+<div class="y-title">Send with one retry (bytes) ↑</div>
+<div class="lg-plot"><svg aria-hidden="true"></svg><div class="lg-dots"></div></div>
+<div class="x-title">Update one byte (bytes) →</div>
+<div class="lg-tip" hidden></div></div>
+<div class="hint">Hover or tap for values. Select two points to compare. Solid lines join layouts for one input. Dotted lines point to crowded measurements.</div>
+<div class="lg-comparison" aria-live="polite"></div>
+<details><summary>All measured values</summary><table>
+<thead><tr><th>Rows per frame</th><th>Update one byte</th><th>Send with one retry</th></tr></thead>
+<tbody><tr><td><button class="pick s0" data-index="0"><i></i>LAB-001 · 1 row</button></td><td>74 B</td><td>1,890 B</td></tr><tr><td><button class="pick s0" data-index="1"><i></i>LAB-001 · 4 rows</button></td><td>38 B</td><td>630 B</td></tr><tr><td><button class="pick s0" data-index="2"><i></i>LAB-001 · 25 rows</button></td><td>102 B</td><td>350 B</td></tr><tr><td><button class="pick s1" data-index="3"><i></i>FRA-01 · 1 row</button></td><td>94 B</td><td>1,890 B</td></tr><tr><td><button class="pick s1" data-index="4"><i></i>FRA-01 · 4 rows</button></td><td>58 B</td><td>1,120 B</td></tr><tr><td><button class="pick s1" data-index="5"><i></i>FRA-01 · 25 rows</button></td><td>366 B</td><td>910 B</td></tr><tr><td><button class="pick s2" data-index="6"><i></i>LAB-003 · 1 row</button></td><td>144 B</td><td>3,710 B</td></tr><tr><td><button class="pick s2" data-index="7"><i></i>LAB-003 · 4 rows</button></td><td>73 B</td><td>1,190 B</td></tr><tr><td><button class="pick s2" data-index="8"><i></i>LAB-003 · 50 rows</button></td><td>179 B</td><td>490 B</td></tr></tbody></table></details></section>
+<div class="details"><section><div class="step">01</div><h2>Why it happens</h2><p>A frame is a piece of the tile that can be decoded on its own. Small frames repeat headers and need a longer directory. Larger frames can make a small read, edit or retry move more data.</p></section>
+<section><div class="step">02</div><h2>Why it matters</h2><p>Measure the operation you expect to do most. A layout chosen for sending the data with a retry can be a poor choice for updating one byte.</p></section></div>
+<p class="scope"><strong>Where it stops</strong> · Byte costs for this synthetic protocol only. No physical I/O, latency, real loss rates or benefit on other data were measured.</p>
+<details><summary>How it was tested · FIELD-DELIVERY-REWRITE-03072</summary><p>Price one row, four rows and the whole input per independent frame. Verify exact decoding before and after an edit. One strict reversal within a fixture refutes the hypothesis. Ties give no directional evidence. Use synthetic terrain, rotating bytes and two stacked bands. Each frame has three header bytes, zlib level 6 and CRC32. The directory costs three bytes plus two per frame. Read the directory and the frame for row step modulo height. Flip the final high bit and write a new directory and final frame. Send each record in 64-byte payloads padded to 70 bytes including headers, repeating the largest data frame once.</p>
+<p>Synthetic 25 × 25, step 104. 6 reversals, 3 agreements and 0 ties. All layouts restored both inputs and the selected row exactly.</p>
+<code>athena replay FIELD-DELIVERY-REWRITE-03072</code>
+<p class="digest">Lab revision a0c90527822173cfc5f131e01d1c8a481818269d<br>
+Input identity 7a43a70b292bb66111d5f99ba8bfc51367ed7b889a25c43a7ac9e2bc04295830<br>Engine 001e9b1ad58bcb2d110611625943bb6eeeadd2b9384605c83e6bb1d91c9167be<br>
+Evidence 8e7bbdf63416d9bd76b8c12ee8b78b15f56660205033168fe900470ccec56270</p></details></article>
+<footer><span class="tag">Preliminary findings</span><a href="index.html">All discoveries</a>
+<a href="register.json" download>Discovery register</a></footer>
+<small>These synthetic findings have been replayed and are awaiting independent review.</small></main><script>"use strict";
+
+for (const panel of document.querySelectorAll('.layout[data-graph]')) {
+const $=sel=>panel.querySelector(sel), graph=JSON.parse(panel.dataset.graph);
+const plot=$('.lg-plot'), svg=$('.lg-plot svg'), dots=$('.lg-dots'), tip=$('.lg-tip'), chart=$('.chart');
+const series=[...panel.querySelectorAll('.series')], picks=[...panel.querySelectorAll('.pick')];
+const {points}=graph, fmt=n=>n.toLocaleString('en-US'), enabled=i=>series[i].getAttribute('aria-pressed')==='true';
+let pins=graph.pins.slice(), guides=[];
+function line(x1,y1,x2,y2,color,width=1){
+  const node=document.createElementNS(svg.namespaceURI,'line');
+  for(const [key,value] of Object.entries({x1,y1,x2,y2,stroke:color,'stroke-width':width}))node.setAttribute(key,value);
+  svg.append(node);
+  return node;
+}
+function ticks(axis,count){
+  const max=Math.max(...points.map(p=>p[axis])), size=max/count;
+  const power=10**Math.floor(Math.log10(size));
+  const step=Math.ceil(size/power*2)*power/2;
+  return Array.from({length:count+1},(_,i)=>i*step);
+}
+function hide(){
+  tip.hidden=true;
+  guides.forEach(l=>l.remove());
+  guides=[];
+}
+function show(p){
+  hide();
+  guides=[line(p.u,p.v,p.u,plot.clientHeight,'#d6f0e5'),line(0,p.v,p.u,p.v,'#d6f0e5')];
+  guides.forEach(l=>l.setAttribute('stroke-dasharray','3 4'));
+  tip.innerHTML='<b>'+p.label+' per frame</b>'+graph.x+' · '+fmt(p.x)+' B<br>'+graph.y+' · '+fmt(p.y)+' B';
+  tip.hidden=false;
+  tip.style.left=Math.max(0,Math.min(plot.offsetLeft+p.cx-tip.offsetWidth/2,chart.clientWidth-tip.offsetWidth))+'px';
+  const y=plot.offsetTop+p.cy;
+  tip.style.top=(y>tip.offsetHeight+20 ? y-tip.offsetHeight-19 : y+19)+'px';
+}
+function delta(n){
+  return '<td class="'+(n<0?'gain':n>0?'loss':'')+'">'+(n>0?'+':n<0?'−':'')+fmt(Math.abs(n))+' B</td>';
+}
+function compare(){
+  const [a,b]=pins.map(i=>points[i]);
+  for(const item of [...dots.children,...picks])item.setAttribute('aria-pressed',String(pins.includes(+item.dataset.index)));
+  let content='<table><thead><tr><th>Rows per frame</th><th>'+graph.x+'</th><th>'+graph.y+'</th></tr></thead><tbody>';
+  pins.forEach((i,j)=>{
+    const p=points[i];
+    content+='<tr class="s'+p.s+'"><td><i></i>'+(j?'B':'A')+' · '+p.label+'</td><td>'+fmt(p.x)+' B</td><td>'+fmt(p.y)+' B</td></tr>';
+  });
+  const match=b && a.s===b.s;
+  if(match)content+='<tr class="delta"><td>Change from A to B</td>'+delta(b.x-a.x)+delta(b.y-a.y)+'</tr>';
+  content+='</tbody></table>';
+  if(!b)content+='<p>Select '+(a?'a second point.':'two points to compare.')+'</p>';
+  else if(!match)content+='<p>Different inputs. Choose two points of the same colour to isolate the effect of frame size.</p>';
+  $('.lg-comparison').innerHTML=content;
+}
+function choose(i){
+  pins=pins.includes(i)?pins.filter(j=>j!==i):pins.length===2?[i]:[...pins,i];
+  compare();
+}
+function draw(){
+  hide();
+  svg.replaceChildren();
+  dots.replaceChildren();
+  const w=plot.clientWidth,h=plot.clientHeight,visible=points.filter(p=>enabled(p.s));
+  if(!w || !h)return;
+  const xt=ticks('x',w<440?3:6),yt=ticks('y',5);
+  const X=x=>x*w/xt.at(-1),Y=y=>h-y*h/yt.at(-1);
+  function grid(v,vertical){
+    const x=vertical?X(v):0,y=vertical?h:Y(v);
+    line(x,y,vertical?x:w,vertical?0:y,v?'#305858':'#84a6a0');
+    const t=document.createElementNS(svg.namespaceURI,'text');
+    t.setAttribute('x',vertical?x:-7);
+    t.setAttribute('y',vertical?h+17:y+4);
+    t.setAttribute('text-anchor',vertical?'middle':'end');
+    t.textContent=fmt(v);
+    svg.append(t);
+  }
+  xt.forEach(v=>grid(v,true));
+  yt.forEach(v=>grid(v,false));
+  for(const p of visible){p.u=X(p.x);p.v=Y(p.y)}
+  if($('.lg-connect').checked)series.forEach((button,s)=>{
+    const group=visible.filter(p=>p.s===s).sort((a,b)=>a.n-b.n);
+    const color=getComputedStyle(button).getPropertyValue('--tone');
+    group.slice(1).forEach((p,i)=>line(group[i].u,group[i].v,p.u,p.v,color,1.6).setAttribute('opacity','.68'));
+  });
+  // Spread overlapping touch targets. Anchor their leaders and guides at the measured positions.
+  const occupied=[];
+  for(const p of visible){
+    let x=p.u,y=p.v;
+    function free(a,b){return occupied.every(([u,v])=>Math.hypot(u-a,v-b)>=32)}
+    if(!free(x,y)){
+      const candidates=[];
+      for(let r=16;r<=128;r+=8)for(let i=0;i<16;i++){
+        const a=x+r*Math.cos(i*Math.PI/8),b=y+r*Math.sin(i*Math.PI/8);
+        if(a>=6 && a<=w-6 && b>=6 && b<=h-6 && free(a,b)
+          && visible.every(q=>q===p || Math.hypot(q.u-a,q.v-b)>=18))candidates.push([a,b]);
+      }
+      if(candidates.length){
+        [x,y]=candidates[0];
+        line(p.u,p.v,x,y,getComputedStyle(series[p.s]).getPropertyValue('--tone')).setAttribute('stroke-dasharray','2 2');
+        line(p.u-1,p.v,p.u+1,p.v,'#fff',4);
+      }
+    }
+    p.cx=x;p.cy=y;
+    occupied.push([x,y]);
+  }
+  for(const p of visible){
+    const i=points.indexOf(p),dot=document.createElement('button');
+    dot.className='dot s'+p.s;
+    dot.dataset.index=i;
+    dot.style.left=p.cx+'px';
+    dot.style.top=p.cy+'px';
+    dot.setAttribute('aria-label',p.label+' per frame. '+graph.x+' '+p.x+' bytes. '+graph.y+' '+p.y+' bytes.');
+    dot.innerHTML='<i></i><b>'+p.n+'</b>';
+    const offsets=[[0,-23],[0,23],[25,0],[-25,0],[21,-19],[-21,-19],[21,19],[-21,19]];
+    const [dx,dy]=offsets.find(([a,b])=>p.cx+a>=0 && p.cx+a<=w && p.cy+b>=0 && p.cy+b<=h
+      && occupied.every(([x,y])=>Math.abs(p.cx+a-x)>=21 || Math.abs(p.cy+b-y)>=17)) || offsets[0];
+    occupied.push([p.cx+dx,p.cy+dy]);
+    dot.lastChild.style.transform='translate('+dx+'px,'+dy+'px)';
+    dot.onmouseenter=dot.onfocus=()=>show(p);
+    dot.onmouseleave=dot.onblur=hide;
+    dot.onclick=()=>{choose(i);show(p)};
+    dot.onkeydown=e=>{if(e.key==='Escape')hide()};
+    dots.append(dot);
+  }
+  compare();
+}
+series.forEach((button,s)=>button.onclick=()=>{
+  if(enabled(s) && series.filter((_,i)=>enabled(i)).length===1){
+    series.forEach(b=>b.setAttribute('aria-pressed','true'));
+    draw();return;
+  }
+  button.setAttribute('aria-pressed',String(!enabled(s)));
+  pins=pins.filter(i=>enabled(points[i].s));
+  draw();
+});
+picks.forEach((button,i)=>button.onclick=()=>{
+  series[points[i].s].setAttribute('aria-pressed','true');
+  choose(i);
+  draw();
+});
+$('.lg-connect').onchange=draw;
+$('.lg-restore').onclick=()=>{
+  pins=graph.pins.slice();
+  series.forEach(item=>item.setAttribute('aria-pressed','true'));
+  $('.lg-connect').checked=true;
+  draw();
+};
+new ResizeObserver(draw).observe(plot);
+draw();
+}
+</script></html>
