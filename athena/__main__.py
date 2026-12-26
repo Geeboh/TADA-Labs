@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 
-from . import advisory, director, ledger, research, web, workspace, frontier
+from . import advisory, director, ledger, research, web, workspace, frontier, pages
 
 
 def show(data):
@@ -21,6 +21,8 @@ def cli():
     subs = p.add_subparsers(dest="command", required=True)
     for name in ("pause", "resume", "stop", "status", "history", "doctor", "checkpoint", "recover"):
         subs.add_parser(name)
+    site = subs.add_parser("pages", help="inspect the GitHub Pages publisher")
+    site.add_argument("--publish", action="store_true", help="refresh the public edition now")
     methods = subs.add_parser("methods", help="inspect the autonomous methods laboratory")
     methods.add_argument("--develop", action="store_true", help="queue one early generation, without waiting for exhaustion")
     launches = subs.add_parser("start")
@@ -129,6 +131,11 @@ def main():
             ledger.control(db, {"mode": {"pause": "paused", "resume": "running", "stop": "stopped"}[cmd]})
         elif cmd == "status":
             show(ledger.status(db, base))
+        elif cmd == "pages":
+            if args.publish and not pages.refresh(base):
+                show(pages.status(db))
+                return 2
+            show(pages.status(db))
         elif cmd == "methods":
             if args.develop:
                 frontier.commission(db, early=True)

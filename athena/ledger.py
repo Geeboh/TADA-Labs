@@ -5,7 +5,7 @@ import os
 import sqlite3
 import time
 
-from . import research as r, interests, editions, funding, trends, reflection, improvement, frontier
+from . import research as r, interests, editions, funding, trends, reflection, improvement, frontier, pages
 from .science import LABS
 from .workspace import PORTFOLIO, active
 
@@ -50,7 +50,7 @@ def connect(base):
 def initialize(base):
     db = connect(base)
     db.execute("PRAGMA journal_mode=WAL")
-    db.executescript(SCHEMA + reflection.SCHEMA + improvement.SCHEMA + frontier.SCHEMA)
+    db.executescript(SCHEMA + reflection.SCHEMA + improvement.SCHEMA + frontier.SCHEMA + pages.SCHEMA)
     slots = min(8, len(os.sched_getaffinity(0)))
     with db:
         db.execute("INSERT OR IGNORE INTO director VALUES(1,'stopped',?,60,?)", (slots, r.engine()))
@@ -286,7 +286,7 @@ def records(db, identity=None):
 
 def status(db, base):
     cfg = settings(db)
-    response = dict(cfg, interests=interests.flags(db), active=active(base), labs=[], pending=0, accepted=0, rejected=0)
+    response = dict(cfg, publication=pages.status(db), interests=interests.flags(db), active=active(base), labs=[], pending=0, accepted=0, rejected=0)
     for lab, entry in PORTFOLIO.items():
         info = dict(entry, lab=lab, cap=0, busy=0, cost=0, queued=0, done=0, failed=0, blocked="", running=[])
         if lab in ADAPTERS:

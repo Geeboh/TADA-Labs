@@ -281,6 +281,8 @@ An adopted policy applies to future assignments only. Running experiments keep t
 </section>
 <div class="lower">
 <section>
+<div class="row section"><a href="https://geeboh.github.io/TADA-Labs/athena/" rel="noreferrer" target="_blank">Public research activity ↗</a>
+<span class="muted" id="publication"></span></div>
 <div class="row section"><h2>Recent findings</h2><a class="more" href="/library/index.html">See all →</a></div>
 <p class="sub" id="reviews"></p>
 <div id="recent"></div>
@@ -451,6 +453,8 @@ function showTrial(trial) {
   return item;
 }
 function render(s) {
+  const site = s.publication;
+  if (site) put($("publication"),site.enabled ? site.status+(site.checked ? " · checked "+utc(site.checked)+" UTC" : "") : "Automatic publication off");
   const running = s.active && s.mode === "running";
   put($("state"),running ? "Running" : s.mode === "paused" ? "Paused" :
       s.active ? "Stopping" : s.mode === "stopped" ? "Stopped" : "Idle");

@@ -6,9 +6,11 @@ TADA Labs is an independent research, experimentation, and incubation project as
 
 ## ATHENA · Research Directorate
 
-[Run the director](docs/ATHENA.md) · [Try the first discoveries offline](docs/athena-library/index.html) · [Read the evidence](docs/ATHENA-IMPROVEMENT.md) · [OMP continuation](prompts/athena.md)
+[Public activity](https://geeboh.github.io/TADA-Labs/athena/) · [Reviewed trials](https://geeboh.github.io/TADA-Labs/athena/reviewed/) · [Run the director](docs/ATHENA.md) · [Try the first discoveries offline](docs/athena-library/index.html) · [Read the evidence](docs/ATHENA-IMPROVEMENT.md) · [OMP continuation](prompts/athena.md)
 
 ATHENA assigns falsifiable experiments to parallel workers in separate laboratory branches. Its Documentation Department maintains an interactive register. Evidence, user interests and historical results influence the next experiments. The live dashboard controls capacity, flags and lab activity. The [methods lab](docs/ATHENA.md#how-athena-develops-new-methods) invents and verifies new prediction rules and ways to challenge them, then sends successful pairs back to the labs. A separate improvement lab tests changes to future scheduling while research continues.
+
+Continuous mode checks for [public library updates](docs/ATHENA.md#public-library-updates) every 15 minutes. It shares aggregate activity and accepted synthetic trials. Set `ATHENA_PAGES=off` before launching for local-only research.
 
 To install and start in the background, use the [one-command installer](docs/ATHENA.md#install-and-start) from an existing checkout. For a foreground session in this revision with Python 3.12, Git and OMP Bash GitGuard enabled, run the following command and open the printed local URL.
 

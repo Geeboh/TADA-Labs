@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from . import ledger as l, research, workspace as w, editions, reflection, improvement, frontier
+from . import ledger as l, research, workspace as w, editions, reflection, improvement, frontier, pages
 
 WORKER = Path(__file__).with_name("worker.py")
 
@@ -151,7 +151,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None):
             l.event(db, "Director started")
         count = 0
         prepared, running = {}, {}
-        pending = edition = study = None
+        pending = edition = study = publication = None
         next_check = next_frontier = 0
         rendered, next_edition = -1, 0
         # Provisioning, experiments and documentation have independent lifetimes.
@@ -182,6 +182,9 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None):
                         ticket = improvement.due(db)
                         if ticket is not None:
                             study = setup.submit(improvement.study, base, ticket)
+                        elif (continuous and (publication is None or publication.done())
+                              and pages.due(db) and shutil.disk_usage(base).free >= 512 << 20):
+                            publication = setup.submit(pages.refresh, base)
                         next_check = time.monotonic() + 1
                     ready = {k for k, v in prepared.items() if v}
                     # Give the initial laboratories a common start and avoid consuming
