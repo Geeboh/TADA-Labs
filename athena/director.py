@@ -124,7 +124,7 @@ def prepare_ready(base, db, prepared, pending, setup):
             with db:
                 db.execute("UPDATE labs SET revision=?,blocked='' WHERE lab=?", (sha, lab))
                 reflection.success(db, lab, "")
-                l.event(db, f"{lab} ready · {sha[:12]}")
+                l.event(db, f"{lab} ready · {w.assigned_branch(base, lab)} · {sha[:12]}")
             prepared[lab] = tree
         except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
             with db:
@@ -138,7 +138,7 @@ def prepare_ready(base, db, prepared, pending, setup):
     return None
 
 
-def run(base, limit=None, continuous=False, start=True, shutdown=None):
+def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=None):
     with w.exclusive(base), closing(l.initialize(base)) as db:
         engine = l.settings(db)["engine"]
         if engine != research.engine():
@@ -158,6 +158,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None):
         # Provisioning, experiments and documentation have independent lifetimes.
         with (ThreadPoolExecutor(1) as setup, ThreadPoolExecutor(64) as workers,
               ThreadPoolExecutor(1) as editor):
+            if ready is not None:
+                ready.set()
             while True:
                 if shutdown and shutdown.is_set() and l.settings(db)["mode"] != "stopped":
                     l.control(db, {"mode": "stopped"})

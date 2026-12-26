@@ -26,6 +26,8 @@ class DashboardTests(unittest.TestCase):
         html = self.request("/").decode()
         self.assertNotIn("/*REPORT_STYLE*/", html)
         self.assertNotIn("__TOKEN__", html)
+        instance = json.loads(self.request("/api/status"))["instance"]
+        self.assertIn(f'next.instance !== "{instance}"', html)
         token = re.search(r'"X-Athena":"([0-9a-f]{64})"', html)[1]
         self.headers = {"Origin": self.origin, "X-Athena": token, "Content-Type": "application/json"}
 

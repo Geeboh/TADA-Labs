@@ -290,6 +290,7 @@ An adopted policy applies to future assignments only. Running experiments keep t
 </section>
 <section>
 <div class="row section"><h2>Activity</h2><span class="muted">Local time</span></div>
+<p class="sub" id="updates"></p>
 <div id="events"></div>
 </section>
 </div>
@@ -455,6 +456,9 @@ function showTrial(trial) {
 }
 function render(s) {
   const site = s.publication;
+  const update = s.updates;
+  if (update) put($("updates"), "Software updates · " + (update.enabled === false ? "Off" :
+    (update.result || "Automatic on managed runs") + (update.checked ? " · " + utc(update.checked) + " UTC" : "")));
   if (site) put($("publication"),site.enabled ? site.status+(site.checked ? " · checked "+utc(site.checked)+" UTC" : "") : "Automatic publication off");
   const running = s.active && s.mode === "running";
   put($("state"),running ? "Running" : s.mode === "paused" ? "Paused" :
@@ -520,6 +524,10 @@ async function poll() {
     if (!response.ok) throw new Error("Status unavailable");
     const next = await response.json();
     if (started !== generation) return;
+    if (next.instance && next.instance !== "__INSTANCE__") {
+      window.location.reload();
+      return;
+    }
     render(next);
     data = next;
     offline = false;

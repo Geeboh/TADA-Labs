@@ -1,0 +1,125 @@
+"""Run the managed updater against a disposable launcher and a real SQLite ledger."""
+from contextlib import closing, redirect_stdout
+from io import StringIO
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+from athena import ledger, maintenance as m
+
+OLD, NEW = "a" * 40, "b" * 40
+IP = "10.20.30.4"
+
+
+class MaintenanceTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(redirect_stdout(StringIO()))
+        self.base = root / ".runtime/athena"
+        self.versions = self.base / "versions"
+        self.current = self.versions / OLD / "athena-install"
+        self.target = self.versions / NEW / "athena-install"
+        self.link = root / "athena"
+        for path in (self.current, self.target):
+            path.parent.mkdir(parents=True)
+            path.touch()
+        self.link.symlink_to(self.current)
+        self.db = self.enterContext(closing(ledger.initialize(self.base)))
+        ledger.control(self.db, {"mode": "running"})
+        self.enterContext(m.w.exclusive(self.base))
+        m.write(self.base, "dashboard.url", f"http://{IP}:8789/")
+        self.app = runpy.run_path(str(Path(__file__).resolve().parents[1] / "athena-install"))
+        self.app.update(LINK=self.link, materialize=Mock(return_value=self.target), drain=Mock(),
+                        selected_address=Mock(return_value=IP), launch=Mock())
+        self.enterContext(patch.object(m.w, "ROOT", self.current.parent))
+        self.enterContext(patch.object(m.runpy, "run_path", return_value=self.app))
+        self.git = self.enterContext(patch.object(m.w, "git", return_value=NEW))
+        self.candidate = self.enterContext(patch.object(m.updates, "candidate", return_value=NEW))
+        self.doctor = self.enterContext(patch.object(subprocess, "run"))
+        self.scheduler = m.Scheduler(self.base)
+        self.session = self.scheduler.session
+
+    def test_default_automatic_preserves_lan_and_previous_release(self):
+        self.assertTrue(m.status(self.base)["enabled"])
+        m.upgrade(self.base, self.session)
+        self.candidate.assert_called_once_with(self.base.parent.parent, OLD)
+        self.assertEqual(self.doctor.call_args.args[0][-2:], ["doctor", "--read-only"])
+        self.app["drain"].assert_called_once_with(self.base, IP, managed=True)
+        self.app["launch"].assert_called_once_with(self.target.parent, self.base, IP, supervised=True)
+        self.assertEqual(self.link.resolve(), self.target)
+        self.assertEqual((self.versions / "previous").resolve(), self.current)
+        self.assertEqual(m.status(self.base)["result"], "Installed and resumed")
+
+    def test_no_checks_after_opt_out_pause_stop_or_session_change(self):
+        self.app["policy"](self.base, False)
+        self.app["policy"](self.base, False)
+        m.upgrade(self.base, self.session)
+        self.assertFalse(m.status(self.base)["enabled"])
+        self.app["policy"](self.base, True)
+        for mode in ("paused", "stopped"):
+            ledger.control(self.db, {"mode": mode})
+            m.upgrade(self.base, self.session)
+        ledger.control(self.db, {"mode": "running"})
+        self.scheduler.close()
+        m.upgrade(self.base, self.session)
+        self.candidate.assert_not_called()
+
+    def test_nothing_to_install_and_head_changed_during_staging(self):
+        self.candidate.return_value = None
+        m.upgrade(self.base, self.session)
+        self.app["materialize"].assert_not_called()
+        self.candidate.return_value = NEW
+        self.git.return_value = "c" * 40
+        m.upgrade(self.base, self.session)
+        self.app["drain"].assert_not_called()
+
+    def test_operator_can_cancel_during_checks(self):
+        for marker in ("shutdown", "updates.off"):
+            path = self.base / marker
+            self.doctor.side_effect = lambda *_a, **_kw: path.touch()
+            m.upgrade(self.base, self.session)
+            path.unlink()
+        self.doctor.side_effect = lambda *_a, **_kw: ledger.control(self.db, {"mode": "paused"})
+        m.upgrade(self.base, self.session)
+        self.assertEqual(self.doctor.call_count, 3)
+        self.app["drain"].assert_not_called()
+        self.assertEqual(self.link.resolve(), self.current)
+
+    def test_failure_to_qualify_cannot_stop_current_version(self):
+        for action in (self.app["materialize"], self.doctor):
+            action.side_effect = subprocess.CalledProcessError(1, ["check"])
+            with self.assertRaises(subprocess.CalledProcessError):
+                m.upgrade(self.base, self.session)
+            action.side_effect = None
+        self.app["drain"].assert_not_called()
+        self.assertFalse((self.base / "shutdown").exists())
+        self.assertEqual(self.link.resolve(), self.current)
+
+    def test_startup_failure_restores_old_and_quarantines_bad_build(self):
+        self.app["launch"].side_effect = [RuntimeError("test"), None]
+        previous = self.versions / "previous"
+        previous.symlink_to(self.versions / "earlier")
+        m.upgrade(self.base, self.session)
+        self.app["launch"].assert_called_with(self.current.parent, self.base, IP, supervised=True)
+        self.assertEqual(self.link.resolve(), self.current)
+        self.assertEqual(previous.resolve(), self.versions / "earlier")
+        self.assertIn("restored", m.status(self.base)["result"])
+        m.upgrade(self.base, self.session)
+        self.app["drain"].assert_called_once()
+
+    def test_schedule_only_one_child_and_opt_out_without_restart(self):
+        with patch.object(subprocess, "Popen") as spawn, patch.object(m.time, "monotonic", return_value=1):
+            self.scheduler.due = 0
+            self.scheduler.tick()
+            self.assertEqual(self.scheduler.due, 901)
+            self.assertTrue(spawn.call_args.kwargs["start_new_session"])
+            self.scheduler.due = 0
+            spawn.return_value.poll.return_value = None
+            self.scheduler.tick()
+            spawn.return_value.poll.return_value = 0
+            self.app["policy"](self.base, False)
+            self.scheduler.tick()
+            spawn.assert_called_once()
