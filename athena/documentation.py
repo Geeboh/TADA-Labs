@@ -147,7 +147,7 @@ def _trial(r, pages):
 <details><summary>Evidence and reproduction</summary>
 <p>These controls show recorded observations. Replay with Python 3.12 in the original ATHENA workspace.</p>
 <code>python3 -m athena replay {e(quote(r['id']))}</code>
-<span class="digest">Lab revision {e(r['revision'])}
+<span class="digest">Lab revision {e(r['revision'] or 'unrecorded')}
 Input identity · {source}
 Engine SHA-256 {e(r['engine'])}
 Evidence SHA-256 {e(r['digest'])}</span></details>
@@ -158,12 +158,39 @@ Evidence SHA-256 {e(r['digest'])}</span></details>
 
 
 def _question(rows, pages):
+    if "experiment" in rows[0] and len(rows) <= 6:
+        nav = ""
+        if len(rows) > 1:
+            links = "".join(f'<a href="#{r["page"].split("#")[1]}">Trial {e(str(r["case"]))}</a>' for r in rows)
+            nav = f'<nav class="examples" hidden>{links}<a href="#all">Compare all</a></nav>'
+        return nav + "".join(_trial(r, pages) for r in rows)
     options = "".join(f"""<option value="{r['page'].split('#')[1]}">Trial {e(str(r['case']))} · {STATES[r['review']]}
  · {e(r['result']['outcome'])}</option>""" for r in rows)
     return f"""<nav hidden><label>Explore {e(rows[0]['lab'])}<select id="trials">{options}
 <option value="all">Compare all trials</option></select></label><button>Reset</button></nav>
 {''.join(_trial(r, pages) for r in rows)}"""
 
+
+EXAMPLE_NAV = """
+const examples = document.querySelector(".examples");
+if (examples) {
+  const trials = document.querySelectorAll("article");
+  function display(){
+    const id = location.hash.slice(1);
+    const active = id==="all" || [...trials].some(t=>t.id===id) ? id : trials[0].id;
+    for (const t of trials) t.hidden = active!=="all" && t.id!==active;
+    for (const a of examples.children) a.setAttribute("aria-current",String(a.hash==="#"+active));
+  }
+  examples.hidden = false;
+  window.addEventListener("hashchange",()=>{display();window.scrollTo(0,0)});
+  display();
+}
+"""
+EXAMPLE_STYLE = """
+.examples{margin:18px 0 10px;gap:8px}
+.examples a{padding:9px 14px;border-radius:22px;border:1px solid var(--teal);font-size:14px;text-decoration:none}
+.examples a:hover,.examples a[aria-current=true]{background:#123b3c;color:#fffefa}
+"""
 
 TRIAL_NAV = """
 const select = document.getElementById("trials"), trials = document.querySelectorAll("article");
@@ -243,7 +270,11 @@ def build(records: Iterable[dict], *, reviewed_only: bool = False, interactive=F
             widget = graphs[trials[0]["id"]][0]
             for row in trials:
                 row["experiment"] = graphs[row["id"]][1]
-            script = TRIAL_NAV + SHOW_TRIAL + widget.SCRIPT
+            if len(trials) <= 6:
+                script = EXAMPLE_NAV + widget.SCRIPT
+                styles += EXAMPLE_STYLE
+            else:
+                script = TRIAL_NAV + SHOW_TRIAL + widget.SCRIPT
             styles += widget.CSS
         files[name] = _page(question, _question(trials, pages), script, styles, edition)
     return files

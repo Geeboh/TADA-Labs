@@ -68,6 +68,9 @@ def _edits(lab, rows):
 def _chart(points, start, aligned):
     """Use actual edit counts for spacing. Leave gaps between untested counts."""
     low, high = min(v for _, v in points), max(v for _, v in points)
+    flat = high == low
+    if flat:
+        low, high = low - 1, high + 1
     limit = points[-1][0]
     lines, dots = [], []
     for i, (k, size) in enumerate(points):
@@ -77,7 +80,9 @@ def _chart(points, start, aligned):
         lines.append(f'{"L" if join else "M"}{x:.3f},{y:.3f}')
         dots.append(f'<span class="pg-point{" pg-best" if i == start else ""}" '
                     f'style="left:{x:.3f}%;top:{y:.3f}%"></span>')
-    if aligned:
+    if flat:
+        legend = f"Unchanged · {points[0][1]:,} B"
+    elif aligned:
         legend = "Row boundary" if points[start][1] <= points[0][1] else "Largest row penalty"
     else:
         legend = "Largest drop" if start and points[start][1] < points[start-1][1] else "Selected step"

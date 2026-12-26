@@ -65,6 +65,15 @@ class PlaygroundTests(unittest.TestCase):
         self.assertIn("onpointermove", playground.SCRIPT)
         self.assertIn("onpointerdown", playground.SCRIPT)
 
+    def test_constant_cost_has_a_visible_flat_line_and_distinct_ticks(self):
+        result = research.investigate("LAB-001", research.sweep(4, 64))
+        panel = playground.panel(dict(result=result))
+        self.assertIn("Unchanged · 23 B", panel)
+        self.assertIn('class="pg-top">24', panel)
+        self.assertIn('class="pg-bottom">22', panel)
+        self.assertIn("M0.000,50.000 L6.250,50.000", panel)
+        self.assertNotIn("Largest drop", panel)
+
     def test_generated_rule_compares_with_best_measured_control(self):
         rows = [dict(label=label, raw=230, left=200, up=y, bytes=120)
                 for label, y in (("Clean", 150), ("Noisy", 220))]

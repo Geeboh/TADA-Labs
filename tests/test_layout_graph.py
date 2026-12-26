@@ -53,12 +53,15 @@ class LayoutGraphTests(unittest.TestCase):
 
     def test_review_keeps_evidence_and_interactive_examples(self):
         rows = [record("FIELD-ACCESS-STORAGE", n) for n in (1976, 1977)]
+        rows[0]["revision"] = None
         classic = documentation.build(rows, reviewed_only=True)
         files = dict(editions.emit(rows, reviewed=True))
         self.assertEqual(files["register.json"], classic["register.json"])
         name = next(k for k in files if k.startswith("q-"))
         self.assertEqual(files[name].count(b"data-graph="), 2)
-        self.assertNotIn(b"Choose a recorded case", files[name])
+        self.assertNotIn(b"<select", files[name])
+        self.assertIn(b"Compare all", files[name])
+        self.assertIn(b"Lab revision unrecorded", files[name])
         ids = re.findall(rb' id="([^"]+)"', files[name])
         self.assertEqual(len(ids), len(set(ids)))
 
