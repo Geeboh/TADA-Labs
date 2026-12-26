@@ -145,13 +145,22 @@ def run(lab, case):
         edited = science._fixture(fixture, n, step, 1)[0]
         inputs.append(sha256(data + edited).hexdigest())
         height = len(data) // n
-        for group in sorted({1, min(4, height), height}):
-            row = _measure(fixture, data, edited, n, step, group)
-            records.append(row)
-            cards.append(dict(label=f"{fixture} · {group} " + ("row" if group == 1 else "rows") + " per frame",
-                              before=f"{OBJECTIVES[a]} · {row[a]} B",
-                              after=f"{OBJECTIVES[b]} · {row[b]} B",
-                              interpretation="Compare each cost across layouts of this fixture. Lower is better."))
+        layouts = [_measure(fixture, data, edited, n, step, group)
+                   for group in sorted({1, min(4, height), height})]
+        records.extend(layouts)
+        for left, right in combinations(layouts, 2):
+            distance = (left[a]-right[a]) * (left[b]-right[b])
+            verdict = ("Each objective favours a different layout." if distance < 0 else
+                       "Both objectives favour the same layout." if distance > 0 else
+                       "At least one cost is tied.")
+            counts = f"{left['rows']} vs {right['rows']} rows per frame"
+            card = dict(label=f"{fixture} · {counts}",
+                        before=f"{left[a]} B", after=f"{right[a]} B",
+                        interpretation=f"For {OBJECTIVES[a]}, compare the two byte counts above. "
+                        f"For {OBJECTIVES[b]}, the same layouts cost {left[b]} B and {right[b]} B. "
+                        f"Lower is better. {verdict}")
+            cards.append((distance, card))
+    cards = [card for _, card in sorted(cards, key=lambda pair: pair[0])]
     comparisons = list(_directions(records, a, b))
     flips = sum(d < 0 for d in comparisons)
     same = sum(d > 0 for d in comparisons)

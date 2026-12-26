@@ -101,6 +101,28 @@ class PerformanceTests(unittest.TestCase):
         self.jobs(10, .25, lab="FRA-01")
         self.assertIsNone(improvement.due(self.db))  # old signal does not commission more studies
 
+    def test_unrelated_study_does_not_activate_sparse_workload_with_failed_attempt(self):
+        self.jobs(8, .25, lab="FRA-01", weight=1, slots=1)
+        self.jobs(8, .5, lab="FRA-01", weight=1, slots=1, start=50)
+        self.jobs(8, .125, start=30)
+        self.jobs(1, .125, start=100, failures=1)
+        improvement.assess(self.db, improvement.due(self.db), "rev")
+        self.assertEqual(improvement.policy(self.db), (0, {}))
+        self.assertIn("complete performance baseline", improvement.report(self.db)["runs"][0]["reason"])
+
+    def test_monitor_and_rollback_each_workload_across_unrelated_activations(self):
+        self.fast()
+        self.jobs(16, .125, lab="FRA-01", start=time.time()+1)
+        ticket = improvement.due(self.db)
+        improvement.assess(self.db, ticket, "rev")
+        self.assertEqual(improvement.policy(self.db), (2, {"LAB-001/2": 1, "FRA-01/2": 1}))
+        self.jobs(8, .5, slots=1, start=time.time()+100)
+        ticket = improvement.due(self.db)
+        improvement.assess(self.db, ticket, "rev")
+        self.assertEqual(improvement.policy(self.db), (3, {"FRA-01/2": 1}))
+        self.assertEqual([r[0] for r in self.db.execute("SELECT workload FROM reservation_watch")],
+                         ["FRA-01/2"])
+
     def test_gate_rejects_replay_that_delays_a_lab(self):
         self.jobs(16, 1.25)
         ticket = improvement.due(self.db)

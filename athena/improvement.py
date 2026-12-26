@@ -94,11 +94,18 @@ def assess(db, run_id, sha):
                            if c["post_activation"] and c["status"] == "regression"), None)
         if timeout:
             candidate = {}
+            db.execute("DELETE FROM reservation_watch")
             decision = "rolled back" if current else "retained"
             reason = "An unresolved timeout favours the original conservative reservations."
         elif regression:
-            candidate = json.loads(db.execute("SELECT previous FROM policies WHERE version=?",
-                                              (version,)).fetchone()[0])
+            key = f"{regression['lab']}/{regression['weight']}"
+            prior = db.execute("SELECT prior FROM reservation_watch WHERE workload=?", (key,)).fetchone()[0]
+            candidate = current.copy()
+            if prior is None:
+                candidate.pop(key, None)
+            else:
+                candidate[key] = prior
+            db.execute("DELETE FROM reservation_watch WHERE workload=?", (key,))
             decision = "rolled back"
             reason = f"{regression['lab']}/{regression['weight']} · {regression['reason']}"
         elif verdict["improved"]:
@@ -108,11 +115,15 @@ def assess(db, run_id, sha):
             before, after = (performance.replay(held, rules, slots, caps)
                              for rules in (current, candidate))
             verdict["replay"] = dict(before=before, after=after, slots=slots, caps=caps)
-            failures = any(c["after"]["failures"] and
-                           candidate.get(f"{c['lab']}/{c['weight']}", c["weight"]) !=
-                           current.get(f"{c['lab']}/{c['weight']}", c["weight"])
-                           for c in metrics["classes"])
-            if failures:
+            changed = {key for key in candidate if candidate[key] != current.get(key, int(key.rsplit("/", 1)[1]))}
+            observed = {f"{c['lab']}/{c['weight']}": c for c in metrics["classes"]}
+            watched = {r[0] for r in db.execute("SELECT workload FROM reservation_watch")}
+            # An unrelated performance signal can trigger a replay for a sparse class.
+            # Never change a class without a full, healthy, comparable baseline.
+            if changed - observed.keys() or any(not observed[key]["post_activation"] for key in changed & watched):
+                candidate = current
+                reason = "Wait for a complete performance baseline in every changed workload."
+            elif any(observed[key]["after"]["failures"] for key in changed):
                 candidate = current
                 reason = "Recent failed attempts in a changed workload. Keep current reservations."
             elif any(t > before["lab_finish_ms"][lab] for lab, t in after["lab_finish_ms"].items()):
@@ -128,8 +139,13 @@ def assess(db, run_id, sha):
                           f"to {after['slot_ms']:.1f} slot-ms. Monitor live outcomes.")
         if candidate != current:
             version += 1
+            activated = time.time()
+            if decision == "activated":
+                for key in changed:
+                    db.execute("INSERT OR REPLACE INTO reservation_watch VALUES(?,?,?,?)",
+                               (key, activated, current.get(key), dump(observed[key]["after"])))
             db.execute("INSERT INTO policies VALUES(?,?,?,?)",
-                       (version, dump(candidate), time.time(), dump(current)))
+                       (version, dump(candidate), activated, dump(current)))
         db.execute("""UPDATE improvements SET decision=?,reason=?,version=?,evidence=? WHERE rowid=?""",
                    (decision, reason, version, dump(verdict), run_id))
         db.execute("INSERT INTO events VALUES(?,?)", (time.time(), f"Improvement lab · {decision} · {reason}"))

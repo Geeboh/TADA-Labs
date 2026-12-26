@@ -6,6 +6,8 @@ from statistics import median
 
 WINDOW = 8
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS reservation_watch(
+    workload TEXT PRIMARY KEY, activated REAL, prior INTEGER, baseline TEXT);
 CREATE INDEX IF NOT EXISTS perf_workload ON trials(lab,weight,finished DESC,id DESC)
     WHERE finished>started AND allocated>0 AND state IN ('done','failed');
 CREATE INDEX IF NOT EXISTS perf_retries ON prior_attempts(lab,finished DESC);
@@ -65,25 +67,20 @@ def _signal(old, new, weight, reserved):
 
 
 def report(db, policy):
-    version, activated, prior = db.execute(
-        "SELECT version,time,previous FROM policies ORDER BY version DESC LIMIT 1").fetchone()
-    # After activation preserve the pre-change window, even if completions are rapid.
-    last = db.execute("""SELECT evidence FROM improvements
-        WHERE version=? AND decision='activated' ORDER BY rowid DESC LIMIT 1""", (version,)).fetchone()
-    saved = json.loads(last[0]).get("performance", {}) if last and last[0] else {}
-    baseline = {(c["lab"], c["weight"]): c["after"] for c in saved.get("classes", [])}
-    previous = json.loads(prior)
+    # Each change keeps its own starting point, even after unrelated activations.
+    watched = {key: (activated, json.loads(baseline)) for key, activated, baseline in db.execute(
+        "SELECT workload,activated,baseline FROM reservation_watch")}
     classes = []
     for lab, in db.execute("SELECT lab FROM labs ORDER BY lab"):
         for weight in (1, 2, 4):
             rows = _recent(db, lab, weight)
             key = f"{lab}/{weight}"
             reserved = policy.get(key, weight)
-            changed = previous.get(key, weight) != reserved
+            activated, baseline = watched.get(key, (0, None))
             post = [r for r in rows if r["started"] >= activated]
-            compare = changed and (lab, weight) in baseline and len(post) >= WINDOW
+            compare = baseline is not None and len(post) >= WINDOW
             if compare:
-                old, new = baseline[lab, weight], _metrics(post[:WINDOW])
+                old, new = baseline, _metrics(post[:WINDOW])
             elif len(rows) == 2*WINDOW:
                 old, new = _metrics(rows[WINDOW:]), _metrics(rows[:WINDOW])
             else:

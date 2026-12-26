@@ -41,7 +41,7 @@ def _saturated(db):
     """More parameter combinations may remain after every legacy protocol has run."""
     # The threshold separates searches when legacy work is still in flight.
     count = db.execute("""SELECT count(*) FROM (SELECT 1 FROM trials
-        WHERE state='done' AND number<? AND review!='rejected'
+        WHERE state='done' AND number<? AND review!='rejected' AND lab NOT GLOB 'FIELD-*'
         AND finished>coalesce((SELECT max(started) FROM trials WHERE lab=?),0)
         LIMIT 96)""", (OFFSET, LAB)).fetchone()[0]
     if count < 96:

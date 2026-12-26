@@ -148,6 +148,13 @@ class FrontierTests(unittest.TestCase):
         self.assertIsNone(frontier.commission(self.db))
         with self.db:
             self.db.execute("UPDATE trials SET state='done' WHERE lab='INV-LAB-003'")
+            self.db.execute("UPDATE trials SET state='queued' WHERE id='FRA-01-00001'")
+            self.db.execute("INSERT INTO labs(lab,cap) VALUES ('FIELD-ACCESS-STORAGE',4)")
+            self.db.execute("""INSERT INTO trials(id,lab,number,state,finished)
+                VALUES('FIELD-ACCESS-STORAGE-00024','FIELD-ACCESS-STORAGE',24,'done',1)""")
+        self.assertFalse(frontier._saturated(self.db))
+        with self.db:
+            self.db.execute("UPDATE trials SET state='done' WHERE id='FRA-01-00001'")
         self.assertTrue(frontier.commission(self.db))
         self.assertIsNotNone(ledger.claim(self.db, {"METHODS"}))
         self.assertIsNotNone(ledger.claim(self.db, {"LAB-001"}))

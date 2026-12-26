@@ -77,6 +77,9 @@ class FieldworkTests(TestCase):
     def test_reversal_replay_and_cross_field_nomination(self):
         case = research.sweep(16, 33)
         data = f.run(LAB, case)
+        card = data["cases"][0]
+        self.assertIn("vs", card["label"])
+        self.assertIn("different layout", card["interpretation"])
         self.assertEqual(data["outcome"], "Negative")
         self.assertGreater(data["reversals"], 0)
         self.assertEqual(data["agreements"] + data["ties"] + data["reversals"], 9)
