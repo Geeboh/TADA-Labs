@@ -142,9 +142,7 @@ def main():
                 raise ValueError("engine revision changed")
             if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise ValueError("ledger corruption")
-            if db.execute("SELECT 1 FROM method_rounds WHERE runtime!=?",
-                          (frontier.methods.engine(),)).fetchone():
-                raise ValueError("restore the recorded method engine")
+            frontier.check_runtime(db)
             for lab, revision in db.execute("SELECT lab,revision FROM labs WHERE revision!=''"):
                 if workspace.check_tree(base / "trees" / lab, lab) != revision:
                     raise ValueError(f"{lab} revision changed")

@@ -25,7 +25,8 @@ def _parents(db):
         FROM (SELECT * FROM trials WHERE lab='METHODS' AND state='done'
               AND review!='rejected' AND json_extract(result,'$.decision')='admitted'
               ORDER BY number DESC LIMIT 24) m JOIN trials c ON c.parent=m.id
-        GROUP BY m.id ORDER BY wins DESC, m.number DESC LIMIT 6""")
+              AND c.number=m.number AND c.lab IN (?,?,?)
+        GROUP BY m.id ORDER BY wins DESC, m.number DESC LIMIT 6""", LABS)
     parents = []
     for row in rows:
         result = json.loads(row["result"])
@@ -80,6 +81,13 @@ def _status(db, early=False):
     return "Methods covered" if outstanding and not early else "Ready to develop"
 
 
+def check_runtime(db):
+    runtime = methods.engine()
+    if db.execute("SELECT 1 FROM method_rounds WHERE runtime!=?", (runtime,)).fetchone():
+        raise ValueError("restore the recorded method engine")
+    return runtime
+
+
 def commission(db, early=False):
     """Called at idle under the director lock or explicitly to seed an early study."""
     from . import ledger
@@ -87,6 +95,9 @@ def commission(db, early=False):
         db.execute("BEGIN IMMEDIATE")
         if not early and ledger.settings(db)["mode"] != "running":
             return
+        if ledger.settings(db)["engine"] != research.engine():
+            raise ValueError("restore the recorded research engine")
+        runtime = check_runtime(db)
         status = _status(db, early)
         if status not in ("Ready to develop", "Methods covered"):
             if early:
@@ -103,7 +114,7 @@ def commission(db, early=False):
             methods.QUESTION, "Require novel behaviour, independent exact decoding, a held-out "
             "saving and a verified matched intervention.", 2)
         db.execute("INSERT INTO method_rounds VALUES(?,?,?,?,?)",
-                   (number, identity, methods.engine(), prior, research.dump(parents)))
+                   (number, identity, runtime, prior, research.dump(parents)))
         ledger.event(db, f"{identity} · {why} Developing new methods")
         return identity
 

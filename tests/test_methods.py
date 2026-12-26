@@ -50,6 +50,16 @@ class FrontierTests(unittest.TestCase):
         self.assertNotEqual(previous["program"], latest["program"])
         self.assertNotEqual(previous["expression"], latest["expression"])
         self.assertEqual(frontier.inputs(self.db, "METHODS", 100002)["parents"][0]["id"], generation)
+        # A descendant search is linked to its seed but earns no recipient credit.
+        parents = frontier._parents(self.db)
+        expected = {}
+        for parent in parents:
+            outcomes = self.db.execute("""SELECT json_extract(result,'$.outcome') FROM trials
+                WHERE parent=? AND lab!='METHODS'""", (parent["id"],))
+            expected[parent["id"]] = sum({"Positive": 2, "Mixed": 1, "Negative": 0}[r[0]] for r in outcomes)
+        self.assertEqual({row["id"]: row["wins"] for row in parents}, expected)
+        self.assertEqual([row["id"] for row in parents],
+                         sorted(expected, key=lambda key: (expected[key], key), reverse=True))
         self.assertEqual(director.replay(self.db, generation), dict(first,
             assigned=sorted(first["assigned"] + ["METHODS-100002"])))
         for lab in ledger.LABS:
@@ -65,6 +75,13 @@ class FrontierTests(unittest.TestCase):
         register = json.loads((library / "register.json").read_bytes())
         self.assertEqual(len(register["records"]), 14)
         self.assertEqual(sum(r["lab"] == "METHODS" for r in register["records"]), 2)
+        with patch.object(methods, "engine", return_value="changed"):
+            with self.assertRaisesRegex(ValueError, "method engine"):
+                director.run(self.base, limit=1)
+            self.assertEqual(ledger.settings(self.db)["mode"], "stopped")
+            with self.assertRaisesRegex(ValueError, "method engine"):
+                frontier.commission(self.db, early=True)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM method_rounds").fetchone()[0], 2)
 
     def test_pause_block_retry_and_full_budget_are_not_exhaustion(self):
         for mode in ("running", "paused", "stopped"):

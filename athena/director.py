@@ -143,6 +143,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None):
         engine = l.settings(db)["engine"]
         if engine != research.engine():
             raise ValueError("engine changed. Keep earlier evidence and run with its pinned revision")
+        frontier.check_runtime(db)
         l.recover(db)
         if start:
             l.control(db, {"mode": "running"})
