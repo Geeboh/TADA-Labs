@@ -215,6 +215,8 @@ def write(files, dest, check=False):
         if old.get("schema") != "bounded-library/1":
             raise ValueError("unrecognised library")
         owned = {"index.html", "catalog.json", *(r["slug"]+".html" for r in old["records"])}
+        if old.get("research_index") == "research.json":
+            owned.update(("research.json", "research.html"))
         if present - owned:
             raise ValueError("unowned files in output")
     for name, content in files.items():

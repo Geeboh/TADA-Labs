@@ -44,8 +44,8 @@ class LibraryTests(unittest.TestCase):
     def test_self_contained_pages_and_graph(self):
         index = Inspect(self.files["index.html"])
         records = self.catalog["records"]
-        self.assertEqual(set(index.links), self.files.keys()-{"catalog.json"})
-        self.assertEqual(len(records), len(self.files)-2)
+        self.assertEqual({s.split("#")[0] for s in index.links}, self.files.keys()-{"catalog.json", "research.json"})
+        self.assertEqual(len(records), len(self.files)-4)
         for r in records:
             data = self.files[r["slug"]+".html"]
             page = Inspect(data)

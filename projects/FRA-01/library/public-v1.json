@@ -1,0 +1,22 @@
+{
+  "aliases.html": "165338e45812b258cb1d8557ad4304824ec18a5be4b4b16cb3e088c54bbd6697",
+  "catalog.json": "04180af48a9e3b73f45a129675dfa3e0c43cb6bd32e9ec7907cb1c8f06a0999e",
+  "half-byte.html": "411ee898813ea23407deb9e1a9f1634230c5e1ea3c2bc4ab52b903a490aef909",
+  "hidden-cell.html": "24c82494f9bb3c475b168c6a6d8dfa09f325f2283fde48238fb6cd652af8017e",
+  "index.html": "2ca9c6198625d0558fe13c24f5f584c6fae43df862ad4f87f9b9901ba05757a5",
+  "integer-cost.html": "b8f735dbb62a9c21d0bee3dc618b6268814daf2d328d7326bb7a040d75266e86",
+  "invariance.html": "69d84d220bfcca64919ade1988ec188aba35c60ee1376851f8f8816ce8595dbd",
+  "mountain.html": "de6afeac0402e31b9abb591fa3fe1275f38f9bd26db878dd9cab320b82765f0a",
+  "offset.html": "d0f2a2cb10d9707d7dd600fef984f6617d9106e438809d35af3a07ae4f3fd415",
+  "old-reader.html": "514f324c8aac283f871f03eef6469169b906624c3a6260fa744d3b2a9eba3c95",
+  "pair-order.html": "888b4ada0429ee098a277a8b5ea7994c0233e8d868f9cfe2333818f8a57f9ff3",
+  "purpose.html": "370fcbc9f3959cee6193dab83358b939b6713d4fc770ae47ac36e9ba02eb13f5",
+  "repair-equations.html": "abdbcc1114b4f84091cb84bbae2673a7f9a8c95986d0aab572e3b0cc31d26dc1",
+  "repair-index.html": "4d7c3a0c7f9993b197cce37929cbfd1533ea186f750e79003cb920c007bb55b9",
+  "research.html": "696394c5ea175429fbb53733eb58547adcc2ad25b70e43ab5ad81a7184b64127",
+  "research.json": "77c2b016e62967184218494b440f9c4bfcf2af4315f45d0f6a568f51809eb703",
+  "residual.html": "95766f4d2d125ffe6856534f9f74c2c6b9acccaf2254e2ec6a1fd9bf821bb9a3",
+  "stride.html": "ecffa5fce8743307adb748e81b2d87b85728e7ac00f881fb6216bab5539ce713",
+  "swaps.html": "5162b1c0f0d5f039ec36cd3f01618c46c2120ea5c4db45185df25ccd4fca4e0a",
+  "two-observations.html": "29cfcee16d9b0ad7611e0adc3f5ada1586b86ff0651d2d653f4d3b974f234470"
+}

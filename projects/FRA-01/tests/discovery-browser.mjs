@@ -23,17 +23,35 @@ try {
   const tests = {
     async index() {
       const cards = page.locator('.card:visible');
-      assert.equal(await cards.count(), files.length - 1);
+      assert.equal(await cards.count(), files.length - 2);
       await page.fill('#search', 'half a byte');
-      assert.ok(await cards.count() > 0 && await cards.count() < files.length - 1);
+      assert.ok(await cards.count() > 0 && await cards.count() < files.length - 2);
       await page.fill('#search', 'zzzz-no-such-discovery');
       assert.equal(await cards.count(), 0);
       await check('library-count', /\b0\b/);
       await page.fill('#search', '');
       await select('outcome', {index: 1});
-      assert.ok(await cards.count() > 0 && await cards.count() < files.length - 1);
+      assert.ok(await cards.count() > 0 && await cards.count() < files.length - 2);
       await select('outcome', {index: 0});
-      assert.equal(await cards.count(), files.length - 1);
+      assert.equal(await cards.count(), files.length - 2);
+    },
+    async research() {
+      const rows=page.locator('#entries details:visible');
+      assert.equal(await rows.count(), 74);
+      await page.click('a[href="#tested"]');
+      await page.waitForFunction(()=>document.querySelectorAll('#entries details:not([hidden])').length===57);
+      await select('level','Pilot'); assert.equal(await rows.count(),49);
+      await click('clear');
+      await page.click('a[href="#underway"]');
+      await page.getByText(/No experiments were listed/).waitFor();
+      await page.click('a[href="#todo"]');
+      await page.waitForFunction(()=>document.querySelectorAll('#entries details:not([hidden])').length===17);
+      await select('project','LAB-F01');assert.equal(await rows.count(),13);
+      await page.fill('#query','F01-X');assert.equal(await rows.count(),1);
+      await page.click('#F01-X summary');await page.click('#F01-X a[href="#F01-X"]');
+      await page.waitForURL('**/research.html#F01-X');
+      assert.ok(await page.isVisible('#F01-X a[href="old-reader.html"]'));
+      await click('clear');
     },
     async swaps() {
       await check('total', /^5,384$/); await check('worse', /^7$/); await check('certain', /^32$/);
@@ -122,7 +140,7 @@ try {
       const id = file.slice(0, -5);
       console.log(width, id);
       await page.goto(new URL(file, base).href);
-      if (id !== 'index' && id !== 'half-byte') {
+      if (!['index','research','half-byte'].includes(id)) {
         assert.ok(await page.isVisible('#play'));
         assert.ok(await page.locator('#play :is(button,input,select)').count());
       }

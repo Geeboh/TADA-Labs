@@ -8,6 +8,16 @@ Open [discoveries/index.html](../discoveries/index.html) in a browser from a loc
 
 Try **Can one fax flip the verdict?** Choose the apparent win and add the source. Canterbury without the shared image goes from 6,705 B saved to 1,590 B extra. The full comparison rejected integration. **Who loses when a code improves?** lets you step through 280 swaps to see what the optimiser sacrificed.
 
+## Research index and GitHub Pages
+
+Open the [research index](../discoveries/research.html) to filter by status, programme or evidence level. Link directly to `research.html#tested`, `#underway`, `#todo` or an ID such as `#F01-X`. The two registers have 74 directions between them. A single discovery can help explain several directions.
+
+[research.py](research.py) reads the [FRA-01 register](../ROADMAP.md) and [LAB-F01 register](../../LAB-F01/ROADMAP.md). Measured and Pilot are tested at different depths. Open means the broader question remains to do. An experiment counts as underway only when a named current activity is recorded in the `underway` object of [research.json](research.json). Use its direction ID as the key and a brief, publicly shareable description as the value. Clear that entry once the work stops or finishes. Update the review date, evidence, related links and tests together. The index counts an active item once and preserves its evidence level. It is a dated snapshot.
+
+For public distribution, the dedicated `gh-pages` branch serves its root. GitHub Pages must be enabled for that source in [repository settings](https://github.com/Geeboh/TADA-Labs/settings/pages). The intended project URL is [geeboh.github.io/TADA-Labs/](https://geeboh.github.io/TADA-Labs/). Check the actual deployment before announcing it.
+
+Run `python3 -B -S -m library.pages` from FRA-01. It exports a fresh private directory containing only the generated static pages, two JSON indexes and a `.nojekyll` marker. [public-v1.json](public-v1.json) records the reviewed file digests. Never stage the repository root or runtime tree for Pages. A new edition requires reviewing the public text, controls, links and digests, then updating the publication manifest and testing again. Keep publication separate from generation. For an approved update, publish the verified directory contents as the complete next tree on the existing Pages branch with a checked parent. Verify the site and its research index over HTTPS. Preserve earlier editions in Git.
+
 ## Produce and check FRA-01 pages
 
 Use CPython 3.12 from `projects/FRA-01`.

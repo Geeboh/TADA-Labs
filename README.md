@@ -8,7 +8,7 @@ TADA Labs is an independent research, experimentation, and incubation project as
 
 Open [the interactive library](projects/FRA-01/discoveries/index.html) locally from the checkout or extracted archive. Change the data, test a boundary and follow the evidence. Start with [What survives half a byte?](projects/FRA-01/discoveries/half-byte.html)
 
-[Cross-project standard](docs/STD-BDL-01.md) · [Generate and verify pages](projects/FRA-01/library/README.md) · [Machine-readable catalogue](projects/FRA-01/discoveries/catalog.json)
+[Research index](projects/FRA-01/discoveries/research.html) · [Cross-project standard](docs/STD-BDL-01.md) · [Generate and verify pages](projects/FRA-01/library/README.md) · [Machine-readable catalogue](projects/FRA-01/discoveries/catalog.json)
 
 ## Founding project
 

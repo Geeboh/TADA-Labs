@@ -67,13 +67,45 @@ footer a{display:block;margin:6px 0}
 noscript{display:block;margin:12px 0}
 @media(max-width:720px){main{padding:0 17px 30px}.shelf,.check{grid-template-columns:1fr}.play,.card{padding:17px}.lede{font-size:16px}.filters{grid-template-columns:1fr 1fr;padding:14px;gap:10px}.filters label:first-child,.filters button{grid-column:1/-1}.filters>*{min-width:0}.controls,.metrics{gap:10px}.metrics{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}.brand,.tag,.step{font-size:11px}}
 @media print{body{background:white}button,.filters{display:none}*{print-color-adjust:exact}.play,.card{break-inside:avoid}}
+
+.jump{border-bottom:1px solid var(--line);padding:12px 0 17px;margin:-6px 0 18px}
+.jump a{text-decoration:none;font-size:14px;font-weight:650}
+.jump a:hover{text-decoration:underline}
+.jump .totals{display:flex;gap:16px;flex-wrap:wrap}
+.status{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:20px 0 14px}
+.status a{padding:13px 18px;border-radius:10px;background:#fffefa;border:1px solid var(--line);text-decoration:none}
+.status a strong{display:block;font:36px/1.1 Georgia,serif;color:inherit}
+.status a:hover{border-color:var(--teal)}
+.status a[aria-current=true]{background:#123b3c;color:#fff}
+@media(max-width:540px){.status{gap:6px}.status a{font-size:14px;padding:10px 8px}.status a strong{font-size:29px}}
+#entries{margin:8px 0 24px}
+#entries details{padding:3px 0}
+#entries summary{display:grid;grid-template-columns:90px 1fr auto;align-items:baseline;gap:12px;color:var(--ink);padding:13px 0;list-style:none}
+#entries summary::-webkit-details-marker{display:none}
+#entries summary:after{content:'+';grid-column:4;grid-row:1;color:var(--teal)}
+#entries details[open] summary:after{content:'−'}
+#entries .tag{letter-spacing:.025em}
+#entries .stage{color:var(--soft);font-size:13px;font-weight:500}
+#entries [data-stage=todo] .stage{color:var(--orange)}
+#entries .detail{padding:2px 0 16px 102px}
+#entries .detail a{display:block;margin:5px 0}
+#entries .detail .tag{margin-top:14px}
+#progress{color:var(--soft);margin:18px 0 10px}
+#how{margin-top:14px;font-size:14px;color:var(--soft)}
+@media(max-width:640px){
+ #entries summary{grid-template-columns:auto 1fr auto;gap:4px 12px}
+ #entries summary .name{grid-column:1/4;grid-row:2}
+ #entries summary:after{grid-column:3}
+ #entries .detail{padding-left:0}
+}
 </style>
 <main><header><a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>TADA Labs</a>
 <span class="tag">Bounded discoveries</span></header>
 <h1>Discovery library</h1>
 <p class="lede">Pick a question. Change the inputs and find the case where the answer changes.
 Every experiment works offline.</p>
-<form class="filters" role="search">
+<nav class="row jump" aria-label="Research overview"><a href="research.html">Research index →</a>
+<span class="totals"><a href="research.html#tested">57 tested</a><a href="research.html#underway">0 underway</a><a href="research.html#todo">17 to do</a></span></nav><form class="filters" role="search">
 <label>Search discoveries<input type="search" id="search" placeholder="Try a question or a project name"></label>
 <label>Topic<select id="topic"><option value="">All topics</option><option>Compression</option><option>Earlier answers</option><option>Invariance</option><option>Optimisation</option><option>Recovery</option></select></label>
 <label>Finding<select id="outcome"><option value="">All findings</option><option>Mixed</option><option>Negative</option><option>Positive</option></select></label>

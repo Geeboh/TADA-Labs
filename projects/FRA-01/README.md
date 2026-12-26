@@ -21,7 +21,7 @@ python3 -B -m unittest discover -s tests -v
 
 ## Play with the discoveries
 
-Open [discoveries/index.html](discoveries/index.html) locally. Each question has its own offline experiment, evidence and limits. The [generator guide](library/README.md) explains automatic publication into checked run directories, how to add a record and how to port the standard. Verify the tracked edition with `python3 -B -S -m library --check`.
+Open [discoveries/index.html](discoveries/index.html) locally. The [research index](discoveries/research.html) shows tested, underway and open work across FRA-01 and LAB-F01. Each question has its own offline experiment, evidence and limits. The [generator guide](library/README.md) explains automatic publication into checked run directories, how to add a record and how to port the standard. Verify the tracked edition with `python3 -B -S -m library --check`.
 
 [Verified historical campaign](evidence/fra01-campaign-v1.md) · [Why FRX was rejected](discoveries/residual.html) · [Current OMP handoff](../../prompts/fra-01.md)
 

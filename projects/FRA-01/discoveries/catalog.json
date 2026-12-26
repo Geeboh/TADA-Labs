@@ -329,6 +329,7 @@
       "why": "The LAB-001 query reads only valid cells inside its polygon. A complete copy of the input has to preserve every cell."
     }
   ],
+  "research_index": "research.json",
   "schema": "bounded-library/1",
   "sources": {
     "atlas": {

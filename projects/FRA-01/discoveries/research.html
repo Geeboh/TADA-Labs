@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Research index · TADA Labs</title>
+<style>:root{--paper:#f6f5ef;--ink:#112f33;--soft:#4a6265;--teal:#006f64;--pale:#d9eee5;--line:#cad4ce;--orange:#9a4609;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1030px;margin:auto;padding:0 34px 48px}
+a{color:var(--teal);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #d88031;outline-offset:4px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--ink);padding:19px 0}
+.brand,.tag,small,.step{font:600 12px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.brand{display:flex;gap:10px;align-items:center;text-decoration:none;color:var(--ink)}
+.logo{display:grid;grid-template-columns:repeat(4,7px);gap:2px}.logo i{width:7px;height:7px;background:var(--teal)}.logo i:nth-child(3n){background:#b4d6ca}
+.tag,.step{color:var(--teal)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.035em;line-height:1.09;text-wrap:balance}
+h1{font-size:clamp(40px,5.6vw,67px);margin:28px 0 12px}h2{font-size:clamp(26px,3.1vw,35px);margin:7px 0 12px}
+p{max-width:76ch}p+p{margin-top:10px}
+.lede{margin-bottom:24px;font-size:18px;max-width:73ch}
+.play{background:#123b3c;color:#fffefa;border-radius:14px;padding:24px 28px;font-variant-numeric:tabular-nums}
+.play .tag,.play output,.play strong{color:#9cead0}
+.play .tag{display:block;margin:0 0 11px}
+.play p{margin:13px 0 6px}
+.play .hint,.play small{color:#c1d9d1;font-size:13px}
+.play .grid{display:grid;gap:3px}
+.controls,.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:18px;margin:8px 0 16px}
+.metrics{margin:18px 0 12px;gap:12px}
+.metrics>div{padding:6px 0 6px 16px;border-left:2px solid #538584}
+.metrics strong{display:block;font:normal clamp(24px,3.2vw,34px)/1.15 Georgia,serif;letter-spacing:-.01em;overflow-wrap:anywhere}
+.metrics small{display:block;text-transform:none;letter-spacing:0;margin-top:3px}
+label{font-size:14px;font-weight:600;display:block}
+input,select,button{font:inherit;max-width:100%}
+input[type=range]{display:block;width:100%;margin:9px 0;min-height:22px}
+select,input[type=number],input[type=search]{background:#fffefa;color:var(--ink);border-radius:6px;padding:9px 10px;border:1px solid #adbeb9;width:100%;display:block;margin-top:6px}
+input,select,button{accent-color:#74dbb5}
+input[type=checkbox]{width:18px;height:18px;vertical-align:middle}
+button,summary,select,input[type=range]{cursor:pointer}
+button{background:transparent;color:inherit;border:1px solid #9dbab3;border-radius:22px;padding:7px 14px;font-size:14px;font-weight:600;margin:8px 3px 2px 0}
+button:hover,button[aria-pressed=true]{background:var(--pale);color:var(--ink)}
+.check{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;margin:28px 0 22px}
+.boundary{border-left:3px solid #bd7341;padding-left:20px}
+.boundary .tag,.Negative{color:var(--orange)}
+.finding{font:normal 24px/1.3 Georgia,serif;margin:9px 0}
+details{border-top:1px solid var(--line);padding:10px 0}
+summary{color:var(--teal);font-weight:650;padding:4px 0}
+details p{margin:8px 0}
+code,.digest{font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.digest{display:block;color:var(--soft);padding:7px 0}
+footer{margin-top:24px;border-top:1px solid var(--ink);padding-top:16px}
+footer a{display:block;margin:6px 0}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;align-items:end;gap:14px;padding:18px 22px;border-radius:12px;background:var(--pale)}
+.filters button{min-height:41px;margin:0}
+.shelf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{background:#fffefa;display:flex;flex-direction:column;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:21px 23px}
+.card:hover{border-color:var(--teal)}
+.card p{color:var(--soft);font-size:15px}
+.card h2{font-size:29px}
+.card .row{margin-bottom:8px}
+.card .open{color:var(--teal);margin-top:auto;padding-top:17px;font-weight:600;font-size:14px}
+.card:first-child{background:#123b3c;color:#fffefa}
+.card:first-child .tag,.card:first-child p,.card:first-child .open{color:#bde9d8}
+#library-count{margin:20px 0 10px;color:var(--soft)}
+noscript{display:block;margin:12px 0}
+@media(max-width:720px){main{padding:0 17px 30px}.shelf,.check{grid-template-columns:1fr}.play,.card{padding:17px}.lede{font-size:16px}.filters{grid-template-columns:1fr 1fr;padding:14px;gap:10px}.filters label:first-child,.filters button{grid-column:1/-1}.filters>*{min-width:0}.controls,.metrics{gap:10px}.metrics{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}.brand,.tag,.step{font-size:11px}}
+@media print{body{background:white}button,.filters{display:none}*{print-color-adjust:exact}.play,.card{break-inside:avoid}}
+
+.jump{border-bottom:1px solid var(--line);padding:12px 0 17px;margin:-6px 0 18px}
+.jump a{text-decoration:none;font-size:14px;font-weight:650}
+.jump a:hover{text-decoration:underline}
+.jump .totals{display:flex;gap:16px;flex-wrap:wrap}
+.status{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:20px 0 14px}
+.status a{padding:13px 18px;border-radius:10px;background:#fffefa;border:1px solid var(--line);text-decoration:none}
+.status a strong{display:block;font:36px/1.1 Georgia,serif;color:inherit}
+.status a:hover{border-color:var(--teal)}
+.status a[aria-current=true]{background:#123b3c;color:#fff}
+@media(max-width:540px){.status{gap:6px}.status a{font-size:14px;padding:10px 8px}.status a strong{font-size:29px}}
+#entries{margin:8px 0 24px}
+#entries details{padding:3px 0}
+#entries summary{display:grid;grid-template-columns:90px 1fr auto;align-items:baseline;gap:12px;color:var(--ink);padding:13px 0;list-style:none}
+#entries summary::-webkit-details-marker{display:none}
+#entries summary:after{content:'+';grid-column:4;grid-row:1;color:var(--teal)}
+#entries details[open] summary:after{content:'−'}
+#entries .tag{letter-spacing:.025em}
+#entries .stage{color:var(--soft);font-size:13px;font-weight:500}
+#entries [data-stage=todo] .stage{color:var(--orange)}
+#entries .detail{padding:2px 0 16px 102px}
+#entries .detail a{display:block;margin:5px 0}
+#entries .detail .tag{margin-top:14px}
+#progress{color:var(--soft);margin:18px 0 10px}
+#how{margin-top:14px;font-size:14px;color:var(--soft)}
+@media(max-width:640px){
+ #entries summary{grid-template-columns:auto 1fr auto;gap:4px 12px}
+ #entries summary .name{grid-column:1/4;grid-row:2}
+ #entries summary:after{grid-column:3}
+ #entries .detail{padding-left:0}
+}
+</style>
+<main><header><a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>TADA Labs</a>
+<span class="tag">FRA-01  /  LAB-F01</span></header><nav class="row" style="margin-top:18px"><a href="index.html">← 16 interactive discoveries</a>
+<span class="tag">Reviewed 27 December 2026</span></nav>
+<h1>Research index</h1>
+<p class="lede">Explore 74 research directions across the byte atlas and the fringe lab.
+Open a row to see what we tried, what remains open and which experiments you can play with.</p>
+<nav class="status" aria-label="Filter by status"><a href="#tested"><strong>57</strong>Tested</a><a href="#underway"><strong>0</strong>Underway</a><a href="#todo"><strong>17</strong>To do</a></nav>
+<form class="filters" role="search">
+<label>Search the index<input type="search" id="query" placeholder="Try a question, an ID or a topic"></label>
+<label>Programme<select id="project"><option value="">Both labs</option><option>FRA-01</option><option>LAB-F01</option></select></label>
+<label>Evidence<select id="level"><option value="">All levels</option><option>Measured</option><option>Pilot</option><option>Open</option></select></label>
+<button type="button" id="clear">Show all</button></form>
+<p id="how">The registers record 8 measured results and 49 limited pilots.
+Tested includes negative results. Underway requires a confirmed activity at the review date.
+To do covers open questions, even where a related example already exists.</p>
+<noscript>All directions are listed below. Enable JavaScript to filter them.</noscript>
+<p id="progress" role="status">74 research directions</p>
+<div id="entries"><details id="FRA-01A" data-stage="tested" data-project="FRA-01" data-level="Measured">
+<summary><span class="tag">FRA-01A</span><span class="name">Formal definition of the 8-bit information space</span>
+<span class="stage">Tested · Measured</span></summary>
+<div class="detail"><p>All 256 unsigned values, zero start state, modular arithmetic and unit operation costs. Keep the domain explicit in every comparison.</p><a href="#FRA-01A">Link to this direction</a></div></details><details id="FRA-01B" data-stage="tested" data-project="FRA-01" data-level="Measured">
+<summary><span class="tag">FRA-01B</span><span class="name">Mathematical primitive registry</span>
+<span class="stage">Tested · Measured</span></summary>
+<div class="detail"><p>Fifteen invertible primitives plus identity. Preserve stable IDs and compare new operations by the maps they add.</p><a href="#FRA-01B">Link to this direction</a></div></details><details id="FRA-01C" data-stage="tested" data-project="FRA-01" data-level="Measured">
+<summary><span class="tag">FRA-01C</span><span class="name">Representation enumeration engine</span>
+<span class="stage">Tested · Measured</span></summary>
+<div class="detail"><p>Evaluate all 241 programs of length zero to two on 256 bytes. Replay the 61,696 outputs before increasing the bound.</p><p class="tag">Related experiments</p><a href="invariance.html">What can an operation ignore? →</a><a href="#FRA-01C">Link to this direction</a></div></details><details id="FRA-01D" data-stage="tested" data-project="FRA-01" data-level="Measured">
+<summary><span class="tag">FRA-01D</span><span class="name">Canonicalisation and equivalence classes</span>
+<span class="stage">Tested · Measured</span></summary>
+<div class="detail"><p>Retain 197 distinct full maps and all 44 aliases. Test whether eliminating repeated evaluations affects cost or tie outcomes.</p><p class="tag">Related experiments</p><a href="repair-equations.html">Can an equation repair its neighbour? →</a><a href="aliases.html">Can simplification erase information? →</a><a href="#FRA-01D">Link to this direction</a></div></details><details id="FRA-01E" data-stage="tested" data-project="FRA-01" data-level="Measured">
+<summary><span class="tag">FRA-01E</span><span class="name">Symmetry and invariant discovery</span>
+<span class="stage">Tested · Measured</span></summary>
+<div class="detail"><p>Thirty rotation/reflection classes and 99 distinct GF(2)-affine maps. Test whether orientation metadata consumes any saving.</p><p class="tag">Related experiments</p><a href="invariance.html">What can an operation ignore? →</a><a href="hidden-cell.html">Does a hidden cell matter? →</a><a href="#FRA-01E">Link to this direction</a></div></details><details id="FRA-01F" data-stage="tested" data-project="FRA-01" data-level="Measured">
+<summary><span class="tag">FRA-01F</span><span class="name">Representation relationship graph</span>
+<span class="stage">Tested · Measured</span></summary>
+<div class="detail"><p>Enumerate 3,840 labelled edges and shortest witnesses from zero. Compare other starting states and charge their selection.</p><a href="#FRA-01F">Link to this direction</a></div></details><details id="FRA-01G" data-stage="tested" data-project="FRA-01" data-level="Pilot">
+<summary><span class="tag">FRA-01G</span><span class="name">Algebraic deduplication</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Whole-map equality removes duplicate search candidates. Measure sharing across blocks including identifiers, access and failure costs.</p><p class="tag">Related experiments</p><a href="aliases.html">Can simplification erase information? →</a><a href="#FRA-01G">Link to this direction</a></div></details><details id="FRA-01H" data-stage="tested" data-project="FRA-01" data-level="Measured">
+<summary><span class="tag">FRA-01H</span><span class="name">Transformation composition</span>
+<span class="stage">Tested · Measured</span></summary>
+<div class="detail"><p>Test every ordered pair, its inverse and cycle structure. Screen longer expressions for shorter equivalents before enlarging the decoder.</p><a href="#FRA-01H">Link to this direction</a></div></details><details id="FRA-01I" data-stage="tested" data-project="FRA-01" data-level="Measured">
+<summary><span class="tag">FRA-01I</span><span class="name">Minimal mathematical basis discovery</span>
+<span class="stage">Tested · Measured</span></summary>
+<div class="detail"><p>All 32,768 primitive subsets checked through eleven steps. Compare tied minima under description length, observed CPU cost and predictor utility.</p><a href="#FRA-01I">Link to this direction</a></div></details><details id="FRA-01J" data-stage="tested" data-project="FRA-01" data-level="Pilot">
+<summary><span class="tag">FRA-01J</span><span class="name">Computational cost modelling</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Separate unit steps, stored bytes, warm CPU and wall time. Calibrate cycles, memory traffic and energy on named hardware where available.</p><p class="tag">Related experiments</p><a href="integer-cost.html">Can one tiny value make a block bigger? →</a><a href="#FRA-01J">Link to this direction</a></div></details><details id="FRA-01K" data-stage="tested" data-project="FRA-01" data-level="Pilot">
+<summary><span class="tag">FRA-01K</span><span class="name">Representation search and optimisation</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Rank marginal discovery gains and replay on validation. Compare greedy additions with removals, replacements and the exhaustive byte-cost control.</p><p class="tag">Related experiments</p><a href="swaps.html">Who loses when a code improves? →</a><a href="#FRA-01K">Link to this direction</a></div></details><details id="FRA-01L" data-stage="todo" data-project="FRA-01" data-level="Open">
+<summary><span class="tag">FRA-01L</span><span class="name">Recursive and hierarchical representations</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Describe the atlas using its own repeated structure. Price the bootstrap, depth bound, expansion and complete independent reconstruction.</p><a href="#FRA-01L">Link to this direction</a></div></details><details id="FRA-01M" data-stage="tested" data-project="FRA-01" data-level="Pilot">
+<summary><span class="tag">FRA-01M</span><span class="name">Alternative information addressing</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Read an independent block at a supplied offset. Compare stored offsets, checkpoints and calculated addresses over a pinned query trace.</p><p class="tag">Related experiments</p><a href="half-byte.html">What survives half a byte? →</a><a href="mountain.html">Can we send the passes first? →</a><a href="purpose.html">Do earlier answers mean smaller files? →</a><a href="#FRA-01M">Link to this direction</a></div></details><details id="FRA-01N" data-stage="tested" data-project="FRA-01" data-level="Pilot">
+<summary><span class="tag">FRA-01N</span><span class="name">Emergent resilience investigation</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Corruption and truncation checks exercise explicit checksums. Compare with and without redundancy to isolate any intrinsic detection or recovery.</p><p class="tag">Related experiments</p><a href="two-observations.html">When do two bytes beat 128? →</a><a href="repair-equations.html">Can an equation repair its neighbour? →</a><a href="repair-index.html">Can an index repair its own data? →</a><a href="#FRA-01N">Link to this direction</a></div></details><details id="FRA-01O" data-stage="tested" data-project="FRA-01" data-level="Pilot">
+<summary><span class="tag">FRA-01O</span><span class="name">Novel lossless compressor</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>FRA1 tries exact, sparse, bitmap and packed predictions with raw fallback. Separate block selection gains from framing loss and external baselines.</p><p>The FRX candidate expanded both historical suites. It was rejected. FRA1 remains the control.</p><p class="tag">Related experiments</p><a href="residual.html">Can one fax flip the verdict? →</a><a href="purpose.html">Do earlier answers mean smaller files? →</a><a href="#FRA-01O">Link to this direction</a></div></details><details id="FRA-01P" data-stage="tested" data-project="FRA-01" data-level="Pilot">
+<summary><span class="tag">FRA-01P</span><span class="name">Reference decoder and correctness verification</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Independently implement the maps and decode frozen vectors. Extend exhaustive short-input, malformed-packet and cross-version checks.</p><p class="tag">Related experiments</p><a href="old-reader.html">Can a new reader speed up old files? →</a><a href="#FRA-01P">Link to this direction</a></div></details><details id="FRA-01Q" data-stage="tested" data-project="FRA-01" data-level="Pilot">
+<summary><span class="tag">FRA-01Q</span><span class="name">Comprehensive research instrumentation</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Record candidate errors, ties, cost gaps, winners, components, timings and trace overhead. Measure trace I/O and retention costs independently.</p><a href="#FRA-01Q">Link to this direction</a></div></details><details id="FRA-01R" data-stage="tested" data-project="FRA-01" data-level="Pilot">
+<summary><span class="tag">FRA-01R</span><span class="name">Standardised corpus benchmarking</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Use separate synthetic partitions and pinned historical corpora. Expand only with verified inputs, licences, overlap checks and declared controls.</p><p class="tag">Related experiments</p><a href="residual.html">Can one fax flip the verdict? →</a><a href="#FRA-01R">Link to this direction</a></div></details><details id="FRA-01S" data-stage="tested" data-project="FRA-01" data-level="Pilot">
+<summary><span class="tag">FRA-01S</span><span class="name">Automated secondary discovery</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Use discovery-block alternatives to propose local bank changes. Mine co-occurring primitives and recurring residuals for a new falsifiable hypothesis.</p><p class="tag">Related experiments</p><a href="stride.html">Will the rhythm repeat? →</a><a href="#FRA-01S">Link to this direction</a></div></details><details id="FRA-01T" data-stage="tested" data-project="FRA-01" data-level="Pilot">
+<summary><span class="tag">FRA-01T</span><span class="name">Negative results and anomaly analysis</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Preserve rejected IDs and expansion cases. Reduce each anomaly to a replayable fixture with a plausible cause and a counterexample.</p><p class="tag">Related experiments</p><a href="residual.html">Can one fax flip the verdict? →</a><a href="#FRA-01T">Link to this direction</a></div></details><details id="FRA-01U" data-stage="tested" data-project="FRA-01" data-level="Pilot">
+<summary><span class="tag">FRA-01U</span><span class="name">Cross-corpus relationship discovery</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Check exact overlap before interpreting results. Compare per-family gains, losses and rankings on unrelated sources without feeding test scores back into selection.</p><p class="tag">Related experiments</p><a href="residual.html">Can one fax flip the verdict? →</a><a href="#FRA-01U">Link to this direction</a></div></details><details id="FRA-01V" data-stage="todo" data-project="FRA-01" data-level="Open">
+<summary><span class="tag">FRA-01V</span><span class="name">Retroactive mathematical optimisation</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Replay an old packet with its original decoder. Encode a separate candidate, verify equality and include migration work, temporary space and rollback costs.</p><p>One replacement reader was tested. The full migration and rollback comparison remains open.</p><p class="tag">Related experiments</p><a href="old-reader.html">Can a new reader speed up old files? →</a><a href="#FRA-01V">Link to this direction</a></div></details><details id="FRA-01W" data-stage="todo" data-project="FRA-01" data-level="Open">
+<summary><span class="tag">FRA-01W</span><span class="name">Scaling beyond 8 bits</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Compare composed byte rules against a bounded 16-bit control, including cross-byte carry and byte order. Keep wider-domain claims separate.</p><p>The ordered-pair study covered one 16-bit domain. More general rules for carrying and byte order remain open.</p><p class="tag">Related experiments</p><a href="pair-order.html">Can nine bits compare two bytes? →</a><a href="#FRA-01W">Link to this direction</a></div></details><details id="FRA-01X" data-stage="tested" data-project="FRA-01" data-level="Pilot">
+<summary><span class="tag">FRA-01X</span><span class="name">Reproducibility and independent verification</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Cross-check bit-parallel coverage by ordinary set traversal. Repeat the frozen experiment in a second clean environment and explain any discrepancies.</p><a href="#FRA-01X">Link to this direction</a></div></details><details id="FRA-01Y" data-stage="todo" data-project="FRA-01" data-level="Open">
+<summary><span class="tag">FRA-01Y</span><span class="name">Distributed mathematical discovery</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Partition a finite search into reproducible local shards. Reject duplicate or missing work, replay contributions and compare with a single-worker result before considering distribution.</p><p>The adjacent-observation study tested placement. The distributed search experiment remains open.</p><a href="#FRA-01Y">Link to this direction</a></div></details><details id="FRA-01Z" data-stage="tested" data-project="FRA-01" data-level="Pilot">
+<summary><span class="tag">FRA-01Z</span><span class="name">Cross-project knowledge transfer and publication</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Record evidence and proposed recipients under STD-KTR-01. Track recipient replay and rejection. External publication needs appropriate permission.</p><p>The first edition has 16 playable discoveries, including negative results. Adoption by other projects is a separate question.</p><a href="#FRA-01Z">Link to this direction</a></div></details><details id="F01-A" data-stage="todo" data-project="LAB-F01" data-level="Open">
+<summary><span class="tag">F01-A</span><span class="name">Symbolic regression of terrain and imagery</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Compare piecewise surfaces plus exact residuals against a raw predictor.</p><a href="#F01-A">Link to this direction</a></div></details><details id="F01-B" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-B</span><span class="name">Canonical mathematical expression graphs</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Full maps and aliases in the byte atlas. Test larger shared graphs separately.</p><p class="tag">Related experiments</p><a href="aliases.html">Can simplification erase information? →</a><a href="#F01-B">Link to this direction</a></div></details><details id="F01-C" data-stage="todo" data-project="LAB-F01" data-level="Open">
+<summary><span class="tag">F01-C</span><span class="name">Cross-dataset mathematical factoring</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Register layers and preserve each source&#x27;s disagreement residual.</p><a href="#F01-C">Link to this direction</a></div></details><details id="F01-D" data-stage="todo" data-project="LAB-F01" data-level="Open">
+<summary><span class="tag">F01-D</span><span class="name">Adaptive intrinsic coordinate systems</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Compare a river-relative frame with a Cartesian grid and charge inverse maps.</p><a href="#F01-D">Link to this direction</a></div></details><details id="F01-E" data-stage="todo" data-project="LAB-F01" data-level="Open">
+<summary><span class="tag">F01-E</span><span class="name">Recursive and fractal representation</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Impose depth and resource bounds, charge exact corrections.</p><a href="#F01-E">Link to this direction</a></div></details><details id="F01-F" data-stage="todo" data-project="LAB-F01" data-level="Open">
+<summary><span class="tag">F01-F</span><span class="name">Arithmetic circuit minimization</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Compare operation count with end-to-end evaluation cost.</p><a href="#F01-F">Link to this direction</a></div></details><details id="F01-G" data-stage="todo" data-project="LAB-F01" data-level="Open">
+<summary><span class="tag">F01-G</span><span class="name">Implicit neural representations</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Charge model, runtime, training and exact corrections on isolated fixtures.</p><a href="#F01-G">Link to this direction</a></div></details><details id="F01-H" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-H</span><span class="name">Exact mathematical correction residuals</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>FRA1 packet replay. Cross-check special values and masks in terrain work.</p><p class="tag">Related experiments</p><a href="residual.html">Can one fax flip the verdict? →</a><a href="#F01-H">Link to this direction</a></div></details><details id="F01-I" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-I</span><span class="name">Mathematical query execution</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Compare byte prefixes with fixed and adaptive raw probes.</p><p class="tag">Related experiments</p><a href="half-byte.html">What survives half a byte? →</a><a href="#F01-I">Link to this direction</a></div></details><details id="F01-J" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-J</span><span class="name">Analytical statistics and derivatives</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Tile means and gradients. Distinguish discrete samples, continuous integrals and masks.</p><p class="tag">Related experiments</p><a href="offset.html">What survives a missing height offset? →</a><a href="#F01-J">Link to this direction</a></div></details><details id="F01-K" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-K</span><span class="name">Constraint-assisted recovery</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Exact sums, surviving seeds, lost rectangles and ambiguity witnesses.</p><p class="tag">Related experiments</p><a href="repair-index.html">Can an index repair its own data? →</a><a href="#F01-K">Link to this direction</a></div></details><details id="F01-L" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-L</span><span class="name">Mathematical progressive transmission</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Price query-first rounds against a separate answer index.</p><p class="tag">Related experiments</p><a href="purpose.html">Do earlier answers mean smaller files? →</a><a href="#F01-L">Link to this direction</a></div></details><details id="F01-M" data-stage="todo" data-project="LAB-F01" data-level="Open">
+<summary><span class="tag">F01-M</span><span class="name">Equality saturation and algebraic rewriting</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Search only validated rewrite rules with explicit preconditions.</p><a href="#F01-M">Link to this direction</a></div></details><details id="F01-N" data-stage="todo" data-project="LAB-F01" data-level="Open">
+<summary><span class="tag">F01-N</span><span class="name">Mixed symbolic and numerical representations</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Evaluate exact integer blocks plus opaque exceptions and symbolic models.</p><a href="#F01-N">Link to this direction</a></div></details><details id="F01-O" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-O</span><span class="name">Universal mathematical primitive library</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Stable FRA1 primitives. Broader reuse requires conformance tests.</p><a href="#F01-O">Link to this direction</a></div></details><details id="F01-P" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-P</span><span class="name">Mathematical representation of topology and graphs</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Compare a reduced minimax forest with independent flood fills.</p><p class="tag">Related experiments</p><a href="mountain.html">Can we send the passes first? →</a><a href="#F01-P">Link to this direction</a></div></details><details id="F01-Q" data-stage="todo" data-project="LAB-F01" data-level="Open">
+<summary><span class="tag">F01-Q</span><span class="name">Mathematical representation of temporal changes</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Price a shared model across dates with separate change witnesses.</p><a href="#F01-Q">Link to this direction</a></div></details><details id="F01-R" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-R</span><span class="name">Automatic discovery of optimal representation</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Bounded exhaustive search and local swaps. No global optimum claimed.</p><p class="tag">Related experiments</p><a href="swaps.html">Who loses when a code improves? →</a><a href="#F01-R">Link to this direction</a></div></details><details id="F01-S" data-stage="todo" data-project="LAB-F01" data-level="Open">
+<summary><span class="tag">F01-S</span><span class="name">Direct execution of compressed mathematics</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Measure queries on actual framed data, including metadata and I/O.</p><a href="#F01-S">Link to this direction</a></div></details><details id="F01-T" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-T</span><span class="name">Joint mathematical optimization</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Retain per-query gains and regressions alongside total damage.</p><p class="tag">Related experiments</p><a href="swaps.html">Who loses when a code improves? →</a><a href="#F01-T">Link to this direction</a></div></details><details id="F01-U" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-U</span><span class="name">Emergent mathematical property discovery</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Observe changes to unoptimised queries and one-bit sensitivity.</p><p class="tag">Related experiments</p><a href="swaps.html">Who loses when a code improves? →</a><a href="#F01-U">Link to this direction</a></div></details><details id="F01-V" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-V</span><span class="name">Representation-native resilience</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Compare known erasures, undetected flips and independent repair.</p><p class="tag">Related experiments</p><a href="repair-equations.html">Can an equation repair its neighbour? →</a><a href="#F01-V">Link to this direction</a></div></details><details id="F01-W" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-W</span><span class="name">Future-compatible mathematical semantics</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Preserve standalone FRA1 vectors and a typed arithmetic contract.</p><p class="tag">Related experiments</p><a href="old-reader.html">Can a new reader speed up old files? →</a><a href="#F01-W">Link to this direction</a></div></details><details id="F01-X" data-stage="todo" data-project="LAB-F01" data-level="Open">
+<summary><span class="tag">F01-X</span><span class="name">Retroactive optimization without data rewriting</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Replace an evaluator on unchanged bytes, then verify results and cost.</p><p>An experimental reader reproduced 226 packets but ran more slowly. The wider question of improving archived data remains open.</p><p class="tag">Related experiments</p><a href="old-reader.html">Can a new reader speed up old files? →</a><a href="#F01-X">Link to this direction</a></div></details><details id="F01-Y" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-Y</span><span class="name">Verified mathematical identity libraries</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Independently reproduce all finite map equalities and retain aliases.</p><p class="tag">Related experiments</p><a href="aliases.html">Can simplification erase information? →</a><a href="#F01-Y">Link to this direction</a></div></details><details id="F01-Z" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-Z</span><span class="name">Multi-objective algebraic rewriting</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Optimise cell damage at fixed answers, keeping adverse cases.</p><p class="tag">Related experiments</p><a href="swaps.html">Who loses when a code improves? →</a><a href="#F01-Z">Link to this direction</a></div></details><details id="F01-AA" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AA</span><span class="name">Automatic mathematical property inference</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Infer preserved observations under every declared transform.</p><p class="tag">Related experiments</p><a href="invariance.html">What can an operation ignore? →</a><a href="#F01-AA">Link to this direction</a></div></details><details id="F01-AB" data-stage="todo" data-project="LAB-F01" data-level="Open">
+<summary><span class="tag">F01-AB</span><span class="name">Proof-carrying mathematical representations</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Attach independently checkable equivalence or bound witnesses, charge verification.</p><a href="#F01-AB">Link to this direction</a></div></details><details id="F01-AC" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AC</span><span class="name">Cross-domain mathematical discovery transfer</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>LAB-001 query replay and data-free transfer register.</p><p class="tag">Related experiments</p><a href="hidden-cell.html">Does a hidden cell matter? →</a><a href="#F01-AC">Link to this direction</a></div></details><details id="F01-AD" data-stage="todo" data-project="LAB-F01" data-level="Open">
+<summary><span class="tag">F01-AD</span><span class="name">Mathematical representation longevity</span>
+<span class="stage">To do</span></summary>
+<div class="detail"><p>Rebuild a reference evaluator from its specification in a second environment.</p><a href="#F01-AD">Link to this direction</a></div></details><details id="F01-AE" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AE</span><span class="name">Numerical stability-aware expression selection</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Exact dyadic reference. Test rounding-order changes and range failures.</p><p class="tag">Related experiments</p><a href="integer-cost.html">Can one tiny value make a block bigger? →</a><a href="#F01-AE">Link to this direction</a></div></details><details id="F01-AF" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AF</span><span class="name">Discovery of secondary uses for failed mathematical models</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Use failed compression and lost parity as new query and compatibility tests.</p><p class="tag">Related experiments</p><a href="residual.html">Can one fax flip the verdict? →</a><a href="#F01-AF">Link to this direction</a></div></details><details id="F01-AG" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AG</span><span class="name">Query-preserving mathematical representations</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Protect crossing and open count while swapping code assignments.</p><p class="tag">Related experiments</p><a href="half-byte.html">What survives half a byte? →</a><a href="#F01-AG">Link to this direction</a></div></details><details id="F01-AH" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AH</span><span class="name">Information addressing through mathematical ordering</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Unrank signed differences across all 65,536 byte pairs.</p><p class="tag">Related experiments</p><a href="pair-order.html">Can nine bits compare two bytes? →</a><a href="#F01-AH">Link to this direction</a></div></details><details id="F01-AI" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AI</span><span class="name">Automatic invariance discovery</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Sweep transformations and include a sensitive negative control.</p><p class="tag">Related experiments</p><a href="invariance.html">What can an operation ignore? →</a><a href="#F01-AI">Link to this direction</a></div></details><details id="F01-AJ" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AJ</span><span class="name">Functional resilience under partial information loss</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Lose a vertical offset, compare local and seam gradients.</p><p class="tag">Related experiments</p><a href="offset.html">What survives a missing height offset? →</a><a href="#F01-AJ">Link to this direction</a></div></details><details id="F01-AK" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AK</span><span class="name">Mathematical independence-aware distribution</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Adjacent observations versus all even positions.</p><p class="tag">Related experiments</p><a href="two-observations.html">When do two bytes beat 128? →</a><a href="#F01-AK">Link to this direction</a></div></details><details id="F01-AL" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AL</span><span class="name">Dual-purpose query and recovery structures</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Compare tile and line sums against explicit parity.</p><p class="tag">Related experiments</p><a href="repair-index.html">Can an index repair its own data? →</a><a href="#F01-AL">Link to this direction</a></div></details><details id="F01-AM" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AM</span><span class="name">Secondary information carried by equivalent representations</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Encode neighbouring recovery information through equivalent IDs and test normalisation.</p><p class="tag">Related experiments</p><a href="repair-equations.html">Can an equation repair its neighbour? →</a><a href="#F01-AM">Link to this direction</a></div></details><details id="F01-AN" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AN</span><span class="name">Topological and connectivity-first representation</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Preserve passes and terminal thresholds across tiles.</p><p class="tag">Related experiments</p><a href="mountain.html">Can we send the passes first? →</a><a href="#F01-AN">Link to this direction</a></div></details><details id="F01-AO" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AO</span><span class="name">Mathematical uncertainty factoring</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Shared offsets and missing-column envelopes. Keep unknowns explicit.</p><p class="tag">Related experiments</p><a href="mountain.html">Can we send the passes first? →</a><a href="offset.html">What survives a missing height offset? →</a><a href="#F01-AO">Link to this direction</a></div></details><details id="F01-AP" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AP</span><span class="name">Automatic discovery of unnecessary computation</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Change masked values and test affected observations before skipping work.</p><p class="tag">Related experiments</p><a href="hidden-cell.html">Does a hidden cell matter? →</a><a href="#F01-AP">Link to this direction</a></div></details><details id="F01-AQ" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AQ</span><span class="name">Purpose-specific information compilation</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Derive exact code maps, prefix tables and connectivity views from the same sources.</p><p class="tag">Related experiments</p><a href="purpose.html">Do earlier answers mean smaller files? →</a><a href="#F01-AQ">Link to this direction</a></div></details><details id="F01-AR" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AR</span><span class="name">Cross-representation structural discovery</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Test bounded stride hypotheses on adjacent disjoint windows.</p><p class="tag">Related experiments</p><a href="stride.html">Will the rhythm repeat? →</a><a href="#F01-AR">Link to this direction</a></div></details><details id="F01-AS" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AS</span><span class="name">Mathematical optimisation of damage propagation</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Evaluate every nonempty flip set and retain per-mask regressions.</p><p class="tag">Related experiments</p><a href="swaps.html">Who loses when a code improves? →</a><a href="#F01-AS">Link to this direction</a></div></details><details id="F01-AT" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AT</span><span class="name">Progressive transmission of mathematical certainty</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Verify earliest certain answer and ambiguity at every prefix.</p><p class="tag">Related experiments</p><a href="half-byte.html">What survives half a byte? →</a><a href="#F01-AT">Link to this direction</a></div></details><details id="F01-AU" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AU</span><span class="name">Representation-driven discovery of new operations</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Reuse the same ordering for every signed-difference threshold.</p><p class="tag">Related experiments</p><a href="pair-order.html">Can nine bits compare two bytes? →</a><a href="#F01-AU">Link to this direction</a></div></details><details id="F01-AV" data-stage="tested" data-project="LAB-F01" data-level="Pilot">
+<summary><span class="tag">F01-AV</span><span class="name">Automatic extraction of reusable mathematical knowledge</span>
+<span class="stage">Tested · Pilot</span></summary>
+<div class="detail"><p>Replayable invariants, failures, witnesses and candidate recipients.</p><a href="#F01-AV">Link to this direction</a></div></details></div>
+<footer><a href="index.html">← Discovery library</a><a href="research.json">Research index · JSON</a></footer>
+</main><script>
+const controls=document.querySelector('form'), rows=[...document.querySelectorAll('#entries details')];
+const tabs=[...document.querySelectorAll('.status a')], progress=document.getElementById('progress');
+const field=id=>document.getElementById(id);
+let stage='';
+function apply(){
+ const terms=field('query').value.toLowerCase().trim().split(/\s+/);
+ let n=0;
+ for(const row of rows){
+  row.hidden=!!((stage&&row.dataset.stage!==stage)
+   ||(field('project').value&&row.dataset.project!==field('project').value)
+   ||(field('level').value&&row.dataset.level!==field('level').value)
+   ||!terms.every(t=>(row.dataset.project+' '+row.textContent).toLowerCase().includes(t)));
+  if(!row.hidden)n++;
+ }
+ for(const tab of tabs) tab.setAttribute('aria-current',String(tab.hash.slice(1)===stage));
+ progress.textContent=n?n+' of '+rows.length+' research directions':
+  stage==='underway'&&!rows.some(x=>x.dataset.stage===stage)?
+  'No experiments were listed as underway on the review date. Pilots appear under Tested.':
+  'No matches. Clear the filters or try a different term.';
+}
+function navigate(){
+ const key=location.hash.slice(1), entry=rows.find(x=>x.id===key);
+ stage=tabs.some(x=>x.hash.slice(1)===key)?key:'';
+ if(entry){controls.reset();entry.open=true}
+ apply();
+ if(entry)entry.scrollIntoView({block:'start'});
+}
+controls.oninput=apply;
+controls.onsubmit=e=>e.preventDefault();
+field('clear').onclick=()=>{controls.reset();stage='';if(location.hash)location.hash='';apply()};
+window.onhashchange=navigate;window.onpageshow=navigate;
+navigate();
+</script></html>

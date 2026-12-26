@@ -2,7 +2,7 @@
 from hashlib import sha256
 import json
 from pathlib import Path
-from . import atlas, cost, recovery, reports, terrain
+from . import atlas, cost, recovery, reports, research, terrain
 from .render import load_records, render, write
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -87,7 +87,7 @@ def build(run=None):
         raise ValueError("hidden-cell cases do not match the independent sweep")
     masked["evidence"].append("invariants")
     masked["related"] = ["invariance", "offset"]
-    return render(rows, sources, "TADA Labs")
+    return research.attach(render(rows, sources, "TADA Labs"), ROOT)
 
 
 def publish_run(run):

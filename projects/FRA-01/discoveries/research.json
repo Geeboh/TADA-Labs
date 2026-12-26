@@ -1,0 +1,933 @@
+{
+  "as_of": "2026-12-27",
+  "counts": {
+    "tested": 57,
+    "todo": 17,
+    "underway": 0
+  },
+  "directions": [
+    {
+      "activity": "",
+      "id": "FRA-01A",
+      "level": "Measured",
+      "note": "",
+      "project": "FRA-01",
+      "related": [],
+      "status": "tested",
+      "summary": "All 256 unsigned values, zero start state, modular arithmetic and unit operation costs. Keep the domain explicit in every comparison.",
+      "title": "Formal definition of the 8-bit information space"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01B",
+      "level": "Measured",
+      "note": "",
+      "project": "FRA-01",
+      "related": [],
+      "status": "tested",
+      "summary": "Fifteen invertible primitives plus identity. Preserve stable IDs and compare new operations by the maps they add.",
+      "title": "Mathematical primitive registry"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01C",
+      "level": "Measured",
+      "note": "",
+      "project": "FRA-01",
+      "related": [
+        "invariance"
+      ],
+      "status": "tested",
+      "summary": "Evaluate all 241 programs of length zero to two on 256 bytes. Replay the 61,696 outputs before increasing the bound.",
+      "title": "Representation enumeration engine"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01D",
+      "level": "Measured",
+      "note": "",
+      "project": "FRA-01",
+      "related": [
+        "repair-equations",
+        "aliases"
+      ],
+      "status": "tested",
+      "summary": "Retain 197 distinct full maps and all 44 aliases. Test whether eliminating repeated evaluations affects cost or tie outcomes.",
+      "title": "Canonicalisation and equivalence classes"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01E",
+      "level": "Measured",
+      "note": "",
+      "project": "FRA-01",
+      "related": [
+        "invariance",
+        "hidden-cell"
+      ],
+      "status": "tested",
+      "summary": "Thirty rotation/reflection classes and 99 distinct GF(2)-affine maps. Test whether orientation metadata consumes any saving.",
+      "title": "Symmetry and invariant discovery"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01F",
+      "level": "Measured",
+      "note": "",
+      "project": "FRA-01",
+      "related": [],
+      "status": "tested",
+      "summary": "Enumerate 3,840 labelled edges and shortest witnesses from zero. Compare other starting states and charge their selection.",
+      "title": "Representation relationship graph"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01G",
+      "level": "Pilot",
+      "note": "",
+      "project": "FRA-01",
+      "related": [
+        "aliases"
+      ],
+      "status": "tested",
+      "summary": "Whole-map equality removes duplicate search candidates. Measure sharing across blocks including identifiers, access and failure costs.",
+      "title": "Algebraic deduplication"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01H",
+      "level": "Measured",
+      "note": "",
+      "project": "FRA-01",
+      "related": [],
+      "status": "tested",
+      "summary": "Test every ordered pair, its inverse and cycle structure. Screen longer expressions for shorter equivalents before enlarging the decoder.",
+      "title": "Transformation composition"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01I",
+      "level": "Measured",
+      "note": "",
+      "project": "FRA-01",
+      "related": [],
+      "status": "tested",
+      "summary": "All 32,768 primitive subsets checked through eleven steps. Compare tied minima under description length, observed CPU cost and predictor utility.",
+      "title": "Minimal mathematical basis discovery"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01J",
+      "level": "Pilot",
+      "note": "",
+      "project": "FRA-01",
+      "related": [
+        "integer-cost"
+      ],
+      "status": "tested",
+      "summary": "Separate unit steps, stored bytes, warm CPU and wall time. Calibrate cycles, memory traffic and energy on named hardware where available.",
+      "title": "Computational cost modelling"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01K",
+      "level": "Pilot",
+      "note": "",
+      "project": "FRA-01",
+      "related": [
+        "swaps"
+      ],
+      "status": "tested",
+      "summary": "Rank marginal discovery gains and replay on validation. Compare greedy additions with removals, replacements and the exhaustive byte-cost control.",
+      "title": "Representation search and optimisation"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01L",
+      "level": "Open",
+      "note": "",
+      "project": "FRA-01",
+      "related": [],
+      "status": "todo",
+      "summary": "Describe the atlas using its own repeated structure. Price the bootstrap, depth bound, expansion and complete independent reconstruction.",
+      "title": "Recursive and hierarchical representations"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01M",
+      "level": "Pilot",
+      "note": "",
+      "project": "FRA-01",
+      "related": [
+        "half-byte",
+        "mountain",
+        "purpose"
+      ],
+      "status": "tested",
+      "summary": "Read an independent block at a supplied offset. Compare stored offsets, checkpoints and calculated addresses over a pinned query trace.",
+      "title": "Alternative information addressing"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01N",
+      "level": "Pilot",
+      "note": "",
+      "project": "FRA-01",
+      "related": [
+        "two-observations",
+        "repair-equations",
+        "repair-index"
+      ],
+      "status": "tested",
+      "summary": "Corruption and truncation checks exercise explicit checksums. Compare with and without redundancy to isolate any intrinsic detection or recovery.",
+      "title": "Emergent resilience investigation"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01O",
+      "level": "Pilot",
+      "note": "The FRX candidate expanded both historical suites. It was rejected. FRA1 remains the control.",
+      "project": "FRA-01",
+      "related": [
+        "residual",
+        "purpose"
+      ],
+      "status": "tested",
+      "summary": "FRA1 tries exact, sparse, bitmap and packed predictions with raw fallback. Separate block selection gains from framing loss and external baselines.",
+      "title": "Novel lossless compressor"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01P",
+      "level": "Pilot",
+      "note": "",
+      "project": "FRA-01",
+      "related": [
+        "old-reader"
+      ],
+      "status": "tested",
+      "summary": "Independently implement the maps and decode frozen vectors. Extend exhaustive short-input, malformed-packet and cross-version checks.",
+      "title": "Reference decoder and correctness verification"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01Q",
+      "level": "Pilot",
+      "note": "",
+      "project": "FRA-01",
+      "related": [],
+      "status": "tested",
+      "summary": "Record candidate errors, ties, cost gaps, winners, components, timings and trace overhead. Measure trace I/O and retention costs independently.",
+      "title": "Comprehensive research instrumentation"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01R",
+      "level": "Pilot",
+      "note": "",
+      "project": "FRA-01",
+      "related": [
+        "residual"
+      ],
+      "status": "tested",
+      "summary": "Use separate synthetic partitions and pinned historical corpora. Expand only with verified inputs, licences, overlap checks and declared controls.",
+      "title": "Standardised corpus benchmarking"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01S",
+      "level": "Pilot",
+      "note": "",
+      "project": "FRA-01",
+      "related": [
+        "stride"
+      ],
+      "status": "tested",
+      "summary": "Use discovery-block alternatives to propose local bank changes. Mine co-occurring primitives and recurring residuals for a new falsifiable hypothesis.",
+      "title": "Automated secondary discovery"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01T",
+      "level": "Pilot",
+      "note": "",
+      "project": "FRA-01",
+      "related": [
+        "residual"
+      ],
+      "status": "tested",
+      "summary": "Preserve rejected IDs and expansion cases. Reduce each anomaly to a replayable fixture with a plausible cause and a counterexample.",
+      "title": "Negative results and anomaly analysis"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01U",
+      "level": "Pilot",
+      "note": "",
+      "project": "FRA-01",
+      "related": [
+        "residual"
+      ],
+      "status": "tested",
+      "summary": "Check exact overlap before interpreting results. Compare per-family gains, losses and rankings on unrelated sources without feeding test scores back into selection.",
+      "title": "Cross-corpus relationship discovery"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01V",
+      "level": "Open",
+      "note": "One replacement reader was tested. The full migration and rollback comparison remains open.",
+      "project": "FRA-01",
+      "related": [
+        "old-reader"
+      ],
+      "status": "todo",
+      "summary": "Replay an old packet with its original decoder. Encode a separate candidate, verify equality and include migration work, temporary space and rollback costs.",
+      "title": "Retroactive mathematical optimisation"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01W",
+      "level": "Open",
+      "note": "The ordered-pair study covered one 16-bit domain. More general rules for carrying and byte order remain open.",
+      "project": "FRA-01",
+      "related": [
+        "pair-order"
+      ],
+      "status": "todo",
+      "summary": "Compare composed byte rules against a bounded 16-bit control, including cross-byte carry and byte order. Keep wider-domain claims separate.",
+      "title": "Scaling beyond 8 bits"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01X",
+      "level": "Pilot",
+      "note": "",
+      "project": "FRA-01",
+      "related": [],
+      "status": "tested",
+      "summary": "Cross-check bit-parallel coverage by ordinary set traversal. Repeat the frozen experiment in a second clean environment and explain any discrepancies.",
+      "title": "Reproducibility and independent verification"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01Y",
+      "level": "Open",
+      "note": "The adjacent-observation study tested placement. The distributed search experiment remains open.",
+      "project": "FRA-01",
+      "related": [],
+      "status": "todo",
+      "summary": "Partition a finite search into reproducible local shards. Reject duplicate or missing work, replay contributions and compare with a single-worker result before considering distribution.",
+      "title": "Distributed mathematical discovery"
+    },
+    {
+      "activity": "",
+      "id": "FRA-01Z",
+      "level": "Pilot",
+      "note": "The first edition has 16 playable discoveries, including negative results. Adoption by other projects is a separate question.",
+      "project": "FRA-01",
+      "related": [],
+      "status": "tested",
+      "summary": "Record evidence and proposed recipients under STD-KTR-01. Track recipient replay and rejection. External publication needs appropriate permission.",
+      "title": "Cross-project knowledge transfer and publication"
+    },
+    {
+      "activity": "",
+      "id": "F01-A",
+      "level": "Open",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [],
+      "status": "todo",
+      "summary": "Compare piecewise surfaces plus exact residuals against a raw predictor.",
+      "title": "Symbolic regression of terrain and imagery"
+    },
+    {
+      "activity": "",
+      "id": "F01-B",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "aliases"
+      ],
+      "status": "tested",
+      "summary": "Full maps and aliases in the byte atlas. Test larger shared graphs separately.",
+      "title": "Canonical mathematical expression graphs"
+    },
+    {
+      "activity": "",
+      "id": "F01-C",
+      "level": "Open",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [],
+      "status": "todo",
+      "summary": "Register layers and preserve each source's disagreement residual.",
+      "title": "Cross-dataset mathematical factoring"
+    },
+    {
+      "activity": "",
+      "id": "F01-D",
+      "level": "Open",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [],
+      "status": "todo",
+      "summary": "Compare a river-relative frame with a Cartesian grid and charge inverse maps.",
+      "title": "Adaptive intrinsic coordinate systems"
+    },
+    {
+      "activity": "",
+      "id": "F01-E",
+      "level": "Open",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [],
+      "status": "todo",
+      "summary": "Impose depth and resource bounds, charge exact corrections.",
+      "title": "Recursive and fractal representation"
+    },
+    {
+      "activity": "",
+      "id": "F01-F",
+      "level": "Open",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [],
+      "status": "todo",
+      "summary": "Compare operation count with end-to-end evaluation cost.",
+      "title": "Arithmetic circuit minimization"
+    },
+    {
+      "activity": "",
+      "id": "F01-G",
+      "level": "Open",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [],
+      "status": "todo",
+      "summary": "Charge model, runtime, training and exact corrections on isolated fixtures.",
+      "title": "Implicit neural representations"
+    },
+    {
+      "activity": "",
+      "id": "F01-H",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "residual"
+      ],
+      "status": "tested",
+      "summary": "FRA1 packet replay. Cross-check special values and masks in terrain work.",
+      "title": "Exact mathematical correction residuals"
+    },
+    {
+      "activity": "",
+      "id": "F01-I",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "half-byte"
+      ],
+      "status": "tested",
+      "summary": "Compare byte prefixes with fixed and adaptive raw probes.",
+      "title": "Mathematical query execution"
+    },
+    {
+      "activity": "",
+      "id": "F01-J",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "offset"
+      ],
+      "status": "tested",
+      "summary": "Tile means and gradients. Distinguish discrete samples, continuous integrals and masks.",
+      "title": "Analytical statistics and derivatives"
+    },
+    {
+      "activity": "",
+      "id": "F01-K",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "repair-index"
+      ],
+      "status": "tested",
+      "summary": "Exact sums, surviving seeds, lost rectangles and ambiguity witnesses.",
+      "title": "Constraint-assisted recovery"
+    },
+    {
+      "activity": "",
+      "id": "F01-L",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "purpose"
+      ],
+      "status": "tested",
+      "summary": "Price query-first rounds against a separate answer index.",
+      "title": "Mathematical progressive transmission"
+    },
+    {
+      "activity": "",
+      "id": "F01-M",
+      "level": "Open",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [],
+      "status": "todo",
+      "summary": "Search only validated rewrite rules with explicit preconditions.",
+      "title": "Equality saturation and algebraic rewriting"
+    },
+    {
+      "activity": "",
+      "id": "F01-N",
+      "level": "Open",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [],
+      "status": "todo",
+      "summary": "Evaluate exact integer blocks plus opaque exceptions and symbolic models.",
+      "title": "Mixed symbolic and numerical representations"
+    },
+    {
+      "activity": "",
+      "id": "F01-O",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [],
+      "status": "tested",
+      "summary": "Stable FRA1 primitives. Broader reuse requires conformance tests.",
+      "title": "Universal mathematical primitive library"
+    },
+    {
+      "activity": "",
+      "id": "F01-P",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "mountain"
+      ],
+      "status": "tested",
+      "summary": "Compare a reduced minimax forest with independent flood fills.",
+      "title": "Mathematical representation of topology and graphs"
+    },
+    {
+      "activity": "",
+      "id": "F01-Q",
+      "level": "Open",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [],
+      "status": "todo",
+      "summary": "Price a shared model across dates with separate change witnesses.",
+      "title": "Mathematical representation of temporal changes"
+    },
+    {
+      "activity": "",
+      "id": "F01-R",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "swaps"
+      ],
+      "status": "tested",
+      "summary": "Bounded exhaustive search and local swaps. No global optimum claimed.",
+      "title": "Automatic discovery of optimal representation"
+    },
+    {
+      "activity": "",
+      "id": "F01-S",
+      "level": "Open",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [],
+      "status": "todo",
+      "summary": "Measure queries on actual framed data, including metadata and I/O.",
+      "title": "Direct execution of compressed mathematics"
+    },
+    {
+      "activity": "",
+      "id": "F01-T",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "swaps"
+      ],
+      "status": "tested",
+      "summary": "Retain per-query gains and regressions alongside total damage.",
+      "title": "Joint mathematical optimization"
+    },
+    {
+      "activity": "",
+      "id": "F01-U",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "swaps"
+      ],
+      "status": "tested",
+      "summary": "Observe changes to unoptimised queries and one-bit sensitivity.",
+      "title": "Emergent mathematical property discovery"
+    },
+    {
+      "activity": "",
+      "id": "F01-V",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "repair-equations"
+      ],
+      "status": "tested",
+      "summary": "Compare known erasures, undetected flips and independent repair.",
+      "title": "Representation-native resilience"
+    },
+    {
+      "activity": "",
+      "id": "F01-W",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "old-reader"
+      ],
+      "status": "tested",
+      "summary": "Preserve standalone FRA1 vectors and a typed arithmetic contract.",
+      "title": "Future-compatible mathematical semantics"
+    },
+    {
+      "activity": "",
+      "id": "F01-X",
+      "level": "Open",
+      "note": "An experimental reader reproduced 226 packets but ran more slowly. The wider question of improving archived data remains open.",
+      "project": "LAB-F01",
+      "related": [
+        "old-reader"
+      ],
+      "status": "todo",
+      "summary": "Replace an evaluator on unchanged bytes, then verify results and cost.",
+      "title": "Retroactive optimization without data rewriting"
+    },
+    {
+      "activity": "",
+      "id": "F01-Y",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "aliases"
+      ],
+      "status": "tested",
+      "summary": "Independently reproduce all finite map equalities and retain aliases.",
+      "title": "Verified mathematical identity libraries"
+    },
+    {
+      "activity": "",
+      "id": "F01-Z",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "swaps"
+      ],
+      "status": "tested",
+      "summary": "Optimise cell damage at fixed answers, keeping adverse cases.",
+      "title": "Multi-objective algebraic rewriting"
+    },
+    {
+      "activity": "",
+      "id": "F01-AA",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "invariance"
+      ],
+      "status": "tested",
+      "summary": "Infer preserved observations under every declared transform.",
+      "title": "Automatic mathematical property inference"
+    },
+    {
+      "activity": "",
+      "id": "F01-AB",
+      "level": "Open",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [],
+      "status": "todo",
+      "summary": "Attach independently checkable equivalence or bound witnesses, charge verification.",
+      "title": "Proof-carrying mathematical representations"
+    },
+    {
+      "activity": "",
+      "id": "F01-AC",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "hidden-cell"
+      ],
+      "status": "tested",
+      "summary": "LAB-001 query replay and data-free transfer register.",
+      "title": "Cross-domain mathematical discovery transfer"
+    },
+    {
+      "activity": "",
+      "id": "F01-AD",
+      "level": "Open",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [],
+      "status": "todo",
+      "summary": "Rebuild a reference evaluator from its specification in a second environment.",
+      "title": "Mathematical representation longevity"
+    },
+    {
+      "activity": "",
+      "id": "F01-AE",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "integer-cost"
+      ],
+      "status": "tested",
+      "summary": "Exact dyadic reference. Test rounding-order changes and range failures.",
+      "title": "Numerical stability-aware expression selection"
+    },
+    {
+      "activity": "",
+      "id": "F01-AF",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "residual"
+      ],
+      "status": "tested",
+      "summary": "Use failed compression and lost parity as new query and compatibility tests.",
+      "title": "Discovery of secondary uses for failed mathematical models"
+    },
+    {
+      "activity": "",
+      "id": "F01-AG",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "half-byte"
+      ],
+      "status": "tested",
+      "summary": "Protect crossing and open count while swapping code assignments.",
+      "title": "Query-preserving mathematical representations"
+    },
+    {
+      "activity": "",
+      "id": "F01-AH",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "pair-order"
+      ],
+      "status": "tested",
+      "summary": "Unrank signed differences across all 65,536 byte pairs.",
+      "title": "Information addressing through mathematical ordering"
+    },
+    {
+      "activity": "",
+      "id": "F01-AI",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "invariance"
+      ],
+      "status": "tested",
+      "summary": "Sweep transformations and include a sensitive negative control.",
+      "title": "Automatic invariance discovery"
+    },
+    {
+      "activity": "",
+      "id": "F01-AJ",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "offset"
+      ],
+      "status": "tested",
+      "summary": "Lose a vertical offset, compare local and seam gradients.",
+      "title": "Functional resilience under partial information loss"
+    },
+    {
+      "activity": "",
+      "id": "F01-AK",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "two-observations"
+      ],
+      "status": "tested",
+      "summary": "Adjacent observations versus all even positions.",
+      "title": "Mathematical independence-aware distribution"
+    },
+    {
+      "activity": "",
+      "id": "F01-AL",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "repair-index"
+      ],
+      "status": "tested",
+      "summary": "Compare tile and line sums against explicit parity.",
+      "title": "Dual-purpose query and recovery structures"
+    },
+    {
+      "activity": "",
+      "id": "F01-AM",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "repair-equations"
+      ],
+      "status": "tested",
+      "summary": "Encode neighbouring recovery information through equivalent IDs and test normalisation.",
+      "title": "Secondary information carried by equivalent representations"
+    },
+    {
+      "activity": "",
+      "id": "F01-AN",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "mountain"
+      ],
+      "status": "tested",
+      "summary": "Preserve passes and terminal thresholds across tiles.",
+      "title": "Topological and connectivity-first representation"
+    },
+    {
+      "activity": "",
+      "id": "F01-AO",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "mountain",
+        "offset"
+      ],
+      "status": "tested",
+      "summary": "Shared offsets and missing-column envelopes. Keep unknowns explicit.",
+      "title": "Mathematical uncertainty factoring"
+    },
+    {
+      "activity": "",
+      "id": "F01-AP",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "hidden-cell"
+      ],
+      "status": "tested",
+      "summary": "Change masked values and test affected observations before skipping work.",
+      "title": "Automatic discovery of unnecessary computation"
+    },
+    {
+      "activity": "",
+      "id": "F01-AQ",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "purpose"
+      ],
+      "status": "tested",
+      "summary": "Derive exact code maps, prefix tables and connectivity views from the same sources.",
+      "title": "Purpose-specific information compilation"
+    },
+    {
+      "activity": "",
+      "id": "F01-AR",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "stride"
+      ],
+      "status": "tested",
+      "summary": "Test bounded stride hypotheses on adjacent disjoint windows.",
+      "title": "Cross-representation structural discovery"
+    },
+    {
+      "activity": "",
+      "id": "F01-AS",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "swaps"
+      ],
+      "status": "tested",
+      "summary": "Evaluate every nonempty flip set and retain per-mask regressions.",
+      "title": "Mathematical optimisation of damage propagation"
+    },
+    {
+      "activity": "",
+      "id": "F01-AT",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "half-byte"
+      ],
+      "status": "tested",
+      "summary": "Verify earliest certain answer and ambiguity at every prefix.",
+      "title": "Progressive transmission of mathematical certainty"
+    },
+    {
+      "activity": "",
+      "id": "F01-AU",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [
+        "pair-order"
+      ],
+      "status": "tested",
+      "summary": "Reuse the same ordering for every signed-difference threshold.",
+      "title": "Representation-driven discovery of new operations"
+    },
+    {
+      "activity": "",
+      "id": "F01-AV",
+      "level": "Pilot",
+      "note": "",
+      "project": "LAB-F01",
+      "related": [],
+      "status": "tested",
+      "summary": "Replayable invariants, failures, witnesses and candidate recipients.",
+      "title": "Automatic extraction of reusable mathematical knowledge"
+    }
+  ],
+  "schema": "research-index/1"
+}
