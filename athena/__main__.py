@@ -9,7 +9,7 @@ import subprocess
 import sys
 import threading
 
-from . import advisory, director, ledger, research, web, workspace
+from . import advisory, director, ledger, research, web, workspace, frontier
 
 
 def show(data):
@@ -21,6 +21,8 @@ def cli():
     subs = p.add_subparsers(dest="command", required=True)
     for name in ("pause", "resume", "stop", "status", "history", "doctor", "checkpoint", "recover"):
         subs.add_parser(name)
+    methods = subs.add_parser("methods", help="inspect the autonomous methods laboratory")
+    methods.add_argument("--develop", action="store_true", help="queue one early generation, without waiting for exhaustion")
     launches = subs.add_parser("start")
     limits = launches.add_mutually_exclusive_group()
     limits.add_argument("--limit", type=int, help="maximum new assignments (default 48)")
@@ -127,6 +129,10 @@ def main():
             ledger.control(db, {"mode": {"pause": "paused", "resume": "running", "stop": "stopped"}[cmd]})
         elif cmd == "status":
             show(ledger.status(db, base))
+        elif cmd == "methods":
+            if args.develop:
+                frontier.commission(db, early=True)
+            show(frontier.report(db))
         elif cmd == "history":
             from .history import report
             show(report(db))
@@ -136,6 +142,9 @@ def main():
                 raise ValueError("engine revision changed")
             if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise ValueError("ledger corruption")
+            if db.execute("SELECT 1 FROM method_rounds WHERE runtime!=?",
+                          (frontier.methods.engine(),)).fetchone():
+                raise ValueError("restore the recorded method engine")
             for lab, revision in db.execute("SELECT lab,revision FROM labs WHERE revision!=''"):
                 if workspace.check_tree(base / "trees" / lab, lab) != revision:
                     raise ValueError(f"{lab} revision changed")

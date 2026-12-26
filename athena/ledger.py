@@ -5,7 +5,7 @@ import os
 import sqlite3
 import time
 
-from . import research as r, interests, editions, funding, trends, reflection, improvement
+from . import research as r, interests, editions, funding, trends, reflection, improvement, frontier
 from .science import LABS
 from .workspace import PORTFOLIO, active
 
@@ -50,7 +50,7 @@ def connect(base):
 def initialize(base):
     db = connect(base)
     db.execute("PRAGMA journal_mode=WAL")
-    db.executescript(SCHEMA + reflection.SCHEMA + improvement.SCHEMA)
+    db.executescript(SCHEMA + reflection.SCHEMA + improvement.SCHEMA + frontier.SCHEMA)
     slots = min(8, len(os.sched_getaffinity(0)))
     with db:
         db.execute("INSERT OR IGNORE INTO director VALUES(1,'stopped',?,60,?)", (slots, r.engine()))
@@ -72,14 +72,18 @@ def event(db, text):
 
 
 def propose(db, lab, case, parent, reason, priority):
-    if lab not in ADAPTERS:
+    if lab not in ADAPTERS or lab == frontier.LAB:
         raise ValueError("unknown adapter")
     hypothesis, test = r.protocol(lab, case)
+    return enqueue(db, lab, case, parent, reason, priority, hypothesis, test, r.weight(case))
+
+
+def enqueue(db, lab, case, parent, reason, priority, hypothesis, test, weight):
     identity = f"{lab}-{case:05d}"
     inserted = db.execute("""
         INSERT INTO trials(id,lab,number,parent,reason,hypothesis,test,weight,priority)
         VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(lab,number) DO NOTHING""",
-        (identity, lab, case, parent, reason, hypothesis, test, r.weight(case), priority))
+        (identity, lab, case, parent, reason, hypothesis, test, weight, priority))
     if inserted.rowcount:
         row = db.execute("SELECT * FROM trials WHERE id=?", (identity,)).fetchone()
         bonus = interests.score(interests.flags(db), row)
@@ -115,8 +119,8 @@ def incubate(db, source):
         return
     # Prefer measured drops. A sustained absence is also worth challenging.
     rows = db.execute("""SELECT id,number,json_array_length(result,'$.decreases') AS falls
-        FROM trials WHERE lab=? AND number>=? AND state='done' AND review!='rejected'
-        ORDER BY falls DESC,number LIMIT 12""", (source, r.s.COUNT)).fetchall()
+        FROM trials WHERE lab=? AND number>=? AND number<? AND state='done' AND review!='rejected'
+        ORDER BY falls DESC,number LIMIT 12""", (source, r.s.COUNT, frontier.OFFSET)).fetchall()
     if len(rows) < 2:
         return
     strength = interests.match(interests.flags(db), source, PORTFOLIO[source]["name"],
@@ -190,6 +194,15 @@ def claim(db, allowed):
                 continue
             if free < cost:
                 return None
+            payload = {}
+            if trial["number"] > frontier.OFFSET:
+                try:
+                    payload["method"] = frontier.inputs(db, lab, trial["number"])
+                except ValueError as exc:
+                    db.execute("UPDATE labs SET blocked=? WHERE lab=?", (str(exc), lab))
+                    reflection.incident(db, lab, trial["id"], exc)
+                    event(db, f"{trial['id']} held · {exc}")
+                    continue
             tier, _ = funding.award(db, lab)
             # An extra turn retains the previous service time once, never twice.
             period = {1: 5, 2: 3}.get(tier)
@@ -202,7 +215,7 @@ def claim(db, allowed):
                            FROM trials WHERE id=?""", (trial["id"],))
             db.execute("""UPDATE trials SET state='running',attempts=attempts+1,allocated=?,started=?,finished=NULL,revision=?,error=''
                        WHERE id=?""", (cost, time.time(), spec["revision"], trial["id"]))
-            return dict(trial, revision=spec["revision"], seconds=cfg["seconds"], cost=cost)
+            return dict(trial, revision=spec["revision"], seconds=cfg["seconds"], cost=cost, **payload)
 
 
 def finish(db, job, result):
@@ -210,6 +223,10 @@ def finish(db, job, result):
             "finding", "next", "recipient", "cases"}.issubset(result)
             or (job["lab"], job["number"]) != (result["lab"], result["case"])):
         raise ValueError("worker identity mismatch")
+    generated = job["number"] > frontier.OFFSET
+    if generated:
+        # Replay outside the write transaction. Only the director can commit results.
+        frontier.check(db, job["lab"], job["number"], result)
     with db:
         updated = db.execute("""UPDATE trials SET state='done',result=?,digest=?,finished=?
                               WHERE id=? AND state='running'""",
@@ -217,10 +234,13 @@ def finish(db, job, result):
         if updated.rowcount != 1:
             raise ValueError("unclaimed result")
         reflection.success(db, job["lab"], job["id"])
-        children = assign(db, job["id"], result)
-        trends.reconsider(db, propose, job["id"], job["lab"], job["number"])
-        if job["lab"] in LABS and job["number"] >= r.s.COUNT:
-            incubate(db, job["lab"])
+        if generated:
+            children = frontier.incorporate(db, job, result)
+        else:
+            children = assign(db, job["id"], result)
+            trends.reconsider(db, propose, job["id"], job["lab"], job["number"])
+            if job["lab"] in LABS and job["number"] >= r.s.COUNT:
+                incubate(db, job["lab"])
         event(db, f"{job['id']} · {result['outcome']} · " +
               ("assigned " + ", ".join(children) if children else "no new neighbours"))
 
@@ -252,13 +272,16 @@ def records(db, identity=None):
     for row in db.execute("SELECT parent,id FROM trials WHERE parent IS NOT NULL ORDER BY id"):
         links[row["parent"]].append(row["id"])
     engine = settings(db)["engine"]
-    for row in db.execute("""SELECT id,lab,number AS 'case',revision,digest,review,review_note,parent,
-                           reason,hypothesis,test,result FROM trials WHERE state='done'
+    for row in db.execute("""SELECT (SELECT runtime FROM method_rounds m WHERE m.number=t.number) runtime,
+                           id,lab,number AS 'case',revision,digest,review,review_note,parent,
+                           reason,hypothesis,test,result FROM trials t WHERE state='done'
                            AND (? IS NULL OR id=?) ORDER BY finished,id""", (identity, identity)):
         result = json.loads(row["result"])
         if r.digest(result) != row["digest"] or (result["lab"], result["case"]) != (row["lab"], row["case"]):
             raise ValueError(f"invalid evidence for {row['id']}")
-        yield dict(row, result=result, engine=engine, assigned=links[row["id"]])
+        record = dict(row, result=result, assigned=links[row["id"]])
+        record["engine"] = record.pop("runtime") or engine
+        yield record
 
 
 def status(db, base):

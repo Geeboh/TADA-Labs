@@ -1,5 +1,6 @@
 from pathlib import Path
 import runpy
+import sqlite3
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
@@ -26,3 +27,13 @@ class InstallerTests(unittest.TestCase):
                     "ssh://git@github.com/Geeboh/TADA-Labs.git"):
             with self.subTest(url=url), patch.dict(self.scope, {"git": lambda *_: url}):
                 self.app["check_origin"](Path.cwd())
+
+    def test_pre_methods_rollback_cannot_misread_new_trials(self):
+        with TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            launcher = state / "athena-install"
+            db = sqlite3.connect(state / "director.db")
+            db.executescript("CREATE TABLE method_rounds(number INTEGER); INSERT INTO method_rounds VALUES(1);")
+            db.close()
+            with self.assertRaisesRegex(ValueError, "generated methods"):
+                self.app["compatible"](state, launcher)

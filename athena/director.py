@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from . import ledger as l, research, workspace as w, editions, reflection, improvement
+from . import ledger as l, research, workspace as w, editions, reflection, improvement, frontier
 
 WORKER = Path(__file__).with_name("worker.py")
 
@@ -29,9 +29,12 @@ def perform(tree, job, engine):
     """Only a pinned, local adapter executes. The lab branch never supplies code."""
     lab = job["lab"]
     ensure_revision(tree, lab, job["revision"])
-    result = subprocess.run([sys.executable, "-I", "-B", str(WORKER), lab, str(job["number"]), engine],
+    stdin = ({"input": research.dump(job["method"]).encode()} if "method" in job
+             else {"stdin": subprocess.DEVNULL})
+    result = subprocess.run([sys.executable, "-I", "-B", str(WORKER), lab, str(job["number"]), engine,
+                             *(["method"] if "method" in job else [])],
                             cwd=tree, capture_output=True, timeout=job["seconds"], check=False,
-                            stdin=subprocess.DEVNULL, env={"LC_ALL": "C.UTF-8"})
+                            env={"LC_ALL": "C.UTF-8"}, **stdin)
     ensure_revision(tree, lab, job["revision"])
     if result.returncode:
         raise RuntimeError(result.stderr.decode(errors="replace")[-400:] or f"exit {result.returncode}")
@@ -83,6 +86,9 @@ def replay(db, identity, *, allow_published=True):
         row["result"] = research.investigate(row["lab"], row["case"])
         if research.digest(row["result"]) != row["digest"]:
             raise ValueError("pinned discovery differs from replay")
+    if row["case"] > frontier.OFFSET:
+        frontier.check(db, row["lab"], row["case"], row["result"])
+        return row
     if row["engine"] != research.engine():
         raise ValueError("restore the recorded engine before replay")
     research.verify(row["lab"], row["case"], row["result"])
@@ -145,7 +151,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None):
         count = 0
         prepared, running = {}, {}
         pending = edition = study = None
-        next_check = 0
+        next_check = next_frontier = 0
         rendered, next_edition = -1, 0
         # Provisioning, experiments and documentation have independent lifetimes.
         with (ThreadPoolExecutor(1) as setup, ThreadPoolExecutor(64) as workers,
@@ -164,6 +170,9 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None):
                     rendered = generation
                     next_edition = time.monotonic() + max(3, generation / 100)
                 if mode == "running" and not full:
+                    if continuous and time.monotonic() >= next_frontier:
+                        frontier.commission(db)
+                        next_frontier = time.monotonic() + 5
                     pending = prepare_ready(base, db, prepared, pending, setup)
                     if (pending is None and (study is None or study.done())
                             and time.monotonic() >= next_check):
@@ -214,6 +223,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None):
                     break
                 if pending and mode == "running":
                     time.sleep(0.05)
+                    continue
+                if mode == "running" and frontier.commission(db):
                     continue
                 if not continuous:
                     break

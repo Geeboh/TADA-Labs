@@ -7,9 +7,14 @@ if __name__ == "__main__":
     resource.setrlimit(resource.RLIMIT_AS, (256 << 20, 256 << 20))
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     from athena.research import dump, engine, investigate, verify
-    lab, case, expected = sys.argv[1:]
+    lab, case, expected = sys.argv[1:4]
     if engine() != expected:
         raise ValueError("worker revision differs")
-    result = investigate(lab, int(case))
-    verify(lab, int(case), result)
+    if sys.argv[4:] == ["method"]:
+        import json
+        from athena import methods
+        result = methods.run(lab, int(case), json.load(sys.stdin))
+    else:
+        result = investigate(lab, int(case))
+        verify(lab, int(case), result)
     print(dump(result))
