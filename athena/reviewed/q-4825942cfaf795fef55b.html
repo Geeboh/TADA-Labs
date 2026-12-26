@@ -81,24 +81,61 @@ details a{display:block}
 .interactive article{scroll-margin-top:100vh}
 .interactive .play section>.tag{display:none}
 @media(min-width:940px){.shelf:has(>.card:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+.examples{margin:18px 0 10px;gap:8px}
+.examples a{padding:9px 14px;border-radius:22px;border:1px solid var(--teal);font-size:14px;text-decoration:none}
+.examples a:hover,.examples a[aria-current=true]{background:#123b3c;color:#fffefa}
+
+.pg{margin:20px 0;overflow-wrap:anywhere}
+.pg-controls,.pg-label{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.pg-controls label{flex:1 1 205px;min-width:0}
+.pg-controls button{margin:0;color:inherit}
+.pg-controls button:hover,.pg-controls button[aria-pressed=true]{color:var(--ink)}
+.pg-controls input[type=range]{width:100%;margin:6px 0 0}
+.pg-plot{position:relative;height:154px;margin:20px 14px 35px 52px;cursor:crosshair;touch-action:pan-y;border-block:1px dashed #638982}
+.pg-plot svg{width:100%;height:100%;display:block}
+.pg-plot span{white-space:nowrap;font:13px var(--mono);color:#c1d9d1}
+.pg-top,.pg-bottom{position:absolute;right:calc(100% + 12px);transform:translateY(-50%);top:0}
+.pg-bottom{top:100%}
+.pg-axis{position:absolute;top:calc(100% + 12px);width:100%}
+.pg-axis span{position:absolute;transform:translateX(-50%)}
+.pg-chart small{font:12px/1.5 var(--mono);letter-spacing:normal;text-transform:none}
+.pg-chart .pg-key{color:#ffd38d}
+.pg-point{position:absolute;background:#85ebc4;border-radius:50%;width:6px;height:6px;transform:translate(-50%,-50%)}
+.pg-best{background:#ffd38d;width:10px;height:10px;border-radius:0;transform:translate(-50%,-50%) rotate(45deg)}
+.pg-point.active{outline:2px solid white;outline-offset:4px;z-index:1}
+.pg-plot .pg-tip{position:absolute;z-index:2;padding:4px 8px;background:#fffefa;color:#123b3c;border-radius:6px;pointer-events:none;white-space:nowrap;transform:translate(-50%,15px)}
+.pg-tip:empty{display:none}
+.pg-plot .pg-tip.above{transform:translate(-50%,calc(-100% - 15px))}
+.pg-controls[hidden],.pg-current[hidden]{display:none}
+.pg-current{display:block;margin-top:12px;font:600 14px var(--mono);color:#bde9d8}
+.pg-bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,305px),1fr));gap:18px;margin:16px 0 0}
+.pg-cost{padding:12px 0 0;border-top:1px solid #557876}
+.pg-label{align-items:center;justify-content:space-between;margin-bottom:9px}
+.pg-label output,.pg-value strong{font:600 15px var(--mono)}
+.pg-value{display:grid;grid-template-columns:minmax(75px,30%) 1fr minmax(55px,auto);align-items:center;gap:9px;font-size:14px;margin-top:6px}
+.pg-value strong{text-align:right}
+.pg-value meter{appearance:none;width:100%;height:12px;background:#345f5e;border:0;border-radius:3px;overflow:hidden;min-width:0}
+.pg-value meter::-webkit-meter-bar{background:#345f5e;border:0;height:100%}
+.pg-value meter::-webkit-meter-optimum-value{background:#bbd0cd}
+.pg-value:last-child meter::-webkit-meter-optimum-value{background:#85ebc4}
+.pg-value meter::-moz-meter-bar{background:#bbd0cd}
+.pg-value:last-child meter::-moz-meter-bar{background:#85ebc4}
+.pg .pg-note{margin:15px 0 0}
+@media(max-width:620px){.pg-controls label{flex-basis:100%}.pg-controls button{font-size:13px}}
 </style>
 <main><header><a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
 ATHENA / Documentation</a><span class="tag">Accepted findings</span></header>
-<h1>Can one height change wipe out a terrain predictor’s savings?</h1><nav hidden><label>Explore LAB-001<select id="trials"><option value="t-b55f53706c31660bba2a">Trial 0 · Accepted
- · Mixed</option>
-<option value="all">Compare all trials</option></select></label><button>Reset</button></nav>
-<article id="t-b55f53706c31660bba2a">
+<h1>Can one height change wipe out a terrain predictor’s savings?</h1><article id="t-b55f53706c31660bba2a">
 <div class="row"><span class="tag accepted">Accepted · Mixed</span>
 <span class="digest">LAB-001-00000</span></div>
 <p class="lede">Synthetic 4 × 4, step 1. Unchanged input — 8 B saved. Flip the final high bit — 1 B extra. Both restored exactly.</p>
-<div class="play"><nav hidden><label>Choose a recorded case<select><option>4 × 4 · step 1 · unchanged</option><option>4 × 4 · step 1 · last high bit flipped</option></select></label>
-<button>Try another case</button></nav><div aria-live="polite"><section><span class="tag">4 × 4 · step 1 · unchanged</span>
-<div class="metrics"><div><strong>22 B raw</strong><small>Reference</small></div>
-<div><strong>14 B predicted</strong><small>Comparison</small></div></div>
-<p>8 B saved. Final strip uses 2 bits per residual.</p></section><section><span class="tag">4 × 4 · step 1 · last high bit flipped</span>
-<div class="metrics"><div><strong>22 B raw</strong><small>Reference</small></div>
-<div><strong>23 B predicted</strong><small>Comparison</small></div></div>
-<p>1 B extra. Final strip uses 8 bits per residual.</p></section></div></div>
+<section class="play pg" data-comparison="1">
+<div class="tag">Try it · Change one bit</div><div class="pg-controls" hidden role="group" aria-label="Try another case" data-cases="[{&quot;label&quot;: &quot;Leave the input unchanged&quot;, &quot;left&quot;: &quot;Raw frame&quot;, &quot;right&quot;: &quot;Predicted frame&quot;, &quot;note&quot;: &quot;The last strip needs 2 bits per residual. One high-bit edit changes the predicted frame from 14 B to 23 B.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;22 B&quot;, &quot;right&quot;: &quot;14 B&quot;, &quot;delta&quot;: &quot;8 B less&quot;, &quot;values&quot;: [22, 14]}]}, {&quot;label&quot;: &quot;Flip the last high bit&quot;, &quot;left&quot;: &quot;Raw frame&quot;, &quot;right&quot;: &quot;Predicted frame&quot;, &quot;note&quot;: &quot;The last strip needs 8 bits per residual. One high-bit edit changes the predicted frame from 14 B to 23 B.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;22 B&quot;, &quot;right&quot;: &quot;23 B&quot;, &quot;delta&quot;: &quot;1 B more&quot;, &quot;values&quot;: [22, 23]}]}]"><button type="button" aria-pressed="false">Leave the input unchanged</button><button type="button" aria-pressed="true">Flip the last high bit</button></div>
+<div aria-live="polite" aria-atomic="true">
+<span class="pg-current">Flip the last high bit</span>
+<div class="pg-bars"><div class="pg-cost"><div class="pg-label"><b>Complete frame</b><output>1 B more</output></div><div class="pg-value"><span>Raw frame</span><meter aria-hidden="true" min="0" max="23" value="22"></meter><strong>22 B</strong></div><div class="pg-value"><span>Predicted frame</span><meter aria-hidden="true" min="0" max="23" value="23"></meter><strong>23 B</strong></div></div></div><p class="pg-note">The last strip needs 8 bits per residual. One high-bit edit changes the predicted frame from 14 B to 23 B.</p>
+</div></section>
 <div class="check"><div><h2>Why it happens</h2><p>Each strip pays for its largest coded difference. A single edit can widen the entire strip while the other strips keep their original widths.</p></div>
 <div class="boundary"><h2>Where it breaks</h2><p>Flip bit 7 of the last target byte. At eight bits per residual the width byte is pure overhead for that strip. Synthetic exact byte tests leave real data, masks, speed, energy and archive costs unmeasured.</p></div></div>
 <details><summary>How the maths works</summary><p>Synthetic byte heights alternate between row number and row number plus step. Keep each row’s first height and predict the rest from the left. Interpret differences modulo 256 as signed bytes. Map nonnegative d to 2d and negative d to −2d−1. Pack each four-row strip at its maximum code’s bit length, with one width byte and zero padding to whole bytes. Both frames include mode, side length and CRC32 (6 B).</p></details>
@@ -118,28 +155,78 @@ Evidence SHA-256 d3ca66f1990c6b40da0af916f943c4202d2f7ae8548ff1892ef1760fe688295
 <a href="https://geeboh.github.io/TADA-Labs/" rel="noreferrer">FRA-01 library (online)</a></footer></main>
 <script>"use strict";
 
-const select = document.getElementById("trials"), trials = document.querySelectorAll("article");
-function show() {
-  const target = location.hash.slice(1);
-  select.value = [...select.options].some(o => o.value === target) ? target : select.options[0].value;
-  for (const trial of trials) trial.hidden = select.value !== "all" && trial.id !== select.value;
+const examples = document.querySelector(".examples");
+if (examples) {
+  const trials = document.querySelectorAll("article");
+  function display(){
+    const id = location.hash.slice(1);
+    const active = id==="all" || [...trials].some(t=>t.id===id) ? id : trials[0].id;
+    for (const t of trials) t.hidden = active!=="all" && t.id!==active;
+    for (const a of examples.children) a.setAttribute("aria-current",String(a.hash==="#"+active));
+  }
+  examples.hidden = false;
+  window.addEventListener("hashchange",()=>{display();window.scrollTo(0,0)});
+  display();
 }
-for (const trial of trials) {
-  const picker = trial.querySelector("select"), cases = trial.querySelectorAll("section");
-  picker.oninput = () => cases.forEach((c,i) => c.hidden = i !== picker.selectedIndex);
-  trial.querySelector("button").onclick = () => {
-    picker.selectedIndex = (picker.selectedIndex + 1) % cases.length;
-    picker.oninput();
-  };
-  trial.querySelector("nav").hidden = false;
-  picker.oninput();
+
+for (const panel of document.querySelectorAll("[data-comparison]")) {
+  const controls = panel.querySelector(".pg-controls");
+  if (!controls) continue;
+  const picker = controls.querySelector("input[type=range]");
+  const buttons = controls.querySelectorAll("button[aria-pressed]");
+  const plot = panel.querySelector(".pg-plot");
+  const current = panel.querySelector(".pg-current");
+  const cases = JSON.parse(controls.dataset.cases);
+  const dots = panel.querySelectorAll(".pg-point");
+  let position;
+  function choose(index) {
+    if (index === position) return;
+    position = index;
+    const selected = cases[index];
+    if (plot) {
+      dots.forEach((dot,i) => dot.classList.toggle("active", i === index));
+      const tip = plot.querySelector(".pg-tip"), dot = dots[index];
+      tip.textContent = selected.label;
+      tip.style.left = "clamp(72px," + dot.style.left + ",100% - 72px)";
+      tip.style.top = dot.style.top;
+      tip.classList.toggle("above", parseFloat(dot.style.top) > 50);
+      picker.value = index;
+      picker.setAttribute("aria-valuetext",selected.label);
+    } else {
+      buttons.forEach((button,i) => button.setAttribute("aria-pressed", i === index));
+    }
+    panel.querySelector(".pg-note").textContent = selected.note;
+    panel.querySelectorAll(".pg-cost").forEach((block,i)=>{
+      const cost = selected.costs[i];
+      block.querySelector("output").textContent = cost.delta;
+      block.querySelectorAll(".pg-value").forEach((row,j)=>{
+        const key = j === 0 ? "left" : "right";
+        row.querySelector("span").textContent = cost.labels ? cost.labels[j] : selected[key];
+        row.querySelector("strong").textContent = cost[key];
+        const bar = row.querySelector("meter");
+        if (bar) {
+          bar.value = cost.values[j];
+        }
+      });
+    });
+  }
+  if (picker) picker.oninput = () => choose(picker.valueAsNumber);
+  buttons.forEach((button,i) => button.onclick = () => choose(i));
+  if (plot) {
+    const positions = Array.from(dots, dot => parseFloat(dot.style.left));
+    plot.onpointermove = plot.onpointerdown = event => {
+      const rect = plot.getBoundingClientRect();
+      const x = 100 * (event.clientX - rect.left) / rect.width;
+      const nearest = positions.reduce((best, v, i) =>
+        Math.abs(v-x) < Math.abs(positions[best]-x) ? i : best, 0);
+      choose(nearest);
+      if (event.type === "pointerdown") picker.focus({preventScroll:true});
+    };
+    controls.querySelector("[data-next]").onclick = () => choose((position+1)%cases.length);
+    controls.querySelector("[data-home]").onclick = () => choose(Number(panel.dataset.comparison));
+  }
+  current.hidden = true;
+  controls.hidden = false;
+  choose(Number(panel.dataset.comparison));
 }
-select.closest("nav").hidden = false;
-document.documentElement.classList.add("interactive");
-select.oninput = () => { history.replaceState(null, "", "#" + select.value); show(); };
-document.querySelector("nav button").onclick = () => {
-  for (const picker of document.querySelectorAll("select")) { picker.selectedIndex = 0; picker.oninput(); }
-};
-window.onhashchange = () => { show(); window.scrollTo(0, 0); };
-show();
 </script></html>

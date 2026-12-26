@@ -81,55 +81,69 @@ details a{display:block}
 .interactive article{scroll-margin-top:100vh}
 .interactive .play section>.tag{display:none}
 @media(min-width:940px){.shelf:has(>.card:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+.examples{margin:18px 0 10px;gap:8px}
+.examples a{padding:9px 14px;border-radius:22px;border:1px solid var(--teal);font-size:14px;text-decoration:none}
+.examples a:hover,.examples a[aria-current=true]{background:#123b3c;color:#fffefa}
+
+.pg{margin:20px 0;overflow-wrap:anywhere}
+.pg-controls,.pg-label{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
+.pg-controls label{flex:1 1 205px;min-width:0}
+.pg-controls button{margin:0;color:inherit}
+.pg-controls button:hover,.pg-controls button[aria-pressed=true]{color:var(--ink)}
+.pg-controls input[type=range]{width:100%;margin:6px 0 0}
+.pg-plot{position:relative;height:154px;margin:20px 14px 35px 52px;cursor:crosshair;touch-action:pan-y;border-block:1px dashed #638982}
+.pg-plot svg{width:100%;height:100%;display:block}
+.pg-plot span{white-space:nowrap;font:13px var(--mono);color:#c1d9d1}
+.pg-top,.pg-bottom{position:absolute;right:calc(100% + 12px);transform:translateY(-50%);top:0}
+.pg-bottom{top:100%}
+.pg-axis{position:absolute;top:calc(100% + 12px);width:100%}
+.pg-axis span{position:absolute;transform:translateX(-50%)}
+.pg-chart small{font:12px/1.5 var(--mono);letter-spacing:normal;text-transform:none}
+.pg-chart .pg-key{color:#ffd38d}
+.pg-point{position:absolute;background:#85ebc4;border-radius:50%;width:6px;height:6px;transform:translate(-50%,-50%)}
+.pg-best{background:#ffd38d;width:10px;height:10px;border-radius:0;transform:translate(-50%,-50%) rotate(45deg)}
+.pg-point.active{outline:2px solid white;outline-offset:4px;z-index:1}
+.pg-plot .pg-tip{position:absolute;z-index:2;padding:4px 8px;background:#fffefa;color:#123b3c;border-radius:6px;pointer-events:none;white-space:nowrap;transform:translate(-50%,15px)}
+.pg-tip:empty{display:none}
+.pg-plot .pg-tip.above{transform:translate(-50%,calc(-100% - 15px))}
+.pg-controls[hidden],.pg-current[hidden]{display:none}
+.pg-current{display:block;margin-top:12px;font:600 14px var(--mono);color:#bde9d8}
+.pg-bars{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,305px),1fr));gap:18px;margin:16px 0 0}
+.pg-cost{padding:12px 0 0;border-top:1px solid #557876}
+.pg-label{align-items:center;justify-content:space-between;margin-bottom:9px}
+.pg-label output,.pg-value strong{font:600 15px var(--mono)}
+.pg-value{display:grid;grid-template-columns:minmax(75px,30%) 1fr minmax(55px,auto);align-items:center;gap:9px;font-size:14px;margin-top:6px}
+.pg-value strong{text-align:right}
+.pg-value meter{appearance:none;width:100%;height:12px;background:#345f5e;border:0;border-radius:3px;overflow:hidden;min-width:0}
+.pg-value meter::-webkit-meter-bar{background:#345f5e;border:0;height:100%}
+.pg-value meter::-webkit-meter-optimum-value{background:#bbd0cd}
+.pg-value:last-child meter::-webkit-meter-optimum-value{background:#85ebc4}
+.pg-value meter::-moz-meter-bar{background:#bbd0cd}
+.pg-value:last-child meter::-moz-meter-bar{background:#85ebc4}
+.pg .pg-note{margin:15px 0 0}
+@media(max-width:620px){.pg-controls label{flex-basis:100%}.pg-controls button{font-size:13px}}
 </style>
 <main><header><a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
 ATHENA / Documentation</a><span class="tag">Accepted findings</span></header>
-<h1>Does completing an edited row restore the original packet size?</h1><nav hidden><label>Explore INV-LAB-003<select id="trials"><option value="t-c8ab2389e13107c54fff">Trial 281 · Accepted
- · Negative</option><option value="t-7c4f14258d4a17301e70">Trial 344 · Accepted
- · Negative</option>
-<option value="all">Compare all trials</option></select></label><button>Reset</button></nav>
-<article id="t-c8ab2389e13107c54fff">
+<h1>Does completing an edited row restore the original packet size?</h1><nav class="examples" hidden><a href="#t-c8ab2389e13107c54fff">Trial 281</a><a href="#t-7c4f14258d4a17301e70">Trial 344</a><a href="#all">Compare all</a></nav><article id="t-c8ab2389e13107c54fff">
 <div class="row"><span class="tag accepted">Accepted · Negative</span>
 <span class="digest">INV-LAB-003-00281</span></div>
 <p class="lede">Synthetic 4 × 4, step 1. 0 of 4 row endings fell back to the original 27 B. At 3 → 4 edits, the packet went from 39 to 39 B. All 12 trials decoded exactly.</p>
-<div class="play"><nav hidden><label>Choose a recorded case<select><option>0 edits · step 1</option><option>3 edits · step 1</option><option>4 edits · step 1</option><option>5 edits · step 1</option><option>7 edits · step 1</option><option>8 edits · step 1</option><option>9 edits · step 1</option><option>11 edits · step 1</option><option>12 edits · step 1</option><option>13 edits · step 1</option><option>15 edits · step 1</option><option>16 edits · step 1</option></select></label>
-<button>Try another case</button></nav><div aria-live="polite"><section><span class="tag">0 edits · step 1</span>
-<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
-<div><strong>27 B predicted</strong><small>Comparison</small></div></div>
-<p>0 full rows and 0 extra samples. Packet size change +0 B.</p></section><section><span class="tag">3 edits · step 1</span>
-<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>0 full rows and 3 extra samples. Packet size change +12 B.</p></section><section><span class="tag">4 edits · step 1</span>
-<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>1 full rows and 0 extra samples. Packet size change +12 B.</p></section><section><span class="tag">5 edits · step 1</span>
-<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>1 full rows and 1 extra samples. Packet size change +12 B.</p></section><section><span class="tag">7 edits · step 1</span>
-<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>1 full rows and 3 extra samples. Packet size change +12 B.</p></section><section><span class="tag">8 edits · step 1</span>
-<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>2 full rows and 0 extra samples. Packet size change +12 B.</p></section><section><span class="tag">9 edits · step 1</span>
-<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>2 full rows and 1 extra samples. Packet size change +12 B.</p></section><section><span class="tag">11 edits · step 1</span>
-<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>2 full rows and 3 extra samples. Packet size change +12 B.</p></section><section><span class="tag">12 edits · step 1</span>
-<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>3 full rows and 0 extra samples. Packet size change +12 B.</p></section><section><span class="tag">13 edits · step 1</span>
-<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>3 full rows and 1 extra samples. Packet size change +12 B.</p></section><section><span class="tag">15 edits · step 1</span>
-<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>3 full rows and 3 extra samples. Packet size change +12 B.</p></section><section><span class="tag">16 edits · step 1</span>
-<div class="metrics"><div><strong>27 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>4 full rows and 0 extra samples. Packet size change +12 B.</p></section></div></div>
+<section class="play pg" data-comparison="2">
+<div class="tag">Try it · Complete a row</div><div class="pg-chart">
+<div class="pg-label"><small>Frame size (bytes)</small><small class="pg-key">◆ Largest row penalty</small></div>
+<div class="pg-plot" aria-hidden="true">
+<span class="pg-top">39</span><span class="pg-bottom">27</span>
+<svg viewBox="0 0 100 100" preserveAspectRatio="none">
+<path d="M0.000,100.000 M18.750,0.000 L25.000,0.000 L31.250,0.000 M43.750,0.000 L50.000,0.000 L56.250,0.000 M68.750,0.000 L75.000,0.000 L81.250,0.000 M93.750,0.000 L100.000,0.000" stroke="#85ebc4" fill="none" stroke-width="2" vector-effect="non-scaling-stroke"/>
+</svg><span class="pg-point" style="left:0.000%;top:100.000%"></span><span class="pg-point" style="left:18.750%;top:0.000%"></span><span class="pg-point pg-best" style="left:25.000%;top:0.000%"></span><span class="pg-point" style="left:31.250%;top:0.000%"></span><span class="pg-point" style="left:43.750%;top:0.000%"></span><span class="pg-point" style="left:50.000%;top:0.000%"></span><span class="pg-point" style="left:56.250%;top:0.000%"></span><span class="pg-point" style="left:68.750%;top:0.000%"></span><span class="pg-point" style="left:75.000%;top:0.000%"></span><span class="pg-point" style="left:81.250%;top:0.000%"></span><span class="pg-point" style="left:93.750%;top:0.000%"></span><span class="pg-point" style="left:100.000%;top:0.000%"></span><span class="pg-tip"></span>
+<div class="pg-axis"><span style="left:0.000%">0</span><span style="left:25.000%">4</span><span style="left:50.000%">8</span><span style="left:75.000%">12</span><span style="left:100.000%">16</span></div>
+</div><small>Edited samples · Tap, hover or use arrow keys. Gaps mark untested counts.</small></div><div class="pg-controls" hidden role="group" aria-label="Try another case" data-cases="[{&quot;label&quot;: &quot;0 edits · 27 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;0 edits&quot;, &quot;note&quot;: &quot;This is the unedited frame. Use it as the reference size.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;27 B&quot;, &quot;right&quot;: &quot;27 B&quot;, &quot;delta&quot;: &quot;Same size&quot;, &quot;values&quot;: [27, 27]}]}, {&quot;label&quot;: &quot;3 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;3 edits&quot;, &quot;note&quot;: &quot;Edit 3 leaves a partial row. The original frame used 27 B.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;27 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;12 B more&quot;, &quot;values&quot;: [27, 39]}]}, {&quot;label&quot;: &quot;4 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;4 edits&quot;, &quot;note&quot;: &quot;Edit 4 completes a row. The original frame used 27 B.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;27 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;12 B more&quot;, &quot;values&quot;: [27, 39]}]}, {&quot;label&quot;: &quot;5 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;5 edits&quot;, &quot;note&quot;: &quot;Edit 5 leaves a partial row. The original frame used 27 B.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;27 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;12 B more&quot;, &quot;values&quot;: [27, 39]}]}, {&quot;label&quot;: &quot;7 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;7 edits&quot;, &quot;note&quot;: &quot;Edit 7 leaves a partial row. The original frame used 27 B.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;27 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;12 B more&quot;, &quot;values&quot;: [27, 39]}]}, {&quot;label&quot;: &quot;8 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;8 edits&quot;, &quot;note&quot;: &quot;Edit 8 completes a row. The original frame used 27 B.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;27 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;12 B more&quot;, &quot;values&quot;: [27, 39]}]}, {&quot;label&quot;: &quot;9 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;9 edits&quot;, &quot;note&quot;: &quot;Edit 9 leaves a partial row. The original frame used 27 B.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;27 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;12 B more&quot;, &quot;values&quot;: [27, 39]}]}, {&quot;label&quot;: &quot;11 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;11 edits&quot;, &quot;note&quot;: &quot;Edit 11 leaves a partial row. The original frame used 27 B.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;27 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;12 B more&quot;, &quot;values&quot;: [27, 39]}]}, {&quot;label&quot;: &quot;12 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;12 edits&quot;, &quot;note&quot;: &quot;Edit 12 completes a row. The original frame used 27 B.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;27 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;12 B more&quot;, &quot;values&quot;: [27, 39]}]}, {&quot;label&quot;: &quot;13 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;13 edits&quot;, &quot;note&quot;: &quot;Edit 13 leaves a partial row. The original frame used 27 B.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;27 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;12 B more&quot;, &quot;values&quot;: [27, 39]}]}, {&quot;label&quot;: &quot;15 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;15 edits&quot;, &quot;note&quot;: &quot;Edit 15 leaves a partial row. The original frame used 27 B.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;27 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;12 B more&quot;, &quot;values&quot;: [27, 39]}]}, {&quot;label&quot;: &quot;16 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;16 edits&quot;, &quot;note&quot;: &quot;Edit 16 completes a row. The original frame used 27 B.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;27 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;12 B more&quot;, &quot;values&quot;: [27, 39]}]}]"><input type="range" min="0" max="11" step="1" value="2" aria-label="Step through measured edits" aria-valuetext="4 edits · 39 B"><button type="button" data-next>Try another case</button><button type="button" data-home>Reset</button></div>
+<div aria-live="polite" aria-atomic="true">
+<span class="pg-current">4 edits · 39 B</span>
+<div class="pg-bars"><div class="pg-cost"><div class="pg-label"><b>Complete frame</b><output>12 B more</output></div><div class="pg-value"><span>Unedited</span><meter aria-hidden="true" min="0" max="39" value="27"></meter><strong>27 B</strong></div><div class="pg-value"><span>4 edits</span><meter aria-hidden="true" min="0" max="39" value="39"></meter><strong>39 B</strong></div></div></div><p class="pg-note">Edit 4 completes a row. The original frame used 27 B.</p>
+</div></section>
 <div class="check"><div><h2>Why it happens</h2><p>The first band stays unchanged. Flipping high bits only in the second band changes the differences, even across a whole row.</p></div>
 <div class="boundary"><h2>Where it breaks</h2><p>One tie or failure to restore the original size refutes the rule. At eight bits per residual even a changed difference can cost the same. Equal lengths alone cannot establish identical differences.</p></div></div>
 <details><summary>How the maths works</summary><p>Two synthetic byte bands share a ramp (row + column). The second adds the step. Keep the first band and subtract it from the second. Add it back for exact recovery. For each positive multiple k of 4 through 16, flip bit 7 in the last k target bytes. Require size(k−1) &gt; size(k) = size(0) at every boundary. Check the following edit where available and decode every frame exactly. Both sizes count literal bytes, four-row strip widths, packed residuals, byte padding, header and CRC32.</p></details>
@@ -147,44 +161,20 @@ Evidence SHA-256 9ce5678ac78046a2e3a49245f89553feac228503287c8dce7da6bfa12e0f175
 <div class="row"><span class="tag accepted">Accepted · Negative</span>
 <span class="digest">INV-LAB-003-00344</span></div>
 <p class="lede">Synthetic 4 × 4, step 64. 0 of 4 row endings fell back to the original 39 B. At 3 → 4 edits, the packet went from 39 to 39 B. All 12 trials decoded exactly.</p>
-<div class="play"><nav hidden><label>Choose a recorded case<select><option>0 edits · step 64</option><option>3 edits · step 64</option><option>4 edits · step 64</option><option>5 edits · step 64</option><option>7 edits · step 64</option><option>8 edits · step 64</option><option>9 edits · step 64</option><option>11 edits · step 64</option><option>12 edits · step 64</option><option>13 edits · step 64</option><option>15 edits · step 64</option><option>16 edits · step 64</option></select></label>
-<button>Try another case</button></nav><div aria-live="polite"><section><span class="tag">0 edits · step 64</span>
-<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>0 full rows and 0 extra samples. Packet size change +0 B.</p></section><section><span class="tag">3 edits · step 64</span>
-<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>0 full rows and 3 extra samples. Packet size change +0 B.</p></section><section><span class="tag">4 edits · step 64</span>
-<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>1 full rows and 0 extra samples. Packet size change +0 B.</p></section><section><span class="tag">5 edits · step 64</span>
-<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>1 full rows and 1 extra samples. Packet size change +0 B.</p></section><section><span class="tag">7 edits · step 64</span>
-<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>1 full rows and 3 extra samples. Packet size change +0 B.</p></section><section><span class="tag">8 edits · step 64</span>
-<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>2 full rows and 0 extra samples. Packet size change +0 B.</p></section><section><span class="tag">9 edits · step 64</span>
-<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>2 full rows and 1 extra samples. Packet size change +0 B.</p></section><section><span class="tag">11 edits · step 64</span>
-<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>2 full rows and 3 extra samples. Packet size change +0 B.</p></section><section><span class="tag">12 edits · step 64</span>
-<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>3 full rows and 0 extra samples. Packet size change +0 B.</p></section><section><span class="tag">13 edits · step 64</span>
-<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>3 full rows and 1 extra samples. Packet size change +0 B.</p></section><section><span class="tag">15 edits · step 64</span>
-<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
-<div><strong>39 B predicted</strong><small>Comparison</small></div></div>
-<p>3 full rows and 3 extra samples. Packet size change +0 B.</p></section><section><span class="tag">16 edits · step 64</span>
-<div class="metrics"><div><strong>39 B unedited</strong><small>Reference</small></div>
-<div><strong>37 B predicted</strong><small>Comparison</small></div></div>
-<p>4 full rows and 0 extra samples. Packet size change -2 B.</p></section></div></div>
+<section class="play pg" data-comparison="2">
+<div class="tag">Try it · Complete a row</div><div class="pg-chart">
+<div class="pg-label"><small>Frame size (bytes)</small><small class="pg-key">◆ Row boundary</small></div>
+<div class="pg-plot" aria-hidden="true">
+<span class="pg-top">39</span><span class="pg-bottom">37</span>
+<svg viewBox="0 0 100 100" preserveAspectRatio="none">
+<path d="M0.000,0.000 M18.750,0.000 L25.000,0.000 L31.250,0.000 M43.750,0.000 L50.000,0.000 L56.250,0.000 M68.750,0.000 L75.000,0.000 L81.250,0.000 M93.750,0.000 L100.000,100.000" stroke="#85ebc4" fill="none" stroke-width="2" vector-effect="non-scaling-stroke"/>
+</svg><span class="pg-point" style="left:0.000%;top:0.000%"></span><span class="pg-point" style="left:18.750%;top:0.000%"></span><span class="pg-point pg-best" style="left:25.000%;top:0.000%"></span><span class="pg-point" style="left:31.250%;top:0.000%"></span><span class="pg-point" style="left:43.750%;top:0.000%"></span><span class="pg-point" style="left:50.000%;top:0.000%"></span><span class="pg-point" style="left:56.250%;top:0.000%"></span><span class="pg-point" style="left:68.750%;top:0.000%"></span><span class="pg-point" style="left:75.000%;top:0.000%"></span><span class="pg-point" style="left:81.250%;top:0.000%"></span><span class="pg-point" style="left:93.750%;top:0.000%"></span><span class="pg-point" style="left:100.000%;top:100.000%"></span><span class="pg-tip"></span>
+<div class="pg-axis"><span style="left:0.000%">0</span><span style="left:25.000%">4</span><span style="left:50.000%">8</span><span style="left:75.000%">12</span><span style="left:100.000%">16</span></div>
+</div><small>Edited samples · Tap, hover or use arrow keys. Gaps mark untested counts.</small></div><div class="pg-controls" hidden role="group" aria-label="Try another case" data-cases="[{&quot;label&quot;: &quot;0 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;0 edits&quot;, &quot;note&quot;: &quot;This is the unedited frame. Use it as the reference size.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;39 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;Same size&quot;, &quot;values&quot;: [39, 39]}]}, {&quot;label&quot;: &quot;3 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;3 edits&quot;, &quot;note&quot;: &quot;Edit 3 leaves a partial row. The frame returns to its original size.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;39 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;Same size&quot;, &quot;values&quot;: [39, 39]}]}, {&quot;label&quot;: &quot;4 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;4 edits&quot;, &quot;note&quot;: &quot;Edit 4 completes a row. The frame returns to its original size.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;39 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;Same size&quot;, &quot;values&quot;: [39, 39]}]}, {&quot;label&quot;: &quot;5 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;5 edits&quot;, &quot;note&quot;: &quot;Edit 5 leaves a partial row. The frame returns to its original size.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;39 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;Same size&quot;, &quot;values&quot;: [39, 39]}]}, {&quot;label&quot;: &quot;7 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;7 edits&quot;, &quot;note&quot;: &quot;Edit 7 leaves a partial row. The frame returns to its original size.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;39 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;Same size&quot;, &quot;values&quot;: [39, 39]}]}, {&quot;label&quot;: &quot;8 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;8 edits&quot;, &quot;note&quot;: &quot;Edit 8 completes a row. The frame returns to its original size.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;39 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;Same size&quot;, &quot;values&quot;: [39, 39]}]}, {&quot;label&quot;: &quot;9 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;9 edits&quot;, &quot;note&quot;: &quot;Edit 9 leaves a partial row. The frame returns to its original size.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;39 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;Same size&quot;, &quot;values&quot;: [39, 39]}]}, {&quot;label&quot;: &quot;11 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;11 edits&quot;, &quot;note&quot;: &quot;Edit 11 leaves a partial row. The frame returns to its original size.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;39 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;Same size&quot;, &quot;values&quot;: [39, 39]}]}, {&quot;label&quot;: &quot;12 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;12 edits&quot;, &quot;note&quot;: &quot;Edit 12 completes a row. The frame returns to its original size.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;39 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;Same size&quot;, &quot;values&quot;: [39, 39]}]}, {&quot;label&quot;: &quot;13 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;13 edits&quot;, &quot;note&quot;: &quot;Edit 13 leaves a partial row. The frame returns to its original size.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;39 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;Same size&quot;, &quot;values&quot;: [39, 39]}]}, {&quot;label&quot;: &quot;15 edits · 39 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;15 edits&quot;, &quot;note&quot;: &quot;Edit 15 leaves a partial row. The frame returns to its original size.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;39 B&quot;, &quot;right&quot;: &quot;39 B&quot;, &quot;delta&quot;: &quot;Same size&quot;, &quot;values&quot;: [39, 39]}]}, {&quot;label&quot;: &quot;16 edits · 37 B&quot;, &quot;left&quot;: &quot;Unedited&quot;, &quot;right&quot;: &quot;16 edits&quot;, &quot;note&quot;: &quot;Edit 16 completes a row. The original frame used 39 B.&quot;, &quot;costs&quot;: [{&quot;name&quot;: &quot;Complete frame&quot;, &quot;left&quot;: &quot;39 B&quot;, &quot;right&quot;: &quot;37 B&quot;, &quot;delta&quot;: &quot;2 B less&quot;, &quot;values&quot;: [39, 37]}]}]"><input type="range" min="0" max="11" step="1" value="2" aria-label="Step through measured edits" aria-valuetext="4 edits · 39 B"><button type="button" data-next>Try another case</button><button type="button" data-home>Reset</button></div>
+<div aria-live="polite" aria-atomic="true">
+<span class="pg-current">4 edits · 39 B</span>
+<div class="pg-bars"><div class="pg-cost"><div class="pg-label"><b>Complete frame</b><output>Same size</output></div><div class="pg-value"><span>Unedited</span><meter aria-hidden="true" min="0" max="39" value="39"></meter><strong>39 B</strong></div><div class="pg-value"><span>4 edits</span><meter aria-hidden="true" min="0" max="39" value="39"></meter><strong>39 B</strong></div></div></div><p class="pg-note">Edit 4 completes a row. The frame returns to its original size.</p>
+</div></section>
 <div class="check"><div><h2>Why it happens</h2><p>The first band stays unchanged. Flipping high bits only in the second band changes the differences, even across a whole row.</p></div>
 <div class="boundary"><h2>Where it breaks</h2><p>One tie or failure to restore the original size refutes the rule. At eight bits per residual even a changed difference can cost the same. Equal lengths alone cannot establish identical differences.</p></div></div>
 <details><summary>How the maths works</summary><p>Two synthetic byte bands share a ramp (row + column). The second adds the step. Keep the first band and subtract it from the second. Add it back for exact recovery. For each positive multiple k of 4 through 16, flip bit 7 in the last k target bytes. Require size(k−1) &gt; size(k) = size(0) at every boundary. Check the following edit where available and decode every frame exactly. Both sizes count literal bytes, four-row strip widths, packed residuals, byte padding, header and CRC32.</p></details>
@@ -204,28 +194,78 @@ Evidence SHA-256 782884ff005331c2fb3a4f82dd297515412fc756c857956b5a04455913ca147
 <a href="https://geeboh.github.io/TADA-Labs/" rel="noreferrer">FRA-01 library (online)</a></footer></main>
 <script>"use strict";
 
-const select = document.getElementById("trials"), trials = document.querySelectorAll("article");
-function show() {
-  const target = location.hash.slice(1);
-  select.value = [...select.options].some(o => o.value === target) ? target : select.options[0].value;
-  for (const trial of trials) trial.hidden = select.value !== "all" && trial.id !== select.value;
+const examples = document.querySelector(".examples");
+if (examples) {
+  const trials = document.querySelectorAll("article");
+  function display(){
+    const id = location.hash.slice(1);
+    const active = id==="all" || [...trials].some(t=>t.id===id) ? id : trials[0].id;
+    for (const t of trials) t.hidden = active!=="all" && t.id!==active;
+    for (const a of examples.children) a.setAttribute("aria-current",String(a.hash==="#"+active));
+  }
+  examples.hidden = false;
+  window.addEventListener("hashchange",()=>{display();window.scrollTo(0,0)});
+  display();
 }
-for (const trial of trials) {
-  const picker = trial.querySelector("select"), cases = trial.querySelectorAll("section");
-  picker.oninput = () => cases.forEach((c,i) => c.hidden = i !== picker.selectedIndex);
-  trial.querySelector("button").onclick = () => {
-    picker.selectedIndex = (picker.selectedIndex + 1) % cases.length;
-    picker.oninput();
-  };
-  trial.querySelector("nav").hidden = false;
-  picker.oninput();
+
+for (const panel of document.querySelectorAll("[data-comparison]")) {
+  const controls = panel.querySelector(".pg-controls");
+  if (!controls) continue;
+  const picker = controls.querySelector("input[type=range]");
+  const buttons = controls.querySelectorAll("button[aria-pressed]");
+  const plot = panel.querySelector(".pg-plot");
+  const current = panel.querySelector(".pg-current");
+  const cases = JSON.parse(controls.dataset.cases);
+  const dots = panel.querySelectorAll(".pg-point");
+  let position;
+  function choose(index) {
+    if (index === position) return;
+    position = index;
+    const selected = cases[index];
+    if (plot) {
+      dots.forEach((dot,i) => dot.classList.toggle("active", i === index));
+      const tip = plot.querySelector(".pg-tip"), dot = dots[index];
+      tip.textContent = selected.label;
+      tip.style.left = "clamp(72px," + dot.style.left + ",100% - 72px)";
+      tip.style.top = dot.style.top;
+      tip.classList.toggle("above", parseFloat(dot.style.top) > 50);
+      picker.value = index;
+      picker.setAttribute("aria-valuetext",selected.label);
+    } else {
+      buttons.forEach((button,i) => button.setAttribute("aria-pressed", i === index));
+    }
+    panel.querySelector(".pg-note").textContent = selected.note;
+    panel.querySelectorAll(".pg-cost").forEach((block,i)=>{
+      const cost = selected.costs[i];
+      block.querySelector("output").textContent = cost.delta;
+      block.querySelectorAll(".pg-value").forEach((row,j)=>{
+        const key = j === 0 ? "left" : "right";
+        row.querySelector("span").textContent = cost.labels ? cost.labels[j] : selected[key];
+        row.querySelector("strong").textContent = cost[key];
+        const bar = row.querySelector("meter");
+        if (bar) {
+          bar.value = cost.values[j];
+        }
+      });
+    });
+  }
+  if (picker) picker.oninput = () => choose(picker.valueAsNumber);
+  buttons.forEach((button,i) => button.onclick = () => choose(i));
+  if (plot) {
+    const positions = Array.from(dots, dot => parseFloat(dot.style.left));
+    plot.onpointermove = plot.onpointerdown = event => {
+      const rect = plot.getBoundingClientRect();
+      const x = 100 * (event.clientX - rect.left) / rect.width;
+      const nearest = positions.reduce((best, v, i) =>
+        Math.abs(v-x) < Math.abs(positions[best]-x) ? i : best, 0);
+      choose(nearest);
+      if (event.type === "pointerdown") picker.focus({preventScroll:true});
+    };
+    controls.querySelector("[data-next]").onclick = () => choose((position+1)%cases.length);
+    controls.querySelector("[data-home]").onclick = () => choose(Number(panel.dataset.comparison));
+  }
+  current.hidden = true;
+  controls.hidden = false;
+  choose(Number(panel.dataset.comparison));
 }
-select.closest("nav").hidden = false;
-document.documentElement.classList.add("interactive");
-select.oninput = () => { history.replaceState(null, "", "#" + select.value); show(); };
-document.querySelector("nav button").onclick = () => {
-  for (const picker of document.querySelectorAll("select")) { picker.selectedIndex = 0; picker.oninput(); }
-};
-window.onhashchange = () => { show(); window.scrollTo(0, 0); };
-show();
 </script></html>

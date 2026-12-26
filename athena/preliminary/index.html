@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <title>Discovery library · ATHENA</title><style>:root{--paper:#f6f5ef;--ink:#112f33;--soft:#4a6265;--teal:#006f64;--pale:#d9eee5;--line:#cad4ce;--orange:#9a4609;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -81,50 +81,43 @@ details a{display:block}
 .interactive article{scroll-margin-top:100vh}
 .interactive .play section>.tag{display:none}
 @media(min-width:940px){.shelf:has(>.card:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+main{max-width:1090px}
+header nav,footer nav{align-items:center;gap:10px 20px;font-size:14px;font-weight:600}
+h1{max-width:23ch;line-height:1.04;margin:28px 0 16px}
+.shelf{margin:20px 0 32px}
+.card h2{font-size:clamp(25px,3vw,32px);margin:12px 0 8px}
+.card p{line-height:1.55}
+.card .stat{font:normal clamp(27px,3vw,39px)/1.2 Georgia,serif;margin:13px 0 4px}
+.card .caption{font-size:14px;margin:0 0 15px}
+.card .tag{white-space:normal}
+.next{border-top:1px solid var(--line);padding:16px 0 0;margin:20px 0}
+.next a{font-weight:600}
+.next p{font-size:15px;color:var(--soft);max-width:66ch}
+.crumb{margin-top:16px}
+.crumb a{font-size:14px}
+article{margin:0;scroll-margin-top:80px}
+article .lede{max-width:70ch}
+.details{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0}
+.details>section{background:#fffefa;border:1px solid var(--line);border-radius:12px;padding:20px}
+.details h2{font-size:26px;margin-bottom:9px}
+.scope{border-left:3px solid var(--orange);padding-left:14px;color:var(--soft);margin:20px 0}
+.scope strong{color:var(--orange)}
+details{font-size:14px}
+details summary{color:var(--teal);font-weight:600}
+details code{display:block;padding:6px 0}
+details p{max-width:90ch}
+@media(max-width:700px){.details{grid-template-columns:1fr}header nav{gap:14px}}
 </style>
 <main><header><a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
-ATHENA / Documentation</a><span class="tag">Preliminary findings</span></header>
-<h1>Discovery library</h1><p class="lede">ATHENA replayed these synthetic trials. Their interpretations still await independent review. <a href="../reviewed/index.html">Browse reviewed findings</a>.</p><p class="lede">Compare recorded cases and see where each result breaks.
-A negative outcome can still be an accepted finding. Review applies to the interpretation.</p>
-<form role="search" class="filters" hidden>
-<label>Search trials<input type="search" placeholder="Question, lab or trial ID"></label>
-<label>Review<select id="review"><option value="">All reviews</option><option value="pending">Awaiting review</option></select></label>
-<label>Outcome<select id="outcome"><option value="">All outcomes</option><option>Negative</option></select></label>
-<button type="reset">Clear</button></form>
-<p role="status" id="library-count">1 trials across 1 questions</p>
-<div class="shelf"><a class="card" href="q-7208e0b30b1dc10a1830.html#t-1a3a255d0095bb7798d8">
-<div class="tag">FIELD-ACCESS-STORAGE</div><h2>Do cold row reads and storage footprint agree whenever both prefer one layout?</h2>
-<p>Negative</p><p class="counts">1 awaiting review</p>
-<span hidden data-page="q-7208e0b30b1dc10a1830.html#t-1a3a255d0095bb7798d8" data-review="pending"
- data-outcome="Negative">FIELD-ACCESS-STORAGE-01976 FIELD-ACCESS-STORAGE Do cold row reads and storage footprint agree whenever both prefer one layout? pending Negative Synthetic 17 × 17, step 32. 7 reversals, 2 agreements and 0 ties. All layouts restored both inputs and the selected row exactly. All labs Byte costs for this synthetic protocol only. No physical I/O, latency, real loss rates or benefit on other data were measured. Repeat with different dimensions and verify local costs. </span><span class="open">Explore trials →</span></a></div>
-<footer><a href="index.html">Discovery library</a>
-<a download href="register.json">Download the discovery register (JSON)</a>
-<a href="https://geeboh.github.io/TADA-Labs/" rel="noreferrer">FRA-01 library (online)</a></footer></main>
-<script>"use strict";
-
-const form = document.querySelector("form");
-if (form) {
-  const input = form.querySelector("input"), [review, outcome] = form.querySelectorAll("select");
-  function filter() {
-    const terms = input.value.trim().toLowerCase().split(/\s+/);
-    let trials = 0;
-    for (const card of document.querySelectorAll(".card")) {
-      const hits = [...card.querySelectorAll("[data-page]")].filter(r =>
-        (!review.value || r.dataset.review === review.value) &&
-        (!outcome.value || r.dataset.outcome === outcome.value) &&
-        terms.every(t => r.textContent.toLowerCase().includes(t)));
-      card.hidden = !hits.length;
-      if (hits.length) card.href = hits[0].dataset.page;
-      trials += hits.length;
-    }
-    const count = document.getElementById("library-count");
-    count.textContent = trials ? trials + " matching trial" + (trials === 1 ? "" : "s") +
-      " · Each card shows all outcomes for its question." : "No matches. Try clearing a filter.";
-  }
-  form.hidden = false;
-  form.oninput = filter;
-  form.onreset = () => setTimeout(filter, 0);
-  form.onsubmit = event => event.preventDefault();
-  window.onpageshow = filter;
-}
+ATHENA / TADA Labs</a><nav><a href="../reviewed/index.html">Reviewed findings</a></nav></header><h1>Discovery library</h1><p class="lede">These examples passed replay and await independent review.</p>
+<div class="shelf"><a class="card" href="q-7208e0b30b1dc10a1830.html#t-1a3a255d0095bb7798d8"><div class="tag">Preliminary · FIELD-ACCESS-STORAGE</div><h2>The smaller file can cost more to read</h2>
+<div class="stat">70 B vs 191 B</div><p class="caption">Reading one row</p><span class="open">Try the example →</span></a></div>
+<section class="next"><div class="step">From the original FRA-01 collection · Online</div>
+<h2><a href="https://geeboh.github.io/TADA-Labs/half-byte.html" rel="noreferrer">What survives half a byte?</a></h2>
+<p>Toggle a cell, reveal four bits and see whether a receiver can already tell if a path crosses the map.</p>
+<p><a href="https://geeboh.github.io/TADA-Labs/" rel="noreferrer">Browse the original discoveries →</a></p></section>
+<footer><span class="tag">Preliminary findings</span><a href="index.html">All discoveries</a>
+<a href="register.json" download>Discovery register</a></footer>
+<small>These synthetic findings have been replayed and are awaiting independent review.</small></main><script>"use strict";
 </script></html>
