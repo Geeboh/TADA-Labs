@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Can one height change wipe out a terrain predictor’s savings? · ATHENA</title><style>:root{--paper:#f6f5ef;--ink:#112f33;--soft:#4a6265;--teal:#006f64;--pale:#d9eee5;--line:#cad4ce;--orange:#9a4609;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1030px;margin:auto;padding:0 34px 48px}
+a{color:var(--teal);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #d88031;outline-offset:4px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--ink);padding:19px 0}
+.brand,.tag,small,.step{font:600 12px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.brand{display:flex;gap:10px;align-items:center;text-decoration:none;color:var(--ink)}
+.logo{display:grid;grid-template-columns:repeat(4,7px);gap:2px}.logo i{width:7px;height:7px;background:var(--teal)}.logo i:nth-child(3n){background:#b4d6ca}
+.tag,.step{color:var(--teal)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.035em;line-height:1.09;text-wrap:balance}
+h1{font-size:clamp(40px,5.6vw,67px);margin:28px 0 12px}h2{font-size:clamp(26px,3.1vw,35px);margin:7px 0 12px}
+p{max-width:76ch}p+p{margin-top:10px}
+.lede{margin-bottom:24px;font-size:18px;max-width:73ch}
+.play{background:#123b3c;color:#fffefa;border-radius:14px;padding:24px 28px;font-variant-numeric:tabular-nums}
+.play .tag,.play output,.play strong{color:#9cead0}
+.play .tag{display:block;margin:0 0 11px}
+.play p{margin:13px 0 6px}
+.play .hint,.play small{color:#c1d9d1;font-size:13px}
+.controls,.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:18px;margin:8px 0 16px}
+.metrics{margin:18px 0 12px;gap:12px}
+.metrics>div{padding:6px 0 6px 16px;border-left:2px solid #538584}
+.metrics strong{display:block;font:normal clamp(24px,3.2vw,34px)/1.15 Georgia,serif;letter-spacing:-.01em;overflow-wrap:anywhere}
+.metrics small{display:block;text-transform:none;letter-spacing:0;margin-top:3px}
+label{font-size:14px;font-weight:600;display:block}
+input,select,button{font:inherit;max-width:100%}
+select,input[type=number],input[type=search]{background:#fffefa;color:var(--ink);border-radius:6px;padding:9px 10px;border:1px solid #adbeb9;width:100%;display:block;margin-top:6px}
+input,select,button{accent-color:#74dbb5}
+button,summary,select,input[type=range]{cursor:pointer}
+button{background:transparent;color:inherit;border:1px solid #9dbab3;border-radius:22px;padding:7px 14px;font-size:14px;font-weight:600;margin:8px 3px 2px 0}
+button:hover,button[aria-pressed=true]{background:var(--pale);color:var(--ink)}
+.check{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;margin:28px 0 22px}
+.boundary{border-left:3px solid #bd7341;padding-left:20px}
+.boundary .tag,.Negative{color:var(--orange)}
+.finding{font:normal 24px/1.3 Georgia,serif;margin:9px 0}
+details{border-top:1px solid var(--line);padding:10px 0}
+summary{color:var(--teal);font-weight:650;padding:4px 0}
+details p{margin:8px 0}
+code,.digest{font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.digest{display:block;color:var(--soft);padding:7px 0}
+footer{margin-top:24px;border-top:1px solid var(--ink);padding-top:16px}
+footer a{display:block;margin:6px 0}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;align-items:end;gap:14px;padding:18px 22px;border-radius:12px;background:var(--pale)}
+.filters button{min-height:41px;margin:0}
+.shelf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{background:#fffefa;display:flex;flex-direction:column;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:21px 23px}
+.card:hover{border-color:var(--teal)}
+.card p{color:var(--soft);font-size:15px}
+.card h2{font-size:29px}
+.card .row{margin-bottom:8px}
+.card .open{color:var(--teal);margin-top:auto;padding-top:17px;font-weight:600;font-size:14px}
+.card:first-child{background:#123b3c;color:#fffefa}
+.card:first-child .tag,.card:first-child p,.card:first-child .open{color:#bde9d8}
+#library-count{margin:20px 0 10px;color:var(--soft)}
+noscript{display:block;margin:12px 0}
+@media(max-width:720px){main{padding:0 17px 30px}.shelf,.check{grid-template-columns:1fr}.play,.card{padding:17px}.lede{font-size:16px}.filters{grid-template-columns:1fr 1fr;padding:14px;gap:10px}.filters label:first-child,.filters button{grid-column:1/-1}.filters>*{min-width:0}.controls,.metrics{gap:10px}.metrics{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}.brand,.tag,.step{font-size:11px}}
+@media print{body{background:white}button,.filters{display:none}*{print-color-adjust:exact}.play,.card{break-inside:avoid}}
+/* ATHENA keeps FRA-01's paper, typography and eight-cell mark. */
+main{overflow-wrap:anywhere}
+article{margin:20px 0 36px}
+article .row{margin:0 0 12px}
+article .tag.pending,article .tag.rejected{color:var(--orange)}
+article .row .tag{border:1px solid currentColor;padding:5px 10px;border-radius:20px}
+nav{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+nav label{flex:1 1 220px;min-width:0}
+nav button{min-height:41px;margin:0}
+.card .counts{margin-top:12px}
+select{min-width:0;text-overflow:ellipsis}
+button{min-height:41px}
+summary{min-height:36px}
+details a{display:block}
+.interactive article{scroll-margin-top:100vh}
+.interactive .play section>.tag{display:none}
+@media(min-width:940px){.shelf:has(>.card:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}}
+</style>
+<main><header><a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+ATHENA / Documentation</a><span class="tag">Accepted findings</span></header>
+<h1>Can one height change wipe out a terrain predictor’s savings?</h1><nav hidden><label>Explore LAB-001<select id="trials"><option value="t-b55f53706c31660bba2a">Trial 0 · Accepted
+ · Mixed</option>
+<option value="all">Compare all trials</option></select></label><button>Reset</button></nav>
+<article id="t-b55f53706c31660bba2a">
+<div class="row"><span class="tag accepted">Accepted · Mixed</span>
+<span class="digest">LAB-001-00000</span></div>
+<p class="lede">Synthetic 4 × 4, step 1. Unchanged input — 8 B saved. Flip the final high bit — 1 B extra. Both restored exactly.</p>
+<div class="play"><nav hidden><label>Choose a recorded case<select><option>4 × 4 · step 1 · unchanged</option><option>4 × 4 · step 1 · last high bit flipped</option></select></label>
+<button>Try another case</button></nav><div aria-live="polite"><section><span class="tag">4 × 4 · step 1 · unchanged</span>
+<div class="metrics"><div><strong>22 B raw</strong><small>Reference</small></div>
+<div><strong>14 B predicted</strong><small>Comparison</small></div></div>
+<p>8 B saved. Final strip uses 2 bits per residual.</p></section><section><span class="tag">4 × 4 · step 1 · last high bit flipped</span>
+<div class="metrics"><div><strong>22 B raw</strong><small>Reference</small></div>
+<div><strong>23 B predicted</strong><small>Comparison</small></div></div>
+<p>1 B extra. Final strip uses 8 bits per residual.</p></section></div></div>
+<div class="check"><div><h2>Why it happens</h2><p>Each strip pays for its largest coded difference. A single edit can widen the entire strip while the other strips keep their original widths.</p></div>
+<div class="boundary"><h2>Where it breaks</h2><p>Flip bit 7 of the last target byte. At eight bits per residual the width byte is pure overhead for that strip. Synthetic exact byte tests leave real data, masks, speed, energy and archive costs unmeasured.</p></div></div>
+<details><summary>How the maths works</summary><p>Synthetic byte heights alternate between row number and row number plus step. Keep each row’s first height and predict the rest from the left. Interpret differences modulo 256 as signed bytes. Map nonnegative d to 2d and negative d to −2d−1. Pack each four-row strip at its maximum code’s bit length, with one width byte and zero padding to whole bytes. Both frames include mode, side length and CRC32 (6 B).</p></details>
+<details><summary>Evidence and reproduction</summary>
+<p>These controls show recorded observations. Replay with Python 3.12 in the original ATHENA workspace.</p>
+<code>python3 -m athena replay LAB-001-00000</code>
+<span class="digest">Lab revision ce5faaab18cdb22a4cfd0615640ad797f2b26b63
+Input identity · cac9df08e7da6eeb4a1bfd3281c25114a0a6bdd73b58f6a2888c7d64d035cfca
+Engine SHA-256 d7bf89db4241b82b96bf53fbc099968c29b2eb22962d05d987dde856573c365e
+Evidence SHA-256 d3ca66f1990c6b40da0af916f943c4202d2f7ae8548ff1892ef1760fe6882953</span></details>
+<details><summary>What could we test next?</summary>
+<p><b>Candidate for FRA-01</b> · Repeat the size and step under your predictor. Check exact recovery and count all bytes before transferring the result.</p>
+<p>Suggested cases in LAB-001 · 1, 2, 5, 3, 4, 6, 9, 7, 8, 10, 13, 11, 12, 14, 17, 15, 16, 18, 21, 19, 20, 22, 23</p>
+</details></article>
+<footer><a href="index.html">Discovery library</a>
+<a download href="register.json">Download the discovery register (JSON)</a>
+<a href="https://geeboh.github.io/TADA-Labs/" rel="noreferrer">FRA-01 library (online)</a></footer></main>
+<script>"use strict";
+
+const select = document.getElementById("trials"), trials = document.querySelectorAll("article");
+function show() {
+  const target = location.hash.slice(1);
+  select.value = [...select.options].some(o => o.value === target) ? target : select.options[0].value;
+  for (const trial of trials) trial.hidden = select.value !== "all" && trial.id !== select.value;
+}
+for (const trial of trials) {
+  const picker = trial.querySelector("select"), cases = trial.querySelectorAll("section");
+  picker.oninput = () => cases.forEach((c,i) => c.hidden = i !== picker.selectedIndex);
+  trial.querySelector("button").onclick = () => {
+    picker.selectedIndex = (picker.selectedIndex + 1) % cases.length;
+    picker.oninput();
+  };
+  trial.querySelector("nav").hidden = false;
+  picker.oninput();
+}
+select.closest("nav").hidden = false;
+document.documentElement.classList.add("interactive");
+select.oninput = () => { history.replaceState(null, "", "#" + select.value); show(); };
+document.querySelector("nav button").onclick = () => {
+  for (const picker of document.querySelectorAll("select")) { picker.selectedIndex = 0; picker.oninput(); }
+};
+window.onhashchange = () => { show(); window.scrollTo(0, 0); };
+show();
+</script></html>
