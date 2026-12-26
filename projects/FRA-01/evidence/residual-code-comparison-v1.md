@@ -137,10 +137,10 @@ Process peak RSS was 666,972,160 bytes before and after the run. Energy, physica
 
 Historical `without_largest_bytes_saved` values remain unchanged: discovery 2,963; validation 6,116; test **−135**; Canterbury 27,416; Calgary **−4,580**. The negative test and Calgary results are preserved. `data/findings.json`, historical reports, and corpus files remain unmodified.
 
-Expected test-first red run occurred while `fra01.residual` did not yet exist. First candidate implementation exposed an exact-predictor empty-residual bug: three focused tests failed. A separate exact-predictor mode fixed it; all seven focused tests passed. No final test or corpus arm failed. Both full offline suites passed 87 tests with and without `-S`.
+Expected test-first red run occurred while `fra01.residual` did not yet exist. First candidate implementation exposed exact-predictor empty-residual bug: three focused tests failed. Separate exact-predictor mode fixed it; all seven focused tests passed. No final test or corpus arm failed. Both full offline suites passed 87 tests with and without `-S`.
 
 - **Retained:** separate FRX v1 experiment, focused safety tests, and negative evidence.
-- **Rejected:** Do not integrate FRX into FRA1's wire format, decoder, or default bank. FRX expanded the aggregate generated packet and both known-suite totals. It adds 8,295 candidate source bytes.
+- **Rejected:** Do not integrate FRX into FRA1's wire format, decoder, or default bank. FRX added 8,295 source bytes; aggregate generated-packet size and both known-suite totals increased.
 - **Deferred:** Additional residual codes, parameter tuning, selector changes, simplification/factoring/matrix searches, and hardware energy/cold-read qualification. Other approved LAB-F01 follow-ups remain open; this result does not mark them complete.
 
 ## Replay
