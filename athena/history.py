@@ -26,14 +26,16 @@ def _report(db):
     overall = blank("ALL", "All laboratories")
     periods = {}
     pairs, spans, edges = defaultdict(set), defaultdict(list), defaultdict(list)
-    started = db.execute("SELECT min(started) FROM trials").fetchone()[0]
+    started = db.execute("SELECT min(started) FROM (SELECT started FROM trials UNION ALL SELECT started FROM prior_attempts)").fetchone()[0]
     # A proposal alone is not a checked transfer. Both runs must have completed.
     rows = db.execute("""
         SELECT t.lab,t.state,t.review,t.started,t.finished,t.allocated,
                json_extract(t.result,'$.question'),json_extract(t.result,'$.outcome'),p.lab
         FROM trials AS t LEFT JOIN trials AS p ON p.id=t.parent AND p.number=t.number
              AND p.lab<>t.lab AND p.state='done'
-        WHERE t.state IN ('done','failed')""")
+        WHERE t.state IN ('done','failed')
+        UNION ALL SELECT lab,'failed',NULL,started,finished,allocated,NULL,NULL,NULL
+        FROM prior_attempts""")
     for lab, state, review, begin, end, slots, question, outcome, sender in rows:
         stats = labs[lab]
         stats[state] += 1

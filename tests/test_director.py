@@ -47,7 +47,11 @@ class DirectorTests(unittest.TestCase):
         self.assertIsNone(ledger.claim(self.db, {"FRA-01"}))
         self.assertTrue(ledger.claim(self.db, {"LAB-003"}))
         ledger.finish(self.db, retry, research.investigate("FRA-01", retry["number"]))
-        self.assertEqual(history.report(self.db)["reflection"]["recovered"], 1)
+        report = history.report(self.db)
+        self.assertEqual(report["reflection"]["recovered"], 1)
+        self.assertEqual(report["overall"]["failed"], 1)
+        self.assertEqual(report["overall"]["done"], 1)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM prior_attempts").fetchone()[0], 1)
         self.assertEqual(ledger.claim(self.db, {"FRA-01"})["cost"], 1)
 
     def test_reject_moved_worktree_without_losing_other_labs(self):
@@ -100,6 +104,26 @@ class DirectorTests(unittest.TestCase):
         improvement.assess(self.db, ticket, "revision")
         self.assertEqual(improvement.report(self.db)["policy"], {})
         self.assertEqual(improvement.report(self.db)["runs"][0]["decision"], "rolled back")
+        with self.db:
+            self.db.execute("INSERT INTO improvements(trigger,decision) VALUES('backlog','running')")
+        improvement.assess(self.db, ticket+1, "revision")
+        self.assertEqual(improvement.report(self.db)["policy"], {})
+        self.assertIn("timeout", improvement.report(self.db)["runs"][0]["reason"])
+
+    def test_timeout_during_replay_vetoes_activation(self):
+        first = ledger.claim(self.db, {"LAB-001"})
+        with self.db:
+            self.db.execute("INSERT INTO improvements(trigger,decision) VALUES('backlog','running')")
+
+        def concurrent_incident(rows, current):
+            with closing(ledger.connect(self.root)) as peer:
+                ledger.fail(peer, first, TimeoutExpired("worker", 1))
+            return dict(policy={"LAB-001/2": 1}, improved=True, reason="improved")
+
+        with patch.object(improvement.calibration, "evaluate", concurrent_incident):
+            improvement.assess(self.db, 1, "revision")
+        self.assertEqual(improvement.policy(self.db), (0, {}))
+        self.assertIn("timeout", improvement.report(self.db)["runs"][0]["reason"])
 
     def test_negative_findings_count_but_repetition_alone_does_not(self):
         for case in range(12):
@@ -113,6 +137,21 @@ class DirectorTests(unittest.TestCase):
                 self.db.execute("""UPDATE trials SET review='accepted',result=?
                     WHERE number=? AND lab='LAB-003'""", (json.dumps({"outcome":outcome}),case))
         self.assertEqual(funding.award(self.db,"LAB-003")[0], 2)
+
+    def test_published_copy_can_be_replayed_but_cannot_preapprove_future_work(self):
+        identity = "LAB-001-00000"
+        self.assertTrue(director.replay(self.db, identity))
+        with self.assertRaisesRegex(ValueError, "completed local evidence"):
+            director.review(self.root, identity, "accepted", "earlier edition")
+        job = ledger.claim(self.db, {"LAB-001"})
+        with self.assertRaisesRegex(ValueError, "completed local evidence"):
+            director.review(self.root, identity, "accepted", "in progress")
+        ledger.finish(self.db, job, research.investigate("LAB-001", 0))
+        self.assertEqual(director.replay(self.db, identity)["review"], "pending")
+        director.review(self.root, identity, "accepted", "independently replayed")
+        self.assertEqual(director.replay(self.db, identity)["review"], "accepted")
+        with self.assertRaisesRegex(ValueError, "already recorded"):
+            director.review(self.root, identity, "rejected", "duplicate")
 
     def test_pinned_reports_replay_and_match_interactive_output(self):
         from athena import documentation

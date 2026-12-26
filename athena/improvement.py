@@ -1,7 +1,6 @@
 """A separate lab replays scheduler choices. Only bounded policy data can go live."""
 from contextlib import closing
 import json
-import sqlite3
 import time
 
 from . import calibration, workspace as w
@@ -69,20 +68,19 @@ def assess(db, run_id, sha):
     verdict.update(revision=sha, inputs=digest(rows), sample=rows)
     decision, reason = "retained", verdict["reason"]
     candidate = verdict["policy"]
-    # Operational failures take precedence over a better latency prediction.
-    prior = db.execute("SELECT * FROM policies WHERE version=?", (version,)).fetchone()
-    timed_out = db.execute("""SELECT count(*) FROM lessons WHERE kind='Timeout'
-                              AND time>? AND status='open'""", (prior["time"],)).fetchone()[0]
-    if timed_out:
-        candidate = {}
-        decision = "rolled back" if current else "retained"
-        reason = "An unresolved timeout favours the original conservative reservations."
-    elif verdict["improved"]:
-        decision = "activated"
     with db:
         db.execute("BEGIN IMMEDIATE")
         if version != policy(db)[0]:
             raise ValueError("superseded policy")
+        # Recheck under the activation lock. An incident can outlive a policy.
+        timeout = db.execute("""SELECT 1 FROM lessons WHERE kind='Timeout'
+                                AND status='open' LIMIT 1""").fetchone()
+        if timeout:
+            candidate = {}
+            decision = "rolled back" if current else "retained"
+            reason = "An unresolved timeout favours the original conservative reservations."
+        elif verdict["improved"]:
+            decision = "activated"
         if candidate != current:
             version += 1
             db.execute("INSERT INTO policies VALUES(?,?,?,?)",

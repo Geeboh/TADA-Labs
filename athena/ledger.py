@@ -12,6 +12,9 @@ from .workspace import PORTFOLIO, active
 ADAPTERS = tuple(k for k, v in PORTFOLIO.items() if v["mode"] in ("active", "eligible"))
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS prior_attempts (
+    lab TEXT, trial TEXT, attempt INTEGER, started REAL, finished REAL, allocated INTEGER,
+    PRIMARY KEY(trial, attempt));
 CREATE TABLE IF NOT EXISTS signals (lab TEXT,reason TEXT,source TEXT,target TEXT,time REAL, PRIMARY KEY(source,target));
 CREATE TABLE IF NOT EXISTS interests (topic TEXT PRIMARY KEY, level INTEGER);
 CREATE TABLE IF NOT EXISTS director (
@@ -194,7 +197,10 @@ def claim(db, allowed):
             db.execute("""UPDATE labs SET served=served+1,
                          last=CASE WHEN ? THEN last ELSE (SELECT max(last)+1 FROM labs) END
                          WHERE lab=?""", (extra, lab))
-            db.execute("""UPDATE trials SET state='running',attempts=attempts+1,allocated=?,started=?,revision=?,error=''
+            if trial["attempts"]:
+                db.execute("""INSERT INTO prior_attempts SELECT lab,id,attempts,started,finished,allocated
+                           FROM trials WHERE id=?""", (trial["id"],))
+            db.execute("""UPDATE trials SET state='running',attempts=attempts+1,allocated=?,started=?,finished=NULL,revision=?,error=''
                        WHERE id=?""", (cost, time.time(), spec["revision"], trial["id"]))
             return dict(trial, revision=spec["revision"], seconds=cfg["seconds"], cost=cost)
 

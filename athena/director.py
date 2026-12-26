@@ -70,8 +70,10 @@ def render(base, reviewed=False, check=False):
     return folder
 
 
-def replay(db, identity):
+def replay(db, identity, *, allow_published=True):
     row = next(l.records(db, identity), None)
+    if not row and not allow_published:
+        raise ValueError("review requires completed local evidence")
     if not row:
         pin = w.ROOT / "docs" / "athena-library" / "register.json"
         published = json.loads(pin.read_bytes())["records"]
@@ -91,9 +93,10 @@ def review(base, identity, decision, note):
     if decision not in ("accepted", "rejected") or not note.strip():
         raise ValueError("record a review decision and evidence note")
     with closing(l.connect(base)) as db, db:
-        row = replay(db, identity)
+        row = replay(db, identity, allow_published=False)
         if not db.execute("""UPDATE trials SET review=?,review_note=?
-                         WHERE id=? AND review='pending'""", (decision, note, identity)).rowcount:
+                         WHERE id=? AND state='done' AND digest=? AND review='pending'""",
+                          (decision, note, identity, row["digest"])).rowcount:
             raise ValueError("review already recorded")
         l.event(db, f"{identity} · {decision} · {row['digest']}")
     render(base, reviewed=True)
