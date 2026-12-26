@@ -7,12 +7,12 @@ ATHENA runs several research programmes from one TADA-Labs checkout. Its first c
 From inside the existing Geeboh/TADA-Labs checkout on Linux, with Git, Python 3.12 and OMP on PATH and Bash GitGuard enabled, run this command for local access. For access from another computer use the [LAN command](#lan-dashboard) instead.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/Geeboh/TADA-Labs/main/athena-install | python3 - install --start
+curl -fsSL https://raw.githubusercontent.com/Geeboh/TADA-Labs/main/athena-install | python3 - install --start --local
 ```
 
 Continuous operation includes [public library updates](#public-library-updates). To run offline after installation, export `ATHENA_PAGES=off` before launch.
 
-The bootstrap reads the public installer from GitHub. It checks the origin, fetches main and the existing FRA-01 research ref, stages versioned source under the canonical checkout, runs the offline tests and doctor, then activates a user-owned launcher. No sudo, branch switch, shell profile edit or system package installation is required. The separately launched process survives terminal closure on hosts that allow detached user processes. It has no reboot service. Open the printed URL. A fresh installation uses loopback until you select LAN access.
+The bootstrap reads the public installer from GitHub. It checks the origin, fetches main and the existing FRA-01 research ref, stages versioned source under the canonical checkout, runs the offline tests and doctor, then activates a user-owned launcher. No sudo, branch switch, shell profile edit or system package installation is required. The separately launched process survives terminal closure on hosts that allow detached user processes. It has no reboot service. Open the printed URL. The explicit `--local` option overrides any remembered LAN setting. Without a selection, managed launches reuse the previous setting or default to loopback on first use.
 
 Use `~/.local/bin/athena` if the user bin directory is outside PATH. `athena status`, `athena history`, `athena flag terrain`, `athena pause`, `athena resume` and `athena stop` work from any directory. Stop drains the director and leaves the dashboard open. `athena shutdown` drains the managed dashboard and its director. `athena launch` restarts them. The log is in `.runtime/athena/dashboard.log`. If an existing director owns the ledger, the dashboard attaches to it. Closing a dashboard leaves a separately owned director running.
 
