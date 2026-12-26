@@ -47,6 +47,8 @@ def server(base: Path, port: int, start_callback, *, lan=None):
               'on the private network can view research and change controls without signing in.</p>'
               if lan else '')
     dashboard = dashboard.replace(b"<!-- NETWORK -->", banner.encode())
+    rules_html = (ASSETS / "rules.html").read_text(encoding="utf8")
+    rules_html = rules_html.replace("/*REPORT_STYLE*/", css).replace("<!-- NETWORK -->", banner).encode()
     controls = Lock()
 
     class Dashboard(BaseHTTPRequestHandler):
@@ -93,13 +95,19 @@ def server(base: Path, port: int, start_callback, *, lan=None):
             if self.path == "/":
                 self.headers_for(200, "text/html", len(dashboard))
                 return self.wfile.write(dashboard)
-            if self.path in ("/api/status", "/api/history"):
+            if self.path == "/rules":
+                self.headers_for(200, "text/html", len(rules_html))
+                return self.wfile.write(rules_html)
+            if self.path in ("/api/status", "/api/history", "/api/rules"):
                 try:
                     with closing(ledger.connect(base)) as db:
                         db.execute("BEGIN")
                         if self.path == "/api/history":
                             from .history import report
                             status = report(db)
+                        elif self.path == "/api/rules":
+                            from . import rules
+                            status = rules.report(db, base)
                         else:
                             status = ledger.status(db, base)
                             status["instance"] = instance

@@ -7,7 +7,7 @@ import time
 
 from . import research as r, interests, editions, funding, trends, reflection, improvement, frontier, pages
 from .science import LABS
-from . import maintenance, exchange, fieldwork, highlights
+from . import maintenance, exchange, fieldwork, highlights, rules
 from .workspace import PORTFOLIO, active, assigned_branch, portfolio
 
 ADAPTERS = tuple(k for k, v in PORTFOLIO.items() if v["mode"] in ("active", "eligible"))
@@ -52,7 +52,7 @@ def initialize(base):
     db = connect(base)
     db.execute("PRAGMA journal_mode=WAL")
     db.executescript(SCHEMA + reflection.SCHEMA + improvement.SCHEMA + frontier.SCHEMA + pages.SCHEMA
-                     + exchange.SCHEMA + highlights.SCHEMA)
+                     + exchange.SCHEMA + highlights.SCHEMA + rules.SCHEMA)
     slots = min(8, len(os.sched_getaffinity(0)))
     with db:
         db.execute("INSERT OR IGNORE INTO director VALUES(1,'stopped',?,60,?)", (slots, r.engine()))
@@ -63,6 +63,7 @@ def initialize(base):
             for i in (0, 1):
                 propose(db, lab, i, None, "Seed a matched small-tile comparison.", 10)
         exchange.backfill(db)
+        rules.backfill(db)
     return db
 
 
@@ -242,13 +243,15 @@ def finish(db, job, result):
         # Replay outside the write transaction. Only the director can commit results.
         frontier.check(db, job["lab"], job["number"], result)
     with db:
+        digest = r.digest(result)
         updated = db.execute("""UPDATE trials SET state='done',result=?,digest=?,finished=?
                               WHERE id=? AND state='running'""",
-                             (r.dump(result), r.digest(result), time.time(), job["id"]))
+                             (r.dump(result), digest, time.time(), job["id"]))
         if updated.rowcount != 1:
             raise ValueError("unclaimed result")
         reflection.success(db, job["lab"], job["id"])
         exchange.observe(db, job['id'], result)
+        rules.observe(db, job["id"], result, digest)
         if derived:
             children = []
             for number in result["next"]:
