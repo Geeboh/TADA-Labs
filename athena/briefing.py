@@ -2,7 +2,7 @@
 from contextlib import contextmanager
 import json
 
-from . import interests, research, reflection, exchange
+from . import interests, research, reflection, exchange, extraction
 from .workspace import portfolio, branch_spec
 
 
@@ -105,5 +105,6 @@ def brief(db, lab=None) -> dict:
                         "This is a sample of bounded synthetic checks. Verify IDs before reuse. "
                         "Pending or rejected interpretations remain unconfirmed. Negative outcomes "
                         "can be valid evidence. Failed runs establish no scientific result."),
+            "relationship_leads": list(extraction.leads(db)),
             "interests": flags[:12], "labs": labs, "lessons": reflection.report(db, lab),
         }

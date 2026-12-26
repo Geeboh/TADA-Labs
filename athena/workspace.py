@@ -26,6 +26,8 @@ SIDE = dict(name="ATHENA improvement lab", mode="eligible", branch="improvement/
 
 
 def branch_spec(lab):
+    if lab == "EXTRACTION":
+        return dict(name="Relationship extraction lab", mode="eligible", branch="research/athena-extraction")
     if lab.startswith("FIELD-"):
         from . import fieldwork
         return fieldwork.spec(lab)

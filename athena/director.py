@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from . import ledger as l, research, workspace as w, editions, reflection, improvement, frontier, pages, exchange, fieldwork, highlights, discoveries
+from . import ledger as l, research, workspace as w, editions, reflection, improvement, frontier, pages, exchange, fieldwork, highlights, discoveries, extraction, relationship_lab
 
 WORKER = Path(__file__).with_name("worker.py")
 
@@ -44,7 +44,12 @@ def perform(tree, job, engine):
 
 def _selection(db):
     ids = highlights.selected(db, review=None)
-    return tuple(map(tuple, db.execute("""SELECT id,review,digest FROM trials
+    # The editor computes replication statistics. The scheduler only needs a
+    # compact change token, including withdrawals while a scan is in flight.
+    links = tuple(map(tuple, db.execute("""SELECT m.id,m.pos FROM extraction_methods m
+        JOIN extraction_rounds r ON r.generation=m.generation
+        WHERE m.pos>=r.last_seq ORDER BY m.id""")))
+    return links, tuple(map(tuple, db.execute("""SELECT id,review,digest FROM trials
                           WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id""", (json.dumps(ids),))))
 
 
@@ -63,7 +68,8 @@ def render(base, reviewed=False, check=False, *, curated=True):
                     (not marker.is_file() or marker.read_text() != json.dumps(shortlist)))):
                 raise ValueError("stale or linked library.selection")
             records = l.records(db, shortlist=shortlist)
-            output = discoveries.build(records).items() if curated else editions.emit(records, reviewed)
+            output = (discoveries.build(records, leads=extraction.leads(db)).items()
+                      if curated else editions.emit(records, reviewed))
             for key, data in output:
                 if not (reviewed or curated) and key.endswith(".html"):
                     data = data.replace(b"Discovery library", b"Trial archive")
@@ -172,6 +178,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         frontier.check_runtime(db)
         exchange.check_runtime(db)
         l.recover(db)
+        if continuous:
+            extraction.check_engine(db)
         if start:
             l.control(db, {"mode": "running"})
         with db:
@@ -180,11 +188,12 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         count = 0
         prepared, running = {}, {}
         pending = edition = study = publication = None
+        side = relationship_lab.Service()
         next_check = next_frontier = 0
         rendered, next_edition, previous_selection = -1, 0, None
         # Provisioning, experiments and documentation have independent lifetimes.
         with (ThreadPoolExecutor(1) as setup, ThreadPoolExecutor(64) as workers,
-              ThreadPoolExecutor(1) as editor):
+              ThreadPoolExecutor(1) as editor, ThreadPoolExecutor(1) as analyst):
             if ready is not None:
                 ready.set()
             while True:
@@ -209,6 +218,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         frontier.commission(db)
                         next_frontier = time.monotonic() + 5
                     pending = prepare_ready(base, db, prepared, pending, setup)
+                    if continuous:
+                        side.tick(base, db, setup, analyst)
                     if (pending is None and (study is None or study.done())
                             and time.monotonic() >= next_check):
                         if study:

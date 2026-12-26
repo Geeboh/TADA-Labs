@@ -49,6 +49,31 @@ details ul{list-style:none;margin:0;padding:0}
 details li{padding:11px 0;border-top:1px solid var(--line)}
 details li p{margin:4px 0 0}
 details a{display:inline}
+#extraction{margin-top:14px;background:#fffefa;border:1px solid var(--line);border-radius:9px;padding:6px 16px}
+#extraction summary{font-size:16px}
+#lab-status{font-size:14px;font-weight:400;margin-left:8px;color:var(--ink)}
+#extraction p{max-width:none}
+#rescans li{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:18px;align-items:center;font-size:14px}
+#rescans code{display:block}
+#rescans progress{display:block;width:100%;height:12px;accent-color:var(--teal)}
+#rounds{padding-bottom:0}
+#rounds summary{font-size:14px}
+.contrary{color:var(--orange)}
+.samples{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(275px,100%),1fr));gap:20px}
+.samples li{display:flex;flex-direction:column;font-size:14px}
+.samples .row{gap:6px;margin-bottom:2px}
+.samples p{margin-bottom:10px}
+.witness{margin:auto 0 0;padding:12px 14px;border-radius:8px;background:#eff5f1;font-size:13px}
+.witness output{display:block;font-weight:650;font-variant-numeric:tabular-nums}
+.witness input{width:100%;height:30px;accent-color:var(--teal);margin:7px 0;display:block}
+.plot{margin:14px 26px 27px 46px;position:relative;height:150px;border:1px solid #aac0b5}
+.plot svg{width:100%;height:100%;overflow:visible;cursor:crosshair;touch-action:pan-y;display:block}
+.plot circle{fill:var(--teal)}
+.plot .selected{fill:var(--orange);stroke:white;stroke-width:2;pointer-events:none}
+.plot span{position:absolute;white-space:nowrap;font:12px var(--mono);color:var(--soft)}
+.plot .x{top:calc(100% + 7px);transform:translateX(-50%)}
+.plot .y{right:calc(100% + 7px);transform:translateY(-50%)}
+@media(max-width:750px){#rescans li{grid-template-columns:1fr;gap:5px}#lab-status{display:block;margin:0}}
 @media(max-width:880px){#tiers{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:680px){.pair{grid-template-columns:minmax(0,1fr);gap:12px}article{padding:15px 15px 0}
     #tiers button{align-items:start;flex-direction:column-reverse;padding:10px 12px;font-size:13px}
@@ -72,6 +97,16 @@ details a{display:inline}
 <div class="row"><span class="tag" id="scope"></span><span class="hint" id="latest"></span></div>
 <div id="tiers" role="group" aria-label="Filter by significance"></div>
 </section>
+<details id="extraction" hidden>
+<summary>Relationship extraction lab <span id="lab-status"></span></summary>
+<p class="sub">ATHENA develops and tests methods for finding mathematical relationships. Each verified method rescans every completed trial. Skipped trials count toward coverage only. Matches show where a relationship held under the tested conditions.</p>
+<ul id="rescans" aria-label="Full history rescans"></ul>
+<details id="rounds">
+<summary>Recent development rounds</summary>
+<ul id="history"></ul>
+<p class="sub">Lab branch · <code id="branch"></code></p>
+</details>
+</details>
 <div id="filters" role="search">
 <div class="search">
 <label>Search the rules<input id="search" type="search" autocomplete="off" placeholder="Formula, implication, lab or trial"></label>
@@ -94,18 +129,133 @@ function element(tag, text, cls) {
   if (cls) el.className = cls;
   return el;
 }
+const outcomes = (n, counterexamples) => format.format(n)+(n===1 ? " match" : " matches")+
+  " · "+quantity(counterexamples,"counterexample");
+function extraction(lab, groups) {
+  $("extraction").hidden = !lab;
+  if (!lab) return;
+  const complete = lab.methods.filter(m=>m.total && !m.remaining).length;
+  $("lab-status").textContent = lab.status+" · "+quantity(lab.methods.length,"method")+
+    (lab.methods.length ? " · "+format.format(complete)+" fully scanned" : "");
+  $("branch").textContent = lab.branch;
+  const visible = new Set(groups.flatMap(g=>g.rules.map(r=>r.id)));
+  $("rescans").replaceChildren(...lab.methods.map(m=>{
+    const item = element("li"), name = element("div"), count = element("div");
+    const id = "extracted/"+m.id;
+    const linked = visible.has(id) && /^[a-f0-9]{64}$/.test(m.id);
+    const title = element(linked ? "a" : "strong",m.title);
+    if (linked) {
+      title.href = "#"+id;
+      title.onclick = ()=>{if (linkedRule() === id) {follow = id; filter();}};
+    }
+    name.append(title,element("code",m.formula),element("span","Round "+format.format(m.generation),"sub"));
+    const bar = element("progress");
+    bar.max = m.total || 1;
+    bar.value = m.scanned;
+    bar.setAttribute("aria-label","Full history rescan · "+m.title);
+    count.append(format.format(m.scanned)+" of "+format.format(m.total)+" scanned",bar,
+      element("span",m.remaining ? format.format(m.remaining)+" remaining" :
+        m.total ? "Rescan complete" : "Awaiting trials","sub"));
+    item.append(name,count,element("div",outcomes(m.matches,m.counterexamples)+" · "+
+      format.format(m.skipped)+" skipped"));
+    return item;
+  }));
+  $("history").replaceChildren(...lab.rounds.map(round=>{
+    const item = element("li");
+    const line = element("div",null,"row");
+    line.append(element("strong","Round "+format.format(round.generation)+" · "+round.decision),
+      element("span",format.format(round.tested)+" tested · "+new Date(round.time*1000).toLocaleString(),"sub"));
+    item.append(line,element("p",round.reason,"sub"));
+    return item;
+  }));
+  if (!lab.rounds.length) $("history").append(element("li","No rounds recorded yet.","sub"));
+}
+function witness({id,axes,points}) {
+  const figure = element("figure",null,"witness");
+  const plot = element("div",null,"plot");
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns,"svg");
+  svg.setAttribute("aria-hidden","true");
+  plot.append(svg);
+  // Each axis uses the measured range. A constant axis has a single centred tick.
+  const scale = axes.map((_,i)=>{
+    const values = points.map(pair=>pair[i]);
+    const lo = Math.min(...values), hi = Math.max(...values);
+    if (i) plot.style.marginLeft = 10+8*Math.max(format.format(lo).length,format.format(hi).length)+"px";
+    const pos = v=>lo === hi ? 50 : 100*(i ? hi-v : v-lo)/(hi-lo);
+    for (const value of new Set([lo,hi])) {
+      const tick = element("span",format.format(value),i ? "y" : "x");
+      tick.style[i ? "top" : "left"] = pos(value)+"%";
+      plot.append(tick);
+    }
+    return pos;
+  });
+  const repeats = new Map();
+  for (const [x,y] of points) {
+    const key = x+","+y;
+    repeats.set(key,(repeats.get(key) || 0)+1);
+    if (repeats.get(key) > 1) continue;
+    const dot = document.createElementNS(ns,"circle");
+    dot.setAttribute("cx",scale[0](x)+"%");
+    dot.setAttribute("cy",scale[1](y)+"%");
+    dot.setAttribute("r","3.5");
+    svg.append(dot);
+  }
+  const marker = document.createElementNS(ns,"circle");
+  marker.setAttribute("class","selected");
+  marker.setAttribute("r","6");
+  svg.append(marker);
+  const readout = element("output"), slider = element("input");
+  slider.type = "range";
+  slider.min = 1;
+  slider.max = points.length;
+  slider.dataset.trial = id;
+  slider.setAttribute("aria-label","Inspect measured pairs for "+id);
+  function select(index) {
+    const [x,y] = points[index];
+    slider.value = index+1;
+    marker.setAttribute("cx",scale[0](x)+"%");
+    marker.setAttribute("cy",scale[1](y)+"%");
+    const count = repeats.get(x+","+y);
+    const position = (index+1)+" of "+points.length;
+    const frequency = count>1 ? " · Seen "+format.format(count)+" times" : " · Seen once";
+    readout.textContent = position+" · X = "+format.format(x)+" · Y = "+format.format(y)+frequency;
+    slider.setAttribute("aria-valuetext",position+" · "+axes[0]+" "+format.format(x)+
+      " · "+axes[1]+" "+format.format(y)+frequency);
+  }
+  // The slider can reach every observation, including coincident points.
+  slider.oninput = ()=>select(slider.valueAsNumber-1);
+  function nearest(event) {
+    const rect = svg.getBoundingClientRect();
+    const distances = points.map(([x,y])=>Math.hypot(rect.left+scale[0](x)*rect.width/100-event.clientX,
+      rect.top+scale[1](y)*rect.height/100-event.clientY));
+    const index = distances.indexOf(Math.min(...distances));
+    if (index+1 !== slider.valueAsNumber) select(index);
+  }
+  svg.onpointermove = event=>{if (event.pointerType !== "touch") nearest(event);};
+  svg.onclick = nearest;
+  figure.append(element("b","Y · "+axes[1]+" ↑"),plot,element("b","X · "+axes[0]+" →"),slider,readout);
+  select(0);
+  return figure;
+}
 function evidence(example) {
   const li = element("li");
   const line = element("div",null,"row");
   const safe = typeof example.page === "string" &&
-    /^\/library\/q-[a-f0-9]{20}\.html(?:#t-[a-f0-9]{20})?$/.test(example.page);
+    (/^\/library\/q-[a-f0-9]{20}\.html(?:#t-[a-f0-9]{20})?$/.test(example.page) ||
+     (/^[A-Z][A-Z0-9-]{0,63}-[0-9]{5,19}$/.test(example.id) && example.page === "/trial/"+example.id));
   const reference = element(safe ? "a" : "code",example.id);
   if (safe) reference.href = example.page;
-  line.append(reference,element("span",example.lab+" · "+example.review,"sub"));
+  line.append(reference);
+  if (typeof example.matches === "boolean") {
+    line.append(element("strong",example.matches ? "Match" : "Counterexample",example.matches ? "tag" : "tag contrary"));
+  }
+  line.append(element("span",example.lab+" · "+example.review,"sub"));
   li.append(line,element("p",example.measurement));
+  if (example.points?.length && example.axes?.length === 2) li.append(witness(example));
   return li;
 }
-function displayRule(rule) {
+function displayRule(rule, expanded) {
   const row = element("article");
   const heading = element("div",null,"row");
   heading.append(element("h3",rule.title),element("span",rule.labs.join(" · "),"tag"));
@@ -119,11 +269,19 @@ function displayRule(rule) {
   pair.append(math,text);
   const details = element("details");
   details.dataset.rule = rule.id;
-  details.append(element("summary","Evidence · "+quantity(rule.observations,"observation")+
-                         " · "+format.format(rule.accepted)+" accepted"));
+  const learned = rule.id.startsWith("extracted/");
+  const summary = learned ? "Measured evidence · "+outcomes(rule.observations,rule.counterexamples)+
+    " · "+quantity(rule.accepted,"accepted supporting trial") :
+    "Evidence · "+quantity(rule.observations,"observation")+" · "+format.format(rule.accepted)+" accepted";
+  details.append(element("summary",summary));
   if (rule.examples.length) {
-    const list = element("ul");
-    list.append(...rule.examples.map(evidence));
+    if (rule.examples.some(x=>x.points?.length)) {
+      details.append(element("p","Hover, tap or use the slider. Repeated pairs share a dot. Scales vary by plot.","sub"));
+    }
+    const list = element("ul",null,learned ? "samples" : "");
+    const fill = ()=>list.append(...rule.examples.map(evidence));
+    if (!learned || expanded) fill();
+    else details.addEventListener("toggle",fill,{once:true});
     details.append(list);
   } else {
     details.append(element("p","No individual examples are available yet.","sub"));
@@ -132,9 +290,16 @@ function displayRule(rule) {
   return row;
 }
 let data, tier = "", previous;
+const linkedRule = ()=>/^#extracted\/[a-f0-9]{64}$/.test(location.hash) ? location.hash.slice(1) : "";
+let follow = linkedRule();
+function clearLink() {
+  if (linkedRule()) window.history.replaceState(null,"",location.pathname+location.search);
+  follow = "";
+}
 function filter() {
   const query = $("search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const open = new Set([...document.querySelectorAll("details[open]")].map(d=>d.dataset.rule));
+  const selected = linkedRule();
+  const open = new Map([...$("groups").querySelectorAll("details[open]")].map(d=>[d.dataset.rule,d]));
   const focus = document.activeElement;
   const activeRule = focus?.closest("details")?.dataset.rule;
   let shown = 0, total = 0;
@@ -145,29 +310,48 @@ function filter() {
     const section = element("section",null,"group");
     section.append(element("h2",group.name),element("p",group.criterion,"sub"));
     const matches = group.rules.filter(r=>{
+      if (selected) return selected === r.id;
       const text = [r.title,r.id,r.formula,r.variables,r.implication,r.boundary,...r.labs,
                     ...r.examples.flatMap(x=>[x.id,x.lab,x.measurement])].join(" ").toLowerCase();
       return query.every(word=>text.includes(word));
     });
-    if (!matches.length && query.length && !tier) continue;
+    if (!matches.length && (selected || query.length && !tier)) continue;
     if (!matches.length) {
       section.append(element("p",group.rules.length ? "No matches in this group." :
         "No rule meets this criterion yet.","empty"));
     }
-    section.append(...matches.map(displayRule));
+    section.append(...matches.map(r=>displayRule(r,open.has(r.id) || r.id === follow)));
     shown += matches.length;
     sections.push(section);
   }
   $("groups").replaceChildren(...sections);
   for (const detail of document.querySelectorAll("details[data-rule]")) {
-    detail.open = open.has(detail.dataset.rule);
+    const old = open.get(detail.dataset.rule);
+    detail.open = !!old || detail.dataset.rule === follow;
+    if (old) {
+      const prior = [...old.querySelectorAll("input[data-trial]")];
+      for (const slider of detail.querySelectorAll("input[data-trial]")) {
+        const match = prior.find(s=>s.dataset.trial === slider.dataset.trial);
+        if (match) {
+          slider.value = match.value;
+          slider.oninput();
+        }
+      }
+    }
     if (detail.dataset.rule === activeRule) {
       const link = [...detail.querySelectorAll("a")].find(a=>a.href === focus.href);
-      (link || detail.querySelector("summary")).focus({preventScroll:true});
+      const slider = [...detail.querySelectorAll("input")].find(s=>s.dataset.trial === focus.dataset.trial);
+      (link || slider || detail.querySelector("summary")).focus({preventScroll:true});
+    }
+    if (detail.dataset.rule === follow) {
+      detail.querySelector("summary").focus({preventScroll:true});
+      detail.closest("article").scrollIntoView();
+      follow = "";
     }
   }
-  $("count").textContent = (shown || !total ? "Showing "+format.format(shown)+" of "+quantity(total,"rule")
-    : "No matching rules")+(tier ? " · "+tier : " · All groups");
+  $("count").textContent = selected && !shown ? "This linked rule has no current evidence." :
+    (shown || !total ? "Showing "+format.format(shown)+" of "+quantity(total,"rule") : "No matching rules")+
+    " · "+(selected ? "Linked rule" : tier || "All groups");
   for (const button of $("tiers").children) {
     button.setAttribute("aria-pressed",String(tier === button.value));
   }
@@ -181,7 +365,7 @@ function render(next) {
       button.type = "button";
       button.value = name;
       button.append(element("span",name),element("strong"));
-      button.onclick = ()=>{tier = tier === name ? "" : name; filter();};
+      button.onclick = ()=>{clearLink(); tier = tier === name ? "" : name; filter();};
       return button;
     }));
   }
@@ -194,12 +378,18 @@ function render(next) {
     (next.remaining ? " · "+format.format(next.remaining)+" to scan" : "");
   $("latest").textContent = next.updated == null ? "Awaiting evidence" :
     "Latest evidence · "+new Date(next.updated*1000).toLocaleString();
+  extraction(next.extraction,next.groups);
   data = next;
-  filter();
   $("view").hidden = false;
+  filter();
 }
-$("search").oninput = ()=>{if (data) filter();};
-$("reset").onclick = ()=>{tier = ""; $("search").value = ""; filter();};
+$("search").oninput = ()=>{clearLink(); if (data) filter();};
+$("reset").onclick = ()=>{clearLink(); tier = ""; $("search").value = ""; filter();};
+window.onhashchange = ()=>{
+  follow = linkedRule();
+  if (follow) { tier = ""; $("search").value = ""; }
+  if (data) filter();
+};
 async function refresh() {
   try {
     const response = await fetch("/api/rules",{cache:"no-store",signal:AbortSignal.timeout(15000)});
