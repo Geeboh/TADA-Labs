@@ -1,0 +1,195 @@
+"""Run from the ATHENA checkout with python3 -m athena."""
+import argparse
+from contextlib import closing
+import json
+from pathlib import Path
+import signal
+import sqlite3
+import subprocess
+import sys
+import threading
+
+from . import advisory, director, ledger, research, web, workspace
+
+
+def show(data):
+    print(json.dumps(data, ensure_ascii=False, indent=2))
+
+
+def cli():
+    p = argparse.ArgumentParser(prog="python3 -m athena", description=__doc__)
+    subs = p.add_subparsers(dest="command", required=True)
+    for name in ("pause", "resume", "stop", "status", "history", "doctor", "checkpoint", "recover"):
+        subs.add_parser(name)
+    launches = subs.add_parser("start")
+    limits = launches.add_mutually_exclusive_group()
+    limits.add_argument("--limit", type=int, help="maximum new assignments (default 48)")
+    limits.add_argument("--continuous", action="store_true", help="stay available for new work")
+    dash = subs.add_parser("dashboard")
+    dash.add_argument("--managed", action="store_true", help=argparse.SUPPRESS)
+    dash.add_argument("--port", type=int, default=8789)
+    dash.add_argument("--start", action="store_true", help="run continuously alongside dashboard")
+    settings = subs.add_parser("configure")
+    settings.add_argument("--slots", type=int)
+    settings.add_argument("--seconds", type=int)
+    lab = subs.add_parser("lab")
+    lab.add_argument("action", choices=["list", "pause", "resume", "scale", "inspect"])
+    lab.add_argument("lab", nargs="?", choices=ledger.ADAPTERS)
+    lab.add_argument("--workers", type=int, help="maximum concurrent light workers")
+    flag = subs.add_parser("flag")
+    flag.add_argument("topic")
+    flag.add_argument("--level", type=int, default=2, choices=range(4), help="0 removes the preference")
+    library = subs.add_parser("library")
+    library.add_argument("--reviewed", action="store_true")
+    library.add_argument("--check", action="store_true")
+    subs.add_parser("replay").add_argument("id")
+    check = subs.add_parser("review")
+    check.add_argument("id")
+    check.add_argument("decision", choices=["accepted", "rejected"])
+    check.add_argument("--note", required=True, help="independent reviewer and evidence")
+    subs.add_parser("brief").add_argument("lab", nargs="?", choices=ledger.ADAPTERS)
+    plan = subs.add_parser("vigil")
+    plan.add_argument("lab", choices=ledger.ADAPTERS)
+    plan.add_argument("--root", type=Path, help="trusted VIGIL checkout for a live preview")
+    plan.add_argument("--seconds", type=int, default=480)
+    plan.add_argument("--tokens", type=int, default=7000)
+    suggest = subs.add_parser("suggest", help="send up to four summary records to a configured OMP provider")
+    suggest.add_argument("lab", choices=ledger.ADAPTERS)
+    suggest.add_argument("--model", required=True)
+    suggest.add_argument("--seconds", type=int, required=True)
+    suggest.add_argument("--cost", type=float, required=True, help="USD threshold between requests")
+    return p.parse_args()
+
+
+def dashboard(base, args, shutdown):
+    threads = []
+
+    def background():
+        try:
+            director.run(base, continuous=True, start=False, shutdown=shutdown)
+        except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
+            with closing(ledger.connect(base)) as db, db:
+                ledger.event(db, f"Director error · {exc}")
+
+    def launch():
+        if not any(t.is_alive() for t in threads):
+            thread = threading.Thread(target=background)
+            threads[:] = [thread]
+            thread.start()
+
+    with web.server(base, args.port, launch) as httpd:
+        if not workspace.active(base):
+            director.render(base)
+        if args.start:
+            with closing(ledger.connect(base)) as db:
+                ledger.control(db, {"mode": "running"})
+            if not workspace.active(base):
+                launch()
+        print(f"http://127.0.0.1:{httpd.server_port}/", flush=True)
+        httpd.timeout = 0.5
+        try:
+            while not shutdown.is_set():
+                if args.managed and (base / "shutdown").exists():
+                    break
+                httpd.handle_request()
+        finally:
+            shutdown.set()
+            for thread in threads:
+                thread.join()
+
+
+def main():
+    args = cli()
+    cmd = args.command
+    base = workspace.home()
+    shutdown = threading.Event()
+    if cmd in ("dashboard", "start", "resume"):
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, lambda *_: shutdown.set())
+    with closing(ledger.initialize(base)) as db:
+        cfg = ledger.settings(db)
+        if cmd == "dashboard":
+            with workspace.exclusive(base, "dashboard"):
+                dashboard(base, args, shutdown)
+        elif cmd == "start" or (cmd == "resume" and not workspace.active(base)):
+            limit = getattr(args, "limit", None)
+            if limit is not None and limit <= 0:
+                raise ValueError("limit must be positive")
+            continuous = cmd == "resume" or args.continuous
+            count = director.run(base, None if continuous else limit or 48, continuous, shutdown=shutdown)
+            state = ledger.status(db, base)
+            show({"assignments": count, "library": str(base / "library/index.html"),
+                  "labs": [{k: x[k] for k in ("lab", "done", "queued", "failed", "blocked")}
+                           for x in state["labs"] if x["mode"] == "active"]})
+            if any(x["failed"] or x["blocked"] for x in state["labs"]):
+                return 2
+        elif cmd in ("pause", "resume", "stop"):
+            ledger.control(db, {"mode": {"pause": "paused", "resume": "running", "stop": "stopped"}[cmd]})
+        elif cmd == "status":
+            show(ledger.status(db, base))
+        elif cmd == "history":
+            from .history import report
+            show(report(db))
+        elif cmd == "doctor":
+            workspace.guard(workspace.ROOT)
+            if cfg["engine"] != research.engine():
+                raise ValueError("engine revision changed")
+            if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise ValueError("ledger corruption")
+            for lab, revision in db.execute("SELECT lab,revision FROM labs WHERE revision!=''"):
+                if workspace.check_tree(base / "trees" / lab, lab) != revision:
+                    raise ValueError(f"{lab} revision changed")
+            show({"gitGuard": True, "engine": cfg["engine"], "evidence": sum(1 for _ in ledger.records(db)),
+                  "active": workspace.active(base), "store": str(base)})
+        elif cmd == "flag":
+            ledger.control(db, {"topic": args.topic, "level": args.level})
+        elif cmd == "configure":
+            ledger.control(db, {k: getattr(args, k) if getattr(args, k) is not None else cfg[k]
+                                for k in ("slots", "seconds")})
+        elif cmd == "lab":
+            if args.action == "list":
+                show(ledger.status(db, base)["labs"])
+                return
+            if not args.lab:
+                raise ValueError("specify a laboratory")
+            row = db.execute("SELECT * FROM labs WHERE lab=?", (args.lab,)).fetchone()
+            if args.action == "inspect":
+                show(dict(row))
+                return
+            if args.action == "scale" and args.workers is None:
+                raise ValueError("supply --workers")
+            ledger.control(db, {"lab": args.lab, "cap": row["cap"] if args.workers is None else args.workers,
+                                "paused": bool(row["paused"]) if args.action == "scale" else args.action == "pause"})
+        elif cmd == "checkpoint":
+            print(director.checkpoint(base))
+        elif cmd == "recover":
+            with workspace.exclusive(base):
+                print(ledger.recover(db), "interrupted claims")
+                with db:
+                    count = db.execute("UPDATE trials SET state='queued' WHERE state='failed' AND attempts<3").rowcount
+                    ledger.event(db, f"Requeued {count} failed trials")
+                director.render(base)
+        elif cmd == "library":
+            print(director.render(base, args.reviewed, args.check) / "index.html")
+        elif cmd == "replay":
+            show(director.replay(db, args.id))
+        elif cmd == "review":
+            director.review(base, args.id, args.decision, args.note)
+        elif cmd == "vigil":
+            rows = [dict(x) for x in db.execute("""SELECT id, lab, number AS 'case', review FROM trials
+                        WHERE lab=? AND state='done' AND review='pending' ORDER BY finished LIMIT 16""", (args.lab,))]
+            plan = advisory.plan(args.lab, rows, min(4, cfg["slots"]))
+            show(advisory.preview(args.root, plan, args.seconds, args.tokens) if args.root else plan)
+        else:
+            from . import briefing
+            if cmd == "brief":
+                show(briefing.brief(db, args.lab))
+            elif cmd == "suggest":
+                print(advisory.suggest(args.lab, briefing.context(db, args.lab), args.model, args.seconds, args.cost))
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except (ValueError, OSError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
+        sys.exit(f"ATHENA · {exc}")

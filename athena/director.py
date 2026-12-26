@@ -1,0 +1,242 @@
+"""Bounded research epochs with concurrent workers and a separate editorial queue."""
+from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
+from contextlib import closing
+import json
+import os
+import re
+from pathlib import Path
+import shutil
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+
+from . import ledger as l, research, workspace as w, editions, reflection, improvement
+
+WORKER = Path(__file__).with_name("worker.py")
+
+
+def ensure_revision(tree, lab, expected):
+    try:
+        if w.check_tree(tree, lab) != expected:
+            raise ValueError(f"{lab} branch changed")
+    except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+        raise ValueError(f"{lab} inaccessible worktree: {exc}") from exc
+
+
+def perform(tree, job, engine):
+    """Only a pinned, local adapter executes. The lab branch never supplies code."""
+    lab = job["lab"]
+    ensure_revision(tree, lab, job["revision"])
+    result = subprocess.run([sys.executable, "-I", "-B", str(WORKER), lab, str(job["number"]), engine],
+                            cwd=tree, capture_output=True, timeout=job["seconds"], check=False,
+                            stdin=subprocess.DEVNULL, env={"LC_ALL": "C.UTF-8"})
+    ensure_revision(tree, lab, job["revision"])
+    if result.returncode:
+        raise RuntimeError(result.stderr.decode(errors="replace")[-400:] or f"exit {result.returncode}")
+    return json.loads(result.stdout)
+
+
+def render(base, reviewed=False, check=False):
+    """Write self-contained pages first. Replace the register and index last."""
+    name = "reviewed" if reviewed else "library"
+    folder = w.private(base, name)
+    with w.exclusive(base, name, wait=True), closing(l.connect(base)) as db:
+        db.execute("BEGIN")
+        names = set()
+        with tempfile.TemporaryDirectory(dir=base) as stage:
+            for key, data in editions.emit(l.records(db), reviewed):
+                names.add(key)
+                current = folder / key
+                if current.is_symlink():
+                    raise ValueError(f"refusing linked {key}")
+                if current.is_file() and current.read_bytes() == data:
+                    continue
+                if check:
+                    raise ValueError(f"stale {key}")
+                (Path(stage) / key).write_bytes(data)
+            db.rollback()
+            unknown = {p.name for p in folder.iterdir()} - names
+            # Retain superseded volumes outside the currently served edition.
+            if unknown:
+                if check or any(not re.fullmatch(r"q-[0-9a-f]{20}\.html", k) or not (folder / k).is_file() or (folder / k).is_symlink() for k in unknown):
+                    raise ValueError(f"unexpected files in {folder}")
+                archive = Path(tempfile.mkdtemp(dir=base, prefix="past-pages-"))
+                for key in unknown:
+                    os.replace(folder / key, archive / key)
+            for key in sorted(Path(stage).iterdir(), key=lambda p: (p.name == "index.html", p.name == "register.json")):
+                os.replace(key, folder / key.name)
+    return folder
+
+
+def replay(db, identity, *, allow_published=True):
+    row = next(l.records(db, identity), None)
+    if not row and not allow_published:
+        raise ValueError("review requires completed local evidence")
+    if not row:
+        pin = w.ROOT / "docs" / "athena-library" / "register.json"
+        published = json.loads(pin.read_bytes())["records"]
+        row = next((item for item in published if item["id"] == identity), None)
+        if not row:
+            raise ValueError(f"missing completed trial {identity}")
+        row["result"] = research.investigate(row["lab"], row["case"])
+        if research.digest(row["result"]) != row["digest"]:
+            raise ValueError("pinned discovery differs from replay")
+    if row["engine"] != research.engine():
+        raise ValueError("restore the recorded engine before replay")
+    research.verify(row["lab"], row["case"], row["result"])
+    return row
+
+
+def review(base, identity, decision, note):
+    if decision not in ("accepted", "rejected") or not note.strip():
+        raise ValueError("record a review decision and evidence note")
+    with closing(l.connect(base)) as db, db:
+        row = replay(db, identity, allow_published=False)
+        if not db.execute("""UPDATE trials SET review=?,review_note=?
+                         WHERE id=? AND state='done' AND digest=? AND review='pending'""",
+                          (decision, note, identity, row["digest"])).rowcount:
+            raise ValueError("review already recorded")
+        l.event(db, f"{identity} · {decision} · {row['digest']}")
+    render(base, reviewed=True)
+    if not w.active(base):
+        render(base)
+
+
+def prepare_ready(base, db, prepared, pending, setup):
+    """One Git writer. Other labs continue during setup and when a peer is blocked."""
+    if pending is not None:
+        lab, future = pending
+        if not future.done():
+            return pending
+        try:
+            tree, sha = future.result()
+            previous = db.execute("SELECT revision FROM labs WHERE lab=?", (lab,)).fetchone()[0]
+            if previous and previous != sha:
+                raise ValueError("branch moved since the campaign was pinned")
+            with db:
+                db.execute("UPDATE labs SET revision=?,blocked='' WHERE lab=?", (sha, lab))
+                reflection.success(db, lab, "")
+                l.event(db, f"{lab} ready · {sha[:12]}")
+            prepared[lab] = tree
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            with db:
+                db.execute("UPDATE labs SET blocked=? WHERE lab=?", (str(exc)[:400], lab))
+                reflection.incident(db, lab, "", exc)
+                l.event(db, f"{lab} held · {str(exc)[:200]}")
+            prepared[lab] = None
+    for (lab,) in db.execute("SELECT lab FROM labs WHERE enabled AND NOT paused ORDER BY rowid"):
+        if lab not in prepared:
+            return lab, setup.submit(w.prepare, base, lab)
+    return None
+
+
+def run(base, limit=None, continuous=False, start=True, shutdown=None):
+    with w.exclusive(base), closing(l.initialize(base)) as db:
+        engine = l.settings(db)["engine"]
+        if engine != research.engine():
+            raise ValueError("engine changed. Keep earlier evidence and run with its pinned revision")
+        l.recover(db)
+        if start:
+            l.control(db, {"mode": "running"})
+        with db:
+            l.event(db, "Director started")
+        count = 0
+        prepared, running = {}, {}
+        pending = edition = study = None
+        next_check = 0
+        rendered, next_edition = -1, 0
+        # Provisioning, experiments and documentation have independent lifetimes.
+        with (ThreadPoolExecutor(1) as setup, ThreadPoolExecutor(64) as workers,
+              ThreadPoolExecutor(1) as editor):
+            while True:
+                if shutdown and shutdown.is_set() and l.settings(db)["mode"] != "stopped":
+                    l.control(db, {"mode": "stopped"})
+                mode = l.settings(db)["mode"]
+                full = limit is not None and count >= limit
+                if edition and edition.done():
+                    edition.result()
+                    edition = None
+                generation = db.execute("SELECT generation FROM editorial").fetchone()[0]
+                if rendered != generation and not edition and time.monotonic() >= next_edition:
+                    edition = editor.submit(render, base)
+                    rendered = generation
+                    next_edition = time.monotonic() + max(3, generation / 100)
+                if mode == "running" and not full:
+                    pending = prepare_ready(base, db, prepared, pending, setup)
+                    if (pending is None and (study is None or study.done())
+                            and time.monotonic() >= next_check):
+                        if study:
+                            study.result()
+                        ticket = improvement.due(db)
+                        if ticket is not None:
+                            study = setup.submit(improvement.study, base, ticket)
+                        next_check = time.monotonic() + 1
+                    ready = {k for k, v in prepared.items() if v}
+                    # Give the initial laboratories a common start and avoid consuming
+                    # a finite run on the first worktree to finish provisioning.
+                    if not all(k in prepared for k, in db.execute(
+                            "SELECT lab FROM labs WHERE enabled AND NOT paused")
+                            if (limit is not None or not k.startswith("INV-"))):
+                        ready.clear()
+                    while ready and (limit is None or count < limit):
+                        if shutil.disk_usage(base).free < 512 << 20:
+                            l.control(db, {"mode": "paused"})
+                            with db:
+                                l.event(db, "Paused at the 512 MiB free-space reserve")
+                            break
+                        job = l.claim(db, ready)
+                        if not job:
+                            break
+                        running[workers.submit(perform, prepared[job["lab"]], job, engine)] = job
+                        count += 1
+                if running:
+                    done, _ = wait(running, timeout=0.2, return_when=FIRST_COMPLETED)
+                    for future in done:
+                        job = running.pop(future)
+                        try:
+                            l.finish(db, job, future.result())
+                        except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+                            if isinstance(exc, ValueError):
+                                with db:
+                                    db.execute("""UPDATE trials SET state=CASE WHEN attempts<3 THEN
+                                        'queued' ELSE 'failed' END, error=? WHERE id=?""", (str(exc), job["id"]))
+                                    reflection.incident(db, job["lab"], job["id"], exc)
+                                    l.event(db, f"{job['id']} held · {exc}")
+                                prepared[job["lab"]] = None
+                                with db:
+                                    db.execute("UPDATE labs SET blocked=? WHERE lab=?", (str(exc), job["lab"]))
+                            else:
+                                l.fail(db, job, exc)
+                    continue
+                if mode == "stopped" or full:
+                    break
+                if pending and mode == "running":
+                    time.sleep(0.05)
+                    continue
+                if not continuous:
+                    break
+                time.sleep(1)
+            if edition:
+                edition.result()
+            if rendered != db.execute("SELECT generation FROM editorial").fetchone()[0]:
+                render(base)
+        with db:
+            if l.settings(db)["mode"] == "running":
+                db.execute("UPDATE director SET mode='stopped'")
+            l.event(db, f"Director drained · {count} assignments")
+        return count
+
+
+def checkpoint(base):
+    root = w.private(base, "checkpoints")
+    with tempfile.TemporaryDirectory(dir=root) as tmp:
+        target = Path(tmp) / "snapshot.db"
+        with closing(l.connect(base)) as source, closing(sqlite3.connect(target)) as dest:
+            source.backup(dest)
+            if dest.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise ValueError("invalid checkpoint")
+        path = root / f"{time.time_ns()}.db"
+        os.replace(target, path)
+    return path

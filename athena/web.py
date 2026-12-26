@@ -1,0 +1,140 @@
+"""Loopback dashboard with explicit controls and a flat, read-only discovery library."""
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import sqlite3
+import stat
+from threading import Lock
+
+from . import ledger, workspace
+
+LIBRARY = re.compile(r"/library/(index\.html|register\.json|q-[0-9a-f]{20}\.html)")
+ASSETS = Path(__file__).parent
+
+
+def _open(base, name):
+    # Pin both the directory and the file, including during a concurrent rebuild.
+    folder = os.open(base / "library", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+    finally:
+        os.close(folder)
+    info = os.fstat(fd)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        os.close(fd)
+        raise FileNotFoundError(name)
+    return os.fdopen(fd, "rb")
+
+
+def server(base: Path, port: int, start_callback):
+    token = secrets.token_hex(32)
+    html = (ASSETS / "dashboard.html").read_text(encoding="utf8")
+    css = (ASSETS / "style.css").read_text(encoding="utf8")
+    dashboard = html.replace("/*REPORT_STYLE*/", css).replace("__TOKEN__", token).encode()
+    controls = Lock()
+
+    class Dashboard(BaseHTTPRequestHandler):
+        timeout = 10
+
+        def log_message(self, *args):
+            pass
+
+        def headers_for(self, code, kind, size):
+            self.send_response(code)
+            self.send_header("Content-Type", kind + "; charset=utf-8")
+            self.send_header("Content-Length", str(size))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+            self.send_header("Referrer-Policy", "no-referrer")
+            policy = "frame-ancestors 'none'"
+            if self.path.startswith("/library/"):
+                # Keep even a locally modified report away from the control origin.
+                policy += ("; sandbox allow-scripts allow-downloads; default-src 'none'; "
+                           "script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
+                           "base-uri 'none'; form-action 'none'")
+            self.send_header("Content-Security-Policy", policy)
+            self.end_headers()
+
+        def reply(self, code, **payload):
+            data = json.dumps(payload, allow_nan=False).encode()
+            self.headers_for(code, "application/json", len(data))
+            self.wfile.write(data)
+
+        def local(self):
+            port = self.server.server_port
+            host = "127.0.0.1" + (f":{port}" if port != 80 else "")
+            origins = self.headers.get_all("Origin", [])
+            return (self.headers.get_all("Host") == [host] and
+                    (origins == ["http://" + host] or (self.command == "GET" and not origins)))
+
+        def do_GET(self):
+            if not self.local():
+                return self.reply(403, error="Use the printed loopback URL")
+            if self.path == "/":
+                self.headers_for(200, "text/html", len(dashboard))
+                return self.wfile.write(dashboard)
+            if self.path in ("/api/status", "/api/history"):
+                try:
+                    with closing(ledger.connect(base)) as db:
+                        db.execute("BEGIN")
+                        if self.path == "/api/history":
+                            from .history import report
+                            status = report(db)
+                        else:
+                            status = ledger.status(db, base)
+                    return self.reply(200, **status)
+                except (sqlite3.Error, ValueError, RuntimeError):
+                    return self.reply(503, error="Director status unavailable")
+            match = LIBRARY.fullmatch(self.path)
+            if not match:
+                return self.reply(404, error="Unknown page")
+            name = match[1]
+            try:
+                stream = _open(base, name)
+            except OSError:
+                return self.reply(404, error="Library page unavailable")
+            with stream:
+                kind = "application/json" if name.endswith(".json") else "text/html"
+                self.headers_for(200, kind, os.fstat(stream.fileno()).st_size)
+                shutil.copyfileobj(stream, self.wfile)
+
+        def do_POST(self):
+            if not self.local() or self.headers.get_all("X-Athena") != [token]:
+                return self.reply(403, error="Reload the dashboard at its loopback URL")
+            if self.path != "/api/control":
+                return self.reply(404, error="Unknown control")
+            if (len(self.headers.get_all("Content-Type", [])) != 1
+                    or self.headers.get_content_type() != "application/json"):
+                return self.reply(415, error="Expected application/json")
+            sizes = self.headers.get_all("Content-Length", [])
+            if ("Transfer-Encoding" in self.headers or len(sizes) != 1
+                    or not re.fullmatch("[0-9]{1,4}", sizes[0]) or int(sizes[0]) > 2048):
+                return self.reply(413, error="Expected a fixed body of at most 2048 bytes")
+            body = self.rfile.read(int(sizes[0]))
+            try:
+                if len(body) != int(sizes[0]):
+                    raise ValueError("Incomplete request")
+                change = json.loads(body.decode("utf8"))
+                with controls, closing(ledger.connect(base)) as db:
+                    ledger.control(db, change)
+                    if change.get("mode") == "running" and not workspace.active(base):
+                        start_callback()
+            except (ValueError, RecursionError) as exc:
+                return self.reply(400, error=str(exc))
+            except (sqlite3.Error, RuntimeError, OSError):
+                return self.reply(503, error="Control failed. Check director status.")
+            self.reply(200, ok=True)
+
+    return ThreadingHTTPServer(("127.0.0.1", port), Dashboard)
+
+
+def serve(base: Path, port: int, start_callback):
+    with server(base, port, start_callback) as httpd:
+        print(f"http://127.0.0.1:{httpd.server_port}/", flush=True)
+        httpd.serve_forever()

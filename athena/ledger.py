@@ -1,0 +1,297 @@
+"""SQLite is the recovery boundary. Outcomes and new assignments commit together."""
+from collections import defaultdict
+import json
+import os
+import sqlite3
+import time
+
+from . import research as r, interests, editions, funding, trends, reflection, improvement
+from .science import LABS
+from .workspace import PORTFOLIO, active
+
+ADAPTERS = tuple(k for k, v in PORTFOLIO.items() if v["mode"] in ("active", "eligible"))
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS prior_attempts (
+    lab TEXT, trial TEXT, attempt INTEGER, started REAL, finished REAL, allocated INTEGER,
+    PRIMARY KEY(trial, attempt));
+CREATE TABLE IF NOT EXISTS signals (lab TEXT,reason TEXT,source TEXT,target TEXT,time REAL, PRIMARY KEY(source,target));
+CREATE TABLE IF NOT EXISTS interests (topic TEXT PRIMARY KEY, level INTEGER);
+CREATE TABLE IF NOT EXISTS director (
+    id INTEGER PRIMARY KEY CHECK(id=1), mode TEXT, slots INTEGER, seconds INTEGER, engine TEXT);
+CREATE TABLE IF NOT EXISTS labs (
+    lab TEXT PRIMARY KEY, cap INTEGER, paused INTEGER DEFAULT 0, blocked TEXT DEFAULT '',
+    revision TEXT DEFAULT '', last INTEGER DEFAULT 0, served INTEGER DEFAULT 0, enabled INTEGER DEFAULT 1);
+CREATE TABLE IF NOT EXISTS trials (
+    id TEXT PRIMARY KEY, lab TEXT REFERENCES labs, number INTEGER, parent TEXT REFERENCES trials,
+    reason TEXT, hypothesis TEXT, test TEXT, weight INTEGER, priority INTEGER, bonus INTEGER DEFAULT 0, allocated INTEGER DEFAULT 0,
+    state TEXT DEFAULT 'queued', attempts INTEGER DEFAULT 0, error TEXT DEFAULT '',
+    revision TEXT, result TEXT, digest TEXT, review TEXT DEFAULT 'pending', review_note TEXT DEFAULT '',
+    started REAL, finished REAL, UNIQUE(lab, number));
+CREATE INDEX IF NOT EXISTS completed ON trials(lab, finished DESC, id DESC);
+CREATE INDEX IF NOT EXISTS matched ON trials(number,lab);
+CREATE INDEX IF NOT EXISTS ready ON trials(lab,state,priority);
+CREATE INDEX IF NOT EXISTS children ON trials(parent);
+CREATE TABLE IF NOT EXISTS editorial (id INTEGER PRIMARY KEY, generation INTEGER);
+INSERT OR IGNORE INTO editorial VALUES(1,0);
+CREATE TRIGGER IF NOT EXISTS new_results AFTER UPDATE OF result,review ON trials
+BEGIN UPDATE editorial SET generation=generation+1; END;
+CREATE TABLE IF NOT EXISTS events (time REAL, message TEXT);
+"""
+
+
+def connect(base):
+    db = sqlite3.connect(base / "director.db", timeout=15)
+    db.row_factory = sqlite3.Row
+    db.execute("PRAGMA foreign_keys=ON")
+    return db
+
+
+def initialize(base):
+    db = connect(base)
+    db.execute("PRAGMA journal_mode=WAL")
+    db.executescript(SCHEMA + reflection.SCHEMA + improvement.SCHEMA)
+    slots = min(8, len(os.sched_getaffinity(0)))
+    with db:
+        db.execute("INSERT OR IGNORE INTO director VALUES(1,'stopped',?,60,?)", (slots, r.engine()))
+        for lab in ADAPTERS:
+            db.execute("INSERT OR IGNORE INTO labs(lab,cap,enabled) VALUES(?,4,?)", (lab, lab in LABS))
+            if lab not in LABS:
+                continue
+            for i in (0, 1):
+                propose(db, lab, i, None, "Seed a matched small-tile comparison.", 10)
+    return db
+
+
+def settings(db):
+    return db.execute("SELECT * FROM director").fetchone()
+
+
+def event(db, text):
+    db.execute("INSERT INTO events VALUES(?,?)", (time.time(), text))
+
+
+def propose(db, lab, case, parent, reason, priority):
+    if lab not in ADAPTERS:
+        raise ValueError("unknown adapter")
+    hypothesis, test = r.protocol(lab, case)
+    identity = f"{lab}-{case:05d}"
+    inserted = db.execute("""
+        INSERT INTO trials(id,lab,number,parent,reason,hypothesis,test,weight,priority)
+        VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(lab,number) DO NOTHING""",
+        (identity, lab, case, parent, reason, hypothesis, test, r.weight(case), priority))
+    if inserted.rowcount:
+        row = db.execute("SELECT * FROM trials WHERE id=?", (identity,)).fetchone()
+        bonus = interests.score(interests.flags(db), row)
+        db.execute("UPDATE trials SET bonus=? WHERE id=?", (bonus, identity))
+        return identity
+
+
+def assign(db, identity, result):
+    """Route measurements only, never prose or commands from an adviser."""
+    children = []
+    local = 0
+    for lab, number, priority, reason in r.followups(result):
+        same = lab == result["lab"]
+        if same and local >= 2:
+            continue
+        new = propose(db, lab, number, identity, reason, priority)
+        if new:
+            children.append(new)
+            local += same
+    if result["lab"].startswith("INV-"):
+        recipient = result["recipient"]
+        if db.execute("SELECT enabled FROM labs WHERE lab=?", (recipient,)).fetchone()[0]:
+            cross = propose(db, recipient, result["case"], identity, "Repeat row alignment across predictors.", 2)
+            if cross:
+                children.append(cross)
+    return children
+
+
+def incubate(db, source):
+    """Spin up an isolated investigation only when observations support its question."""
+    lab = "INV-" + source
+    if db.execute("SELECT enabled FROM labs WHERE lab=?", (lab,)).fetchone()[0]:
+        return
+    # Prefer measured drops. A sustained absence is also worth challenging.
+    rows = db.execute("""SELECT id,number,json_array_length(result,'$.decreases') AS falls
+        FROM trials WHERE lab=? AND number>=? AND state='done' AND review!='rejected'
+        ORDER BY falls DESC,number LIMIT 12""", (source, r.s.COUNT)).fetchall()
+    if len(rows) < 2:
+        return
+    strength = interests.match(interests.flags(db), source, PORTFOLIO[source]["name"],
+                              PORTFOLIO[lab]["name"], *[x["id"] for x in rows])
+    drops = sum(bool(x["falls"]) for x in rows)
+    if min(5, len(rows)) + min(3, drops) + strength < 5:
+        return
+    reason = f"Row alignment in {source}. {drops}/{len(rows)} sweeps had drops. Interest +{strength}."
+    db.execute("UPDATE labs SET enabled=1 WHERE lab=?", (lab,))
+    for row in rows[:2]:
+        propose(db, lab, row["number"], row["id"], reason, 10)
+    event(db, f"Opened {lab} · {reason}")
+
+
+def control(db, change):
+    def integer(key, high):
+        v = change[key]
+        if type(v) is not int or not 1 <= v <= high:
+            raise ValueError(f"{key} must be an integer in 1..{high}")
+        return v
+    if not isinstance(change, dict):
+        raise ValueError("expected configuration object")
+    with db:
+        if set(change) == {"mode"} and change["mode"] in ("running", "paused", "stopped"):
+            db.execute("UPDATE director SET mode=?", (change["mode"],))
+        elif set(change) == {"slots", "seconds"}:
+            db.execute("UPDATE director SET slots=?,seconds=?", (integer("slots", 64), integer("seconds", 600)))
+        elif set(change) == {"topic", "level"}:
+            interests.set_flag(db, change["topic"], change["level"])
+            for source in LABS:
+                incubate(db, source)
+        elif (set(change) == {"lab", "cap", "paused"} and change["lab"] in ADAPTERS
+              and type(change["paused"]) is bool):
+            db.execute("UPDATE labs SET cap=?,paused=? WHERE lab=?",
+                       (integer("cap", 64), change["paused"], change["lab"]))
+        else:
+            raise ValueError("unsupported control")
+        event(db, "Control " + r.dump(change))
+
+
+def claim(db, allowed):
+    """Least recently served first. Reserve space for the next heavy trial as others drain."""
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        cfg = settings(db)
+        if cfg["mode"] != "running":
+            return None
+        used = dict(db.execute("SELECT lab,sum(allocated) FROM trials WHERE state='running' GROUP BY lab"))
+        free = cfg["slots"] - sum(used.values())
+        if free < 1:
+            return None
+        for spec in db.execute("""SELECT *, (SELECT coalesce(max(bonus),0) FROM trials
+                 WHERE trials.lab=labs.lab AND state='queued') AS boost
+                 FROM labs WHERE enabled AND NOT paused AND blocked='' ORDER BY last-boost, last, lab"""):
+            lab = spec["lab"]
+            if lab not in allowed:
+                continue
+            # Every fifth admission uses queue age, even if newer anomalies score higher.
+            oldest = spec["served"] % 5 == 4
+            retry = reflection.solo(db, lab)
+            if retry and used.get(lab):
+                continue
+            trial = db.execute("""SELECT rowid,* FROM trials WHERE lab=? AND state='queued'
+                                ORDER BY id=? DESC, CASE WHEN ? THEN 0 ELSE priority+bonus END DESC,rowid LIMIT 1""",
+                               (lab, retry[0] if retry else "", oldest)).fetchone()
+            if trial is None:
+                continue
+            demand = improvement.reserve(db, lab, trial["weight"])
+            cost = min(spec["cap"] if retry else demand, spec["cap"], cfg["slots"])
+            if used.get(lab, 0) + cost > spec["cap"]:
+                continue
+            if free < cost:
+                return None
+            tier, _ = funding.award(db, lab)
+            # An extra turn retains the previous service time once, never twice.
+            period = {1: 5, 2: 3}.get(tier)
+            extra = bool(period and (spec["served"] + 2) % period == 0)
+            db.execute("""UPDATE labs SET served=served+1,
+                         last=CASE WHEN ? THEN last ELSE (SELECT max(last)+1 FROM labs) END
+                         WHERE lab=?""", (extra, lab))
+            if trial["attempts"]:
+                db.execute("""INSERT INTO prior_attempts SELECT lab,id,attempts,started,finished,allocated
+                           FROM trials WHERE id=?""", (trial["id"],))
+            db.execute("""UPDATE trials SET state='running',attempts=attempts+1,allocated=?,started=?,finished=NULL,revision=?,error=''
+                       WHERE id=?""", (cost, time.time(), spec["revision"], trial["id"]))
+            return dict(trial, revision=spec["revision"], seconds=cfg["seconds"], cost=cost)
+
+
+def finish(db, job, result):
+    if (not isinstance(result, dict) or not {"lab", "case", "outcome", "measurements", "question",
+            "finding", "next", "recipient", "cases"}.issubset(result)
+            or (job["lab"], job["number"]) != (result["lab"], result["case"])):
+        raise ValueError("worker identity mismatch")
+    with db:
+        updated = db.execute("""UPDATE trials SET state='done',result=?,digest=?,finished=?
+                              WHERE id=? AND state='running'""",
+                             (r.dump(result), r.digest(result), time.time(), job["id"]))
+        if updated.rowcount != 1:
+            raise ValueError("unclaimed result")
+        reflection.success(db, job["lab"], job["id"])
+        children = assign(db, job["id"], result)
+        trends.reconsider(db, propose, job["id"], job["lab"], job["number"])
+        if job["lab"] in LABS and job["number"] >= r.s.COUNT:
+            incubate(db, job["lab"])
+        event(db, f"{job['id']} · {result['outcome']} · " +
+              ("assigned " + ", ".join(children) if children else "no new neighbours"))
+
+
+def fail(db, job, error):
+    with db:
+        reflection.incident(db, job["lab"], job["id"], error)
+        from subprocess import TimeoutExpired
+        retry = isinstance(error, TimeoutExpired) and job["attempts"] < 1
+        db.execute("UPDATE trials SET state=?,error=?,finished=? WHERE id=?",
+                   ("queued" if retry else "failed", str(error)[:500], time.time(), job["id"]))
+        event(db, f"{job['id']} failed · {str(error)[:300]}")
+
+
+def recover(db):
+    with db:
+        db.execute("UPDATE improvements SET decision='interrupted',reason='Retained prior policy' WHERE decision='running'")
+        for lab, identity in db.execute("SELECT lab,id FROM trials WHERE state='running'"):
+            reflection.incident(db, lab, identity, InterruptedError())
+        count = db.execute("""UPDATE trials SET state=CASE WHEN attempts>=3 THEN 'failed' ELSE 'queued' END,
+                            error='interrupted before commit' WHERE state='running'""").rowcount
+        if count:
+            event(db, f"Recovered {count} interrupted claims. Held after three interruptions.")
+        return count
+
+
+def records(db, identity=None):
+    links = defaultdict(list)
+    for row in db.execute("SELECT parent,id FROM trials WHERE parent IS NOT NULL ORDER BY id"):
+        links[row["parent"]].append(row["id"])
+    engine = settings(db)["engine"]
+    for row in db.execute("""SELECT id,lab,number AS 'case',revision,digest,review,review_note,parent,
+                           reason,hypothesis,test,result FROM trials WHERE state='done'
+                           AND (? IS NULL OR id=?) ORDER BY finished,id""", (identity, identity)):
+        result = json.loads(row["result"])
+        if r.digest(result) != row["digest"] or (result["lab"], result["case"]) != (row["lab"], row["case"]):
+            raise ValueError(f"invalid evidence for {row['id']}")
+        yield dict(row, result=result, engine=engine, assigned=links[row["id"]])
+
+
+def status(db, base):
+    cfg = settings(db)
+    response = dict(cfg, interests=interests.flags(db), active=active(base), labs=[], pending=0, accepted=0, rejected=0)
+    for lab, entry in PORTFOLIO.items():
+        info = dict(entry, lab=lab, cap=0, busy=0, cost=0, queued=0, done=0, failed=0, blocked="", running=[])
+        if lab in ADAPTERS:
+            spec = db.execute("SELECT * FROM labs WHERE lab=?", (lab,)).fetchone()
+            info["funding"], info["allocation"] = funding.award(db, lab)
+            info.update(cap=spec["cap"], blocked=spec["blocked"], revision=spec["revision"])
+            if spec["enabled"]:
+                info["mode"] = "active"
+            if spec["paused"]:
+                info["mode"] = "paused"
+            counts = dict(db.execute("SELECT state,count(*) FROM trials WHERE lab=? GROUP BY state", (lab,)))
+            for key in ("queued", "done", "failed"):
+                info[key] = counts.get(key, 0)
+            for row in db.execute("SELECT id,reason,allocated AS weight FROM trials WHERE lab=? AND state='running'", (lab,)):
+                info["running"].append(dict(row))
+                info["busy"] += 1
+                info["cost"] += row["weight"]
+        response["labs"].append(info)
+    response.update(dict(db.execute("SELECT review,count(*) FROM trials WHERE state='done' GROUP BY review")))
+    response["events"] = [dict(x) for x in db.execute("SELECT * FROM events ORDER BY rowid DESC LIMIT 14")]
+    response["recent"] = [dict(row, page="") for row in db.execute("""
+        SELECT id,lab,reason,review,parent,hypothesis,json_extract(result,'$.question') AS question,json_extract(result,'$.finding') AS finding,
+        json_extract(result,'$.outcome') AS outcome FROM trials WHERE state='done'
+        ORDER BY finished DESC,id DESC LIMIT 12""")]
+    total = response["pending"] + response["accepted"] + response["rejected"]
+    for index, item in enumerate(response["recent"]):
+        item["score"] = interests.score(response["interests"], item)
+        url = editions.page(item["lab"], item["question"], item["id"], total-index, total)
+        if (base / "library" / url.split("#")[0]).is_file():
+            item["page"] = url
+    return response
