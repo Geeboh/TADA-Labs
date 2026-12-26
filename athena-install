@@ -42,8 +42,11 @@ def check(root):
     for key in ("bash.enabled", "bash.gitGuard"):
         if output(root, "omp", "config", "get", key) != "true":
             raise ValueError(f"OMP {key} must be true")
+
+
+def check_origin(root):
     url = git(root, "remote", "get-url", "origin").removesuffix("/").removesuffix(".git")
-    if not re.fullmatch(r"(?:https://github.com/|git@github.com:|ssh://git@github.com/)Geeboh/TADA-Labs", url, re.I):
+    if not re.fullmatch(r"(?:https://github[.]com/|git@github[.]com:|ssh://git@github[.]com/)Geeboh/TADA-Labs", url, re.I):
         raise ValueError("Run inside the Geeboh/TADA-Labs checkout")
 
 
@@ -66,7 +69,7 @@ def materialize(root, versions, ref):
         if not (stage / "tests/test_director.py").is_file():
             raise ValueError("Missing director tests")
         subprocess.run([sys.executable, "-B", "-S", "-m", "unittest", "discover", "-s", "tests"],
-                       cwd=stage, check=True)
+                       cwd=stage, env=dict(ENV, TMPDIR=str(stage)), check=True)
         if path.is_symlink():
             raise ValueError("Linked runtime")
         if path.exists():
@@ -108,6 +111,8 @@ def main(args):
     installed = HERE.name and re.fullmatch("[0-9a-f]{40}", HERE.name) and HERE.parent.name == "versions"
     cwd = HERE if installed else Path.cwd()
     root = Path(git(cwd, "worktree", "list", "--porcelain", "-z").split("\0", 1)[0][9:])
+    if not installed or cmd in ("install", "update", "rollback"):
+        check_origin(root)
     state = folder(folder(root, ".runtime"), "athena")
     versions = folder(state, "versions")
     if cmd == "help":
@@ -135,10 +140,10 @@ def main(args):
             try:
                 fcntl.flock(running, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                if cmd == "launch" or (cmd == "install" and options.start):
-                    print("Managed dashboard already running. Use athena resume if paused.")
+                if cmd == "launch":
+                    print("Dashboard already running. Use athena resume if paused.")
                     return
-                raise ValueError("Run athena shutdown and let research drain before changing versions")
+                raise ValueError("Dashboard already running. Drain it before changing versions. Use athena shutdown for managed sessions.")
         previous = versions / "previous"
         current = LINK.resolve() if LINK.is_symlink() else None
         if (LINK.exists() and current is None) or (current and (
