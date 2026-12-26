@@ -1,4 +1,0 @@
-zstandard==0.26.0
-blosc2==4.18.0
-pcodec==1.1.0
-matplotlib==3.11.2
