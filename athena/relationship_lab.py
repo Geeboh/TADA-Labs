@@ -118,7 +118,7 @@ def study(db, tree, revision):
         return
     _check_tree(tree, revision)
     generation = db.execute("SELECT coalesce(max(generation),0)+1 FROM extraction_rounds").fetchone()[0]
-    high, engine = x.high_water(db), x.engine()
+    engine = x.engine()
     train, test = _cohorts(db, generation)
     training, heldout = [row for _, row in train], [row for _, row in test]
     active = db.execute("SELECT * FROM extraction_methods ORDER BY generation DESC").fetchall()
@@ -149,6 +149,8 @@ def study(db, tree, revision):
         seeds = list(_inputs(db, sample))
         if seen != [r[0] for r in db.execute("SELECT id FROM extraction_methods ORDER BY generation DESC")]:
             raise ValueError("detector set changed during verification")
+        # Include trials completed by other labs while the worker was proposing methods.
+        high = x.high_water(db)
         db.execute("""INSERT INTO extraction_rounds VALUES(?,?,?,?,?,?,?,?,?,?)""",
                    (generation, time.time(), high, revision, engine, decision, reason,
                     len(verdicts), research.dump(sample), research.dump(verdicts)))

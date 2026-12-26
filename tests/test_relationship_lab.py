@@ -111,6 +111,24 @@ class RelationshipTests(unittest.TestCase):
         self.assertFalse(self.status()["methods"])
         self.assertFalse(self.status()["rounds"])
 
+    def test_admission_includes_completions_during_qualification(self):
+        self.populate()
+        propose = lab._propose
+        def finish_trial(*args):
+            candidates = propose(*args)
+            with closing(ledger.connect(self.base)) as other, patch.object(self, "db", other):
+                self.record(step=17)
+            return candidates
+        with patch.object(lab, "_propose", finish_trial):
+            self.assertEqual(self.study(), "admitted")
+        with self.db:
+            self.db.execute("UPDATE extraction_rounds SET time=0")
+        self.assertEqual(self.db.execute("SELECT last_seq FROM extraction_rounds").fetchone()[0], 17)
+        self.assertEqual(x.scan(self.db, 16), 16)
+        self.assertFalse(lab.due(self.db))
+        self.assertEqual(x.scan(self.db), 1)
+        self.assertTrue(lab.due(self.db))
+
     def test_no_evidence_or_progress_committed_on_interrupted_scan(self):
         self.populate()
         self.study()
@@ -211,4 +229,3 @@ class RelationshipTests(unittest.TestCase):
             with patch.object(workspace,"prepare",return_value=(self.base,"b"*40)):
                 with self.assertRaisesRegex(ValueError,"branch changed"):
                     lab.prepare(self.base)
-
