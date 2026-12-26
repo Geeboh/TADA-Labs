@@ -40,7 +40,7 @@ F02 source/test enumeration has 16 identity IDs, including 209. Frozen `projects
 
 The optional Zstandard path passed in `.runtime/py312-zstd025`: `zstandard==0.25.0`, focused benchmark test 8 passed and full suite 87 passed. Install report, wheel/module hashes and probe are recorded in `.runtime/fra-01/{zstandard-gate.json,zstd025-gate.log,zstd025-install-report.json}`. The original no-site venv remains untouched. Energy and physical reads remain unavailable where each study says so.
 
-No open PR was found (`pr://` returned no matches). The FRA-01 workflow is configured for pushes to `research/fra-01` and manual dispatch; it runs Python 3.12 `-B -S` unit tests and `fra01 start`. No commit or push occurred, so no remote CI run is verified. Do not call local tests CI green. Workflow: `.github/workflows/fra-01.yml`.
+No open PR was found (`pr://` returned no matches). The FRA-01 workflow is configured for pushes to `research/fra-01` and manual dispatch; it runs Python 3.12 `-B -S` unit tests and `fra01 start`. Index commit e7f92e2b3f44d4567497b635b77b4b27a2dd2547 is local and unpublished; no remote CI run is verified as of this record. Do not call local tests CI green. Workflow: `.github/workflows/fra-01.yml`.
 ## STD-KTR-01 proposed handoffs and reopen rules
 
 Apply `projects/LAB-F01/TRANSFER.md` KTR-01–07. Every transfer below is proposed only; no recipient was contacted, deployed to or modified. Preserve the exact negative and `UNKNOWN` evidence. Reopen only under the row condition and a new frozen method; never retune a final family or overwrite a result.

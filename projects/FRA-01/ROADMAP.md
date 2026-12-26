@@ -44,7 +44,7 @@ All eight fringe questions and expanded measurements are part of FRA-01. The [48
 | D, E, G, H, P, V | Full-map invariants, alias failures and old decoder checks. Test a second evaluator on unchanged packets. |
 | I, J, K, Q, S, T | First-answer distributions, exact limits, alternative layouts, optimiser history, counterexamples and operation costs. Measure physical reads and energy where available. |
 | L, M, N, W | Early mask queries, signed 16-bit pairs, multibit errors, grouped losses, aggregate repair and minimax forests. Test independently framed streams. |
-| O, R, U | FRA1 composition on all three synthetic partitions and both pinned suites. Reject unconditional remapping and continue the residual control. |
+| O, R, U | **Pilot.** [Residual-code comparison v1](evidence/residual-code-comparison-v1.md) measured one separate order-0 code on frozen generated roles and known pinned suites; FRX lost overall. Remaining composition questions and other follow-ups stay open. |
 | X, Y, Z | Independent oracles, loss under even-only sampling, shared uncertainty and [recipient tests](../LAB-F01/TRANSFER.md). Distribution and external adoption remain open. |
 
 ## Order of work

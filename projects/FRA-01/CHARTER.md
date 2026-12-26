@@ -29,7 +29,7 @@ Capture each transferable result in the [evidence log](BENCHMARK-EVIDENCE.md) or
 | Recipient or source | Proposed exchange |
 | --- | --- |
 | LAB-F01 | Export the exact basis frontier and whole-map aliases. Import candidate simplifications and check every byte before merging equivalence classes. |
-| LAB-001 and LAB-003 | Offer block-local residual accounting and verified affine matrices. Import terrain or cross-band predictor failures as small, permitted byte fixtures. Require bitwise recovery under the original contract. |
+| LAB-001 and LAB-003 | Offer block-local residual accounting and verified affine matrices. The [FRX residual comparison v1](evidence/residual-code-comparison-v1.md) is negative: one generated family gained, known suites expanded, and the candidate was not adopted. Import permitted predictor failures as small fixtures; require bitwise recovery under the original contract. |
 | LAB-002 and LAB-004 | Compare sparse exception costs, directory overhead and local reads. Import examples where metadata erased a payload win. Preserve mask and hidden-sample semantics. |
 | LAB-005 / ARGUS, PHOENIX and SISYPHUS | Offer decoder independence, small-block expansion and damage-boundary tests. Import constrained-memory budgets, bootstrap and partial-recovery cases. |
 | TADA and other projects | Route applicable findings, including negative results, to their existing research backlogs. Prefer reproducible, data-free examples over raw traces. |
@@ -37,6 +37,8 @@ Capture each transferable result in the [evidence log](BENCHMARK-EVIDENCE.md) or
 These are proposed transfers. They do not imply recipient adoption or permit cross-repository writes.
 
 ## Operating boundary and disposition
+
+**Status (2026-12-27).** The [residual comparison v1](evidence/residual-code-comparison-v1.md) is negative for adoption. FRA1 wire and decoder remain unchanged; further residual work and broader LAB-F01 follow-ups remain open.
 
 Follow [AGENTS.md](../../AGENTS.md) and the [Lab Charter](../../CHARTER.md). Keep one guarded checkout, isolated work and one integration writer. Preserve LAB-001's active work and LAB-002's queued handoff. The FRA-01 branch has its own research objective. No change to parent TADA, its release scope or its data is authorised. External inputs require permission and a stable, verified source. Keep paths, raw third-party data, traces and mutable state private in Lab-owned storage. Check sources before and after access, including failures. Invalidate a changed run and never repair a source.
 
@@ -48,5 +50,6 @@ Follow [AGENTS.md](../../AGENTS.md) and the [Lab Charter](../../CHARTER.md). Kee
 | --- | --- | --- |
 | 2026-12-26 | Record the owner-approved FRA-01 programme and autonomous first experiment. Keep the [finite atlas](ATLAS.md) and [wire contract](FORMAT.md) separate. | A new representation has a reproducible advantage or exposes a correctness issue. |
 | 2026-12-26 | Retain [program 166](data/search.json) in the pilot bank. It reduced bytes on both designed splits. Retain the seven rejected trials as evidence. | Fresh families and complete resource costs support retaining, replacing or retiring a predictor. |
+| 2026-12-27 | [Residual-code comparison v1](evidence/residual-code-comparison-v1.md) found a gain on one generated family, no final-control gain, and larger packets on both known suites. Reject FRX integration; retain the separate candidate and unchanged FRA1 contract. | A fresh independent family or materially different code hypothesis justifies a new pre-outcome protocol. |
 
 The present disposition is continued experimentation. A well-supported negative decision satisfies a research question. A release or admission to TADA requires a separate decision.
