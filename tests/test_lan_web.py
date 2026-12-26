@@ -11,7 +11,7 @@ from threading import Thread
 import unittest
 from unittest.mock import Mock, patch
 
-from athena import __main__ as cli, documentation, ledger, network, web, workspace
+from athena import __main__ as cli, documentation, ledger, network, research, web, workspace
 
 
 class LanDashboardTests(unittest.TestCase):
@@ -44,6 +44,12 @@ class LanDashboardTests(unittest.TestCase):
             response = conn.getresponse()
             data = response.read()
             self.assertEqual(response.status, code, data[:120])
+            if path.startswith("/trial/"):
+                policy = response.getheader("Content-Security-Policy")
+                self.assertIn("sandbox allow-scripts", policy)
+                self.assertNotIn("allow-same-origin", policy)
+                self.assertIn("default-src 'none'", policy)
+                self.assertEqual(response.getheader("Cache-Control"), "no-store")
             self.assertIsNone(response.getheader("WWW-Authenticate"))
             self.assertIsNone(response.getheader("Access-Control-Allow-Origin"))
             return data
@@ -56,6 +62,10 @@ class LanDashboardTests(unittest.TestCase):
 
     def test_anonymous_view_and_control(self):
         self.simulated_lan()
+        self.assertIn(b'href="/archive"', self.request("/"))
+        self.assertIn(b'LAN access is on', self.request("/archive?q=FRA"))
+        self.assertEqual(json.loads(self.request("/api/archive?q=FRA"))["count"], 0)
+        self.request("/api/archive?page=-1", code=400)
         self.assertIn(b'href="/rules"', self.request("/"))
         self.assertIn(b"Foundational Rules", self.request("/rules"))
         self.assertIn(b"LAN access is on", self.request("/rules"))
@@ -71,6 +81,36 @@ class LanDashboardTests(unittest.TestCase):
         (self.base / "library").mkdir()
         (self.base / "library" / "index.html").write_bytes(index)
         self.assertEqual(self.request("/library/index.html"), index)
+
+    def test_archived_trial_is_sandboxed_and_excludes_internal_data(self):
+        self.simulated_lan()
+        self.assertIn(b"Try this trial", self.request("/archive"))
+        with closing(ledger.connect(self.base)) as db:
+            ledger.control(db, {"mode": "running"})
+            with db:
+                db.execute("UPDATE labs SET revision=?", ("a" * 40,))
+            job = ledger.claim(db, {"FRA-01"})
+            path = "/trial/" + job["id"]
+            self.request(path, code=404)
+            result = research.investigate(job["lab"], job["number"])
+            ledger.finish(db, job, result)
+            with db:
+                db.execute("""UPDATE trials SET reason='PRIVATE', review_note='PRIVATE', review='rejected',
+                           hypothesis='PRIVATE', test='PRIVATE', error='PRIVATE' WHERE id=?""", (job["id"],))
+            for bad in ("../director.db", "%2e%2e", job["id"] + "?raw=1", "FRA-01-99999"):
+                self.request("/trial/" + bad, code=404)
+            self.request(path, headers={"Origin": "null"}, code=403)
+            self.request(path, headers={"Host": "example.org"}, code=403)
+            page = self.request(path)
+            self.assertIn(("athena replay " + job["id"]).encode(), page)
+            self.assertIn(b"data-cases=", page)
+            self.assertIn(research.digest(result).encode(), page)
+            self.assertNotIn(b"PRIVATE", page)
+            self.assertFalse((self.base / "library").exists())
+            with db:
+                db.execute("UPDATE trials SET digest='PRIVATE' WHERE id=?", (job["id"],))
+            self.assertNotIn(b"PRIVATE", self.request(path, code=503))
+            self.start.assert_not_called()
 
     def test_origin_host_form_and_peer_checks(self):
         self.simulated_lan()

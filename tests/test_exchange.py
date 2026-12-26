@@ -103,9 +103,11 @@ class ExchangeTests(unittest.TestCase):
         all_trials = list(ledger.records(self.db))
         self.assertLess(len(shortlist), len(all_trials))
         director.render(self.base, curated=True, check=True)
-        director.render(self.base)
-        self.assertEqual(len(json.loads((library / "register.json").read_text())["records"]), len(all_trials))
-        self.assertFalse((self.base / "library.selection").exists())
+        archive = director.render(self.base, curated=False)
+        self.assertEqual(len(json.loads((archive / "register.json").read_text())["records"]), len(all_trials))
+        self.assertNotEqual(library, archive)
+        self.assertEqual(json.loads((library / "register.json").read_text())["records"], shortlist)
+        self.assertTrue((self.base / "library.selection").exists())
 
     def test_pause_preserved_and_legacy_doctor_compatible(self):
         self.evidence()

@@ -168,7 +168,7 @@ footer{color:var(--soft);font-size:14px}
 <main>
 <header>
 <a class="brand" href="/"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>ATHENA / TADA Labs</a>
-<nav aria-label="Research views"><a href="#history" class="more">History</a><a href="/rules" class="more">Foundational Rules</a><a href="/library/index.html">Discovery library →</a></nav>
+<nav aria-label="Research views"><a href="#history" class="more">History</a><a href="/rules" class="more">Foundational Rules</a><a href="/archive" class="more">Trial archive</a><a href="/library/index.html">Discovery library →</a></nav>
 </header>
 <h1>Research directorate</h1>
 <div class="row" style="margin-bottom:20px">
@@ -459,7 +459,13 @@ function showTrial(trial) {
     const bottom = node("div","","row");
     bottom.append(id,link);
     item.append(bottom);
-  } else item.append(id);
+  } else {
+    const link = node("a","Try this trial →","more");
+    link.href = "/trial/"+encodeURIComponent(trial.id);
+    const bottom = node("div","","row");
+    bottom.append(id,link);
+    item.append(bottom);
+  }
   return item;
 }
 function render(s) {
