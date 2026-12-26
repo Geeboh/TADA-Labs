@@ -1,0 +1,28 @@
+name: FRA-01 offline replay
+
+on:
+  push:
+    branches: [research/fra-01]
+    paths:
+      - 'projects/FRA-01/**'
+      - '.github/workflows/fra-01.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: projects/FRA-01
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Offline tests and bounded replay
+        run: |
+          python3.12 -B -S -m unittest discover -s tests -v
+          python3.12 -B -S -m fra01 start

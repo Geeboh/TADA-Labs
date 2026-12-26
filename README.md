@@ -16,6 +16,16 @@ The original idea and IDEA-034A–P roadmap are approved for incubation. Impleme
 
 The [42 approved research items](projects/LAB-002/ROADMAP.md) cover IDEA-042A–Z and IDEA-042-AA–AP, including seam-aware coding and task-aware fidelity. Keep LAB-001 active first. At handoff, use the [LAB-002 OMP prompt](prompts/lab-002-tessera.md) to begin **IDEA-042N and IDEA-042O together**. The [pilot and results](projects/LAB-002/BENCHMARK-EVIDENCE.md) cover constant RGB blocks only. The real validity-mask benchmark is pending.
 
+## FRA-01 · 8-bit representation atlas and lossless compressor
+
+[Run the offline experiment](projects/FRA-01/README.md) · [First measurements](projects/FRA-01/BENCHMARK-EVIDENCE.md) · [OMP handoff](prompts/fra-01.md)
+
+This independent research branch preserves the LAB-001 and LAB-002 queue. The atlas, selector and reference decoder use Python 3.12. The optional local worker resumes bounded experiments without an AI service.
+
+```sh
+(cd projects/FRA-01 && python3 -B -m fra01 start)
+```
+
 ## Start here
 
 - [Lab Charter](CHARTER.md) — boundaries, authority, and graduation.
