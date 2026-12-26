@@ -10,6 +10,8 @@ From inside the existing Geeboh/TADA-Labs checkout on Linux, with Git, Python 3.
 curl -fsSL https://raw.githubusercontent.com/Geeboh/TADA-Labs/main/athena-install | python3 - install --start
 ```
 
+Continuous operation includes [public library updates](#public-library-updates). To run offline after installation, export `ATHENA_PAGES=off` before launch.
+
 The bootstrap reads the public installer from GitHub. It checks the origin, fetches main and the existing FRA-01 research ref, stages versioned source under the canonical checkout, runs the offline tests and doctor, then activates a user-owned launcher. No sudo, branch switch, shell profile edit or system package installation is required. The separately launched process survives terminal closure on hosts that allow detached user processes. It has no reboot service. Open the printed URL on the host. For remote use, forward the loopback port over an existing trusted SSH connection.
 
 Use `~/.local/bin/athena` if the user bin directory is outside PATH. `athena status`, `athena history`, `athena flag terrain`, `athena pause`, `athena resume` and `athena stop` work from any directory. Stop drains the director and leaves the dashboard open. `athena shutdown` drains the managed dashboard and its director. `athena launch` restarts them. The log is in `.runtime/athena/dashboard.log`. If an existing director owns the ledger, the dashboard attaches to it. Closing a dashboard leaves a separately owned director running.
@@ -97,7 +99,18 @@ python3 -m athena library --check
 python3 -m athena library --reviewed
 ```
 
-Use an ID from the local register. After an independent check, record the decision with `python3 -m athena review ID accepted --note "Reviewer, comparison, evidence and limits"` or use `rejected`. Replace the example text with the actual review. Decisions are single-use. Check the refreshed edition after draining workers. Publishing to GitHub Pages or adopting a result in another project requires a separate decision.
+Use an ID from the local register. After an independent check, record the decision with `python3 -m athena review ID accepted --note "Reviewer, comparison, evidence and limits"` or use `rejected`. Replace the example text with the actual review. Decisions are single-use. Check the refreshed edition after draining workers. An accepted synthetic record is eligible for the public library. Adopting a result in another project requires a separate decision.
+
+## Public library updates
+
+The [discovery library](https://geeboh.github.io/TADA-Labs/) and [research index](https://geeboh.github.io/TADA-Labs/research.html) link to [ATHENA activity](https://geeboh.github.io/TADA-Labs/athena/) and [reviewed trials](https://geeboh.github.io/TADA-Labs/athena/reviewed/). The site retains the original FRA-01 catalogue, its separate experiment register and all existing links. Its reviewed research classifications remain under the FRA-01 publication process. The UTC date beside the new links refers to ATHENA.
+
+A running continuous director checks after initial worktree setup and then every 15 minutes. It uses the Git provisioning thread while workers continue. Lab provisioning and improvement studies can delay a check. GitHub Pages builds after a successful push. An unchanged edition keeps its prior timestamp. A bounded run, a paused or stopped director and a read-only dashboard do not schedule updates.
+
+- **Activity.** The [JSON snapshot](https://geeboh.github.io/TADA-Labs/athena/activity.json) and activity page show aggregate counts for the publishing ledger at that time. New installations have their own counters. Keep one publishing installation. Trial counts include pending work and are separate from reviewed findings.
+- **Evidence.** The publisher regenerates the seven founding trials and newly accepted results using approved synthetic adapters. It replays local evidence, retains prior public records, and stops on conflicts. Public search summaries omit private search history. Trial IDs, lab revisions, evidence hashes, reviewed formulas and measured comparisons are public. The dashboard, raw ledger, local paths, free-text notes, interest flags, rejected or pending interpretations and logs stay local.
+- **Access.** Use a non-interactive Git credential authorised to push the existing `gh-pages` branch on `Geeboh/TADA-Labs`. Fetch and push destinations are checked. GitGuard stays enabled. The publisher starts from the remote tip in a temporary worktree, verifies the exact changed paths and bytes, and uses a normal fast-forward push. It never force-pushes or changes the main checkout. A failed publication leaves the labs running. The next scheduled check retries from the remote branch.
+- **Controls.** Run `athena pages` for the last check, branch revision and status. `athena pages --publish` requests an immediate refresh even if automatic checks are disabled. Use `export ATHENA_PAGES=off` before starting the process to disable automatic publication. For example, `ATHENA_PAGES=off athena launch` starts a managed session with automatic checks disabled.
 
 ## Memory, supervision and recovery
 
