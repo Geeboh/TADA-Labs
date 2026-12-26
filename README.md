@@ -12,10 +12,16 @@ ATHENA assigns falsifiable experiments to parallel workers in separate laborator
 
 Continuous mode checks for [public library updates](docs/ATHENA.md#public-library-updates) every 15 minutes. It shares aggregate activity and accepted synthetic trials. Set `ATHENA_PAGES=off` before launching for local-only research.
 
-To install and start in the background, use the [one-command installer](docs/ATHENA.md#install-and-start) from an existing checkout. For a foreground session in this revision with Python 3.12, Git and OMP Bash GitGuard enabled, run the following command and open the printed local URL.
+For an [unauthenticated LAN dashboard](docs/ATHENA.md#lan-dashboard), run this in the existing checkout. Open the printed private IPv4 URL from another device on the trusted network. Anyone who can reach the service from a private address can view the research and operate the controls.
 
 ```sh
-python3 -m athena dashboard --start
+curl -fsSL https://raw.githubusercontent.com/Geeboh/TADA-Labs/main/athena-install | python3 - install --start --lan
+```
+
+The [installation guide](docs/ATHENA.md#install-and-start) also covers local access. For a foreground session in this revision with Python 3.12, Git and OMP Bash GitGuard enabled, run the following command.
+
+```sh
+python3 -m athena dashboard --start --lan
 ```
 
 The first campaign runs offline on synthetic data across LAB-001, FRA-01 and [LAB-003](projects/LAB-003/CHARTER.md). The [portfolio](athena/portfolio.json) preserves other programmes and their prerequisites. Keep the process running to continue. The [operations guide](docs/ATHENA.md) covers finite runs, evidence, limits and restart.

@@ -1,4 +1,4 @@
-"""Loopback dashboard with explicit controls and a flat, read-only discovery library."""
+"""Single-address dashboard with same-origin controls and a read-only discovery library."""
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -11,7 +11,7 @@ import sqlite3
 import stat
 from threading import Lock
 
-from . import ledger, workspace
+from . import ledger, network, workspace
 
 LIBRARY = re.compile(r"/library/(index\.html|register\.json|q-[0-9a-f]{20}\.html)")
 ASSETS = Path(__file__).parent
@@ -31,11 +31,21 @@ def _open(base, name):
     return os.fdopen(fd, "rb")
 
 
-def server(base: Path, port: int, start_callback):
+def url(httpd):
+    host, port = httpd.server_address
+    return f"http://{host}" + (f":{port}" if port != 80 else "") + "/"
+
+
+def server(base: Path, port: int, start_callback, *, lan=None):
+    address = network.resolve(lan)
     token = secrets.token_hex(32)
     html = (ASSETS / "dashboard.html").read_text(encoding="utf8")
     css = (ASSETS / "style.css").read_text(encoding="utf8")
     dashboard = html.replace("/*REPORT_STYLE*/", css).replace("__TOKEN__", token).encode()
+    banner = ('<p class="warning">LAN access is on. Anyone who can reach this dashboard '
+              'on the private network can view research and change controls without signing in.</p>'
+              if lan else '')
+    dashboard = dashboard.replace(b"<!-- NETWORK -->", banner.encode())
     controls = Lock()
 
     class Dashboard(BaseHTTPRequestHandler):
@@ -66,16 +76,19 @@ def server(base: Path, port: int, start_callback):
             self.headers_for(code, "application/json", len(data))
             self.wfile.write(data)
 
-        def local(self):
-            port = self.server.server_port
-            host = "127.0.0.1" + (f":{port}" if port != 80 else "")
+        def allowed(self):
+            if lan and not network.private(self.client_address[0]):
+                return False
+            # Only the selected literal address and actual listening port are valid.
+            # Ignore forwarded headers. The form token is provided to every visitor.
+            origin = url(self.server).rstrip("/")
             origins = self.headers.get_all("Origin", [])
-            return (self.headers.get_all("Host") == [host] and
-                    (origins == ["http://" + host] or (self.command == "GET" and not origins)))
+            return (self.headers.get_all("Host") == [origin.removeprefix("http://")] and
+                    (origins == [origin] or (self.command == "GET" and not origins)))
 
         def do_GET(self):
-            if not self.local():
-                return self.reply(403, error="Use the printed loopback URL")
+            if not self.allowed():
+                return self.reply(403, error="Use the printed dashboard URL")
             if self.path == "/":
                 self.headers_for(200, "text/html", len(dashboard))
                 return self.wfile.write(dashboard)
@@ -105,8 +118,8 @@ def server(base: Path, port: int, start_callback):
                 shutil.copyfileobj(stream, self.wfile)
 
         def do_POST(self):
-            if not self.local() or self.headers.get_all("X-Athena") != [token]:
-                return self.reply(403, error="Reload the dashboard at its loopback URL")
+            if not self.allowed() or self.headers.get_all("X-Athena") != [token]:
+                return self.reply(403, error="Reload the dashboard at its printed URL")
             if self.path != "/api/control":
                 return self.reply(404, error="Unknown control")
             if (len(self.headers.get_all("Content-Type", [])) != 1
@@ -131,10 +144,10 @@ def server(base: Path, port: int, start_callback):
                 return self.reply(503, error="Control failed. Check director status.")
             self.reply(200, ok=True)
 
-    return ThreadingHTTPServer(("127.0.0.1", port), Dashboard)
+    return ThreadingHTTPServer((address, port), Dashboard)
 
 
-def serve(base: Path, port: int, start_callback):
-    with server(base, port, start_callback) as httpd:
-        print(f"http://127.0.0.1:{httpd.server_port}/", flush=True)
+def serve(base: Path, port: int, start_callback, *, lan=None):
+    with server(base, port, start_callback, lan=lan) as httpd:
+        print(url(httpd), flush=True)
         httpd.serve_forever()

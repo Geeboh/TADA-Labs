@@ -1,0 +1,89 @@
+"""Managed LAN launch, update and drain. Never touch the actual user launcher."""
+from contextlib import redirect_stdout
+import fcntl
+from io import StringIO
+from pathlib import Path
+import runpy
+import subprocess
+import tempfile
+from threading import Thread
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+
+class LanInstallerTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.state = self.root / ".runtime/athena"
+        self.version = self.state / "versions" / ("a" * 40)
+        self.version.mkdir(parents=True)
+        self.app = runpy.run_path(str(Path(__file__).resolve().parents[1] / "athena-install"))
+        self.variables = self.app["main"].__globals__
+        self.link = self.root / "bin/athena"
+        self.link.parent.mkdir()
+        self.target = self.version / "athena-install"
+        self.target.touch()
+        self.link.symlink_to(self.target)
+        self.enterContext(patch.dict(self.variables, {
+            "HERE": self.version,
+            "LINK": self.link,
+            "git": Mock(return_value="worktree " + str(self.root)),
+            "check": Mock(), "check_origin": Mock(),
+        }))
+
+    def test_launch_uses_and_prints_selected_host(self):
+        def fake(command, **options):
+            self.assertEqual(command[-2:], ["--lan", "10.20.30.4"])
+            self.assertEqual(options["cwd"], self.version)
+            options["stdout"].write(b"LAN enabled\nhttp://10.20.30.4:8789/\n")
+            options["stdout"].flush()
+            return Mock(poll=lambda: None)
+        out = StringIO()
+        with patch.object(subprocess, "Popen", side_effect=fake), redirect_stdout(out):
+            self.app["launch"](self.version, self.state, "10.20.30.4")
+        self.assertIn("http://10.20.30.4:8789/", out.getvalue())
+        self.assertNotIn("127.0.0.1", out.getvalue())
+
+    def test_install_persists_auto_then_specific_then_local(self):
+        resolve = Mock(side_effect=lambda version, mode: {
+            "auto": "10.20.30.4", "10.20.30.5": "10.20.30.5", "local": "127.0.0.1"}[mode])
+        launch = Mock()
+        with (patch.dict(self.variables, {"selected_address": resolve, "launch": launch,
+                                        "materialize": Mock(return_value=self.target)}),
+              patch.object(subprocess, "run"), redirect_stdout(StringIO())):
+            for args, expected in ((["install", "--start", "--lan"], "10.20.30.4"),
+                                   (["launch"], "10.20.30.4"),
+                                   (["launch", "--lan", "10.20.30.5"], "10.20.30.5"),
+                                   (["update", "--start"], "10.20.30.5"),
+                                   (["launch", "--local"], "127.0.0.1"),
+                                   (["launch"], "127.0.0.1")):
+                self.app["main"](args)
+                launch.assert_called_with(self.version, self.state, expected)
+        self.assertEqual((self.state / "dashboard.network").read_text().strip(), "local")
+
+    def test_preflight_failure_leaves_existing_session_alone(self):
+        with (self.state / "dashboard.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with self.assertRaisesRegex(ValueError, "no LAN mode"):
+                self.app["main"](["launch", "--lan"])
+        self.assertFalse((self.state / "shutdown").exists())
+        self.assertFalse((self.state / "dashboard.network").exists())
+
+    def test_explicit_change_drains_managed_dashboard(self):
+        marker = self.state / "shutdown"
+        with (self.state / "dashboard.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+
+            def finish():
+                limit = time.monotonic() + 5
+                while not marker.exists() and time.monotonic() < limit:
+                    time.sleep(.01)
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
+            thread = Thread(target=finish)
+            thread.start()
+            with redirect_stdout(StringIO()):
+                self.app["drain"](self.state, "127.0.0.1")
+            thread.join()
+            self.assertTrue(marker.exists())
