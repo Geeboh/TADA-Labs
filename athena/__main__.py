@@ -21,7 +21,7 @@ def show(data):
 def cli():
     p = argparse.ArgumentParser(prog="python3 -m athena", description=__doc__)
     subs = p.add_subparsers(dest="command", required=True)
-    for name in ("pause", "resume", "stop", "status", "url", "history", "doctor", "checkpoint", "recover"):
+    for name in ("pause", "resume", "stop", "status", "url", "history", "intelligence", "doctor", "checkpoint", "recover"):
         subs.add_parser(name)
     site = subs.add_parser("pages", help="inspect the GitHub Pages publisher")
     subs.add_parser("updates", help="inspect managed software updates")
@@ -199,6 +199,10 @@ def main():
     if cmd in ("dashboard", "start", "resume"):
         for sig in (signal.SIGINT, signal.SIGTERM):
             signal.signal(sig, lambda *_: shutdown.set())
+    if cmd == "intelligence":
+        from . import intelligence
+        show(intelligence.dashboard(base))
+        return
     if cmd == "doctor" and args.read_only:
         connection = sqlite3.connect((base / "director.db").as_uri() + "?mode=ro", uri=True)
         connection.row_factory = sqlite3.Row

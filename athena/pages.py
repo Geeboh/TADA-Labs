@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 import time
 
-from . import bulletin, publications, workspace as w
+from . import bulletin, publications, workspace as w, instrument
 
 INTERVAL = 15 * 60
 URL = "https://geeboh.github.io/TADA-Labs/"
@@ -207,9 +207,10 @@ def send(db, base):
         return head, head != parent
 
 
+@instrument.measured("Pages publication")
 def refresh(base):
     """Publication failure never becomes a research failure or prompts an operator."""
-    from . import ledger
+    from . import ledger, reflection
     with w.exclusive(base, "publisher"), closing(ledger.connect(base)) as db:
         try:
             with db:
@@ -219,6 +220,7 @@ def refresh(base):
             with db:
                 db.execute("""UPDATE publication SET revision=?,status=?,
                     published=CASE WHEN ? THEN ? ELSE published END""", (head, message, changed, time.time()))
+                reflection.success(db, "Publication", "")
                 if changed:
                     ledger.event(db, f"Documentation · {message} · {head[:12]}")
             return True
@@ -228,4 +230,5 @@ def refresh(base):
             with db:
                 db.execute("UPDATE publication SET status=? ", (message,))
                 ledger.event(db, message)
+                reflection.operational(db, "Publication", message)
             return False

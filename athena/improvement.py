@@ -3,11 +3,14 @@ from contextlib import closing
 import json
 import time
 
-from . import resilience
+from . import resilience, instrument, reflection
 from . import calibration, performance, workspace as w
 from .research import dump, digest
 
 SCHEMA = performance.SCHEMA + """
+CREATE TABLE IF NOT EXISTS repair_reviews(
+    lab TEXT, kind TEXT, episode INTEGER, time REAL, run INTEGER, score INTEGER,
+    PRIMARY KEY(lab,kind));
 CREATE TABLE IF NOT EXISTS policies (
     version INTEGER PRIMARY KEY, settings TEXT, time REAL, previous TEXT);
 INSERT OR IGNORE INTO policies VALUES(0,'{}',0,'{}');
@@ -49,8 +52,26 @@ def due(db):
     queue = db.execute("SELECT count(*) FROM trials WHERE state='queued'").fetchone()[0]
     if previous and previous["decision"] == "blocked" and time.time()-previous["time"] < 60:
         return None
-    if incidents > prior and db.execute("""SELECT 1 FROM lessons WHERE rowid>? AND status='open'
-             AND kind IN ('Timeout','Integrity or identity','Interrupted','Database contention','Department error')""", (prior,)).fetchone():
+    repair = None
+    urgent = False
+    if incidents:
+        for issue in reflection.priorities(db):
+            if issue["episodes"] < 2 and issue["score"] < 55:
+                if (issue["open"] and issue["episode"] > prior and issue["kind"] in
+                        ("Timeout","Integrity or identity","Interrupted","Database contention","Department error")):
+                    urgent = True
+                continue
+            reviewed = db.execute("SELECT episode,time FROM repair_reviews WHERE lab=? AND kind=?",
+                                  (issue["lab"],issue["kind"])).fetchone()
+            if (not reviewed or reviewed[0] < issue["episode"] or
+                (issue["open"] and time.time()-reviewed[1]>=3600) or
+                (previous and previous["decision"] == "blocked")):
+                repair = issue
+                break
+    if repair:
+        trigger = (f"Repair priority {repair['score']} · {repair['lab']} · {repair['kind']} · "
+                   f"{repair['episodes']} episodes, {repair['open']} open")
+    elif urgent:
         trigger = "New unresolved operational incident"
     elif (queue >= 64 and delta >= 96) or (previous and previous["decision"] == "blocked"):
         trigger = f"Backlog of {queue} trials"
@@ -67,8 +88,12 @@ def due(db):
     else:
         return None
     with db:
-        return db.execute("INSERT INTO improvements VALUES(?,?,'running','Replaying history',?,?,?,NULL)",
+        run = db.execute("INSERT INTO improvements VALUES(?,?,'running','Replaying history',?,?,?,NULL)",
                           (time.time(), trigger, policy(db)[0], sample, incidents)).lastrowid
+        if repair:
+            db.execute("INSERT OR REPLACE INTO repair_reviews VALUES(?,?,?,?,?,?)",
+                       (repair["lab"],repair["kind"],repair["episode"],time.time(),run,repair["score"]))
+        return run
 
 
 @resilience.transaction
@@ -83,6 +108,10 @@ def assess(db, run_id, sha):
           ORDER BY finished DESC,id DESC LIMIT 384""", (cutoff, cutoff))][::-1]
     verdict = calibration.evaluate(rows, current)
     verdict.update(revision=sha, inputs=digest(rows), sample=rows)
+    focus = db.execute("SELECT lab,kind,score FROM repair_reviews WHERE run=?", (run_id,)).fetchone()
+    if focus:
+        verdict["repair"] = dict(focus)
+        verdict["priorities"] = reflection.priorities(db)[:8]
     decision, reason = "retained", verdict["reason"]
     candidate = verdict["policy"]
     with db:
@@ -111,6 +140,10 @@ def assess(db, run_id, sha):
             db.execute("DELETE FROM reservation_watch WHERE workload=?", (key,))
             decision = "rolled back"
             reason = f"{regression['lab']}/{regression['weight']} · {regression['reason']}"
+        elif focus and focus["kind"] in ("Database contention","Department error","Integrity or identity"):
+            # Faulty service timings cannot safely justify more concurrent work.
+            candidate = current
+            reason = f"Retain reservations during {focus['lab']} recovery. Recheck incident recurrence before tuning."
         elif verdict["improved"]:
             held = sorted(rows[verdict["train"]:], key=lambda r: (r["started"], r["id"]))
             slots = db.execute("SELECT slots FROM director").fetchone()[0]
@@ -151,9 +184,11 @@ def assess(db, run_id, sha):
                        (version, dump(candidate), activated, dump(current)))
         db.execute("""UPDATE improvements SET decision=?,reason=?,version=?,evidence=? WHERE rowid=?""",
                    (decision, reason, version, dump(verdict), run_id))
+        reflection.success(db, "Improvement", "")
         db.execute("INSERT INTO events VALUES(?,?)", (time.time(), f"Improvement lab · {decision} · {reason}"))
 
 
+@instrument.measured("Policy improvement")
 def study(base, run_id):
     """No director lock or research slots. Provision only through the single Git writer."""
     from .ledger import connect
@@ -166,5 +201,6 @@ def study(base, run_id):
         except Exception as exc:
             # This boundary owns only the side study. The control plane keeps running.
             with db:
+                reflection.operational(db, "Improvement", "Recheck side lab provisioning and policy replay before activation.")
                 db.execute("UPDATE improvements SET decision='blocked',reason=? WHERE rowid=?",
                            (str(exc)[:400], run_id))
