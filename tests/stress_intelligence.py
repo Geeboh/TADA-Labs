@@ -8,6 +8,8 @@ from contextlib import closing
 from hashlib import sha256
 import json
 import os
+import re
+import sqlite3
 from pathlib import Path
 from statistics import median
 import subprocess
@@ -18,7 +20,7 @@ import time
 from unittest.mock import patch
 import urllib.request
 
-from athena import director, instrument, intelligence, ledger, pages, relationship_lab, research, web, workspace
+from athena import director, instrument, intelligence, ledger, pages, relationship_lab, research, resilience, web, workspace
 
 
 PIN = "a"*40
@@ -92,6 +94,43 @@ def local_send(db, base):
     return "f"*40, False
 
 
+def control_under_load(base, db, httpd, opener):
+    """Exercise real dashboard writes while the real departments compete."""
+    ledger.control(db,{"slots":8,"seconds":60})
+    endpoint=web.url(httpd)
+    with opener.open(endpoint,timeout=10) as response:
+        token=re.search(rb'"X-Athena":"([0-9a-f]{64})"',response.read())[1].decode()
+    def post():
+        start=time.monotonic()
+        request=urllib.request.Request(endpoint+"api/control",data=b'{"slots":9,"seconds":60}',
+                    headers={"Content-Type":"application/json","Origin":endpoint.rstrip("/"),"X-Athena":token})
+        with opener.open(request,timeout=10) as response:
+            assert json.load(response)=={"ok":True}
+        return time.monotonic()-start
+    with ThreadPoolExecutor(1) as client:
+        db.execute("BEGIN IMMEDIATE")
+        try:
+            change=client.submit(post)
+            deadline=time.monotonic()+3
+            while True:
+                try:
+                    with resilience.admission(base/"control-admission.lock",priority=False,deadline=time.monotonic()):
+                        pass
+                except sqlite3.OperationalError:
+                    break
+                assert time.monotonic()<deadline,"Priority control never obtained admission"
+                time.sleep(.02)
+            time.sleep(.75)
+            assert not change.done()
+        finally:
+            db.rollback()
+        seconds=change.result(timeout=10)
+    with opener.open(endpoint+"api/status",timeout=10) as response:
+        assert json.load(response)["slots"]==9
+    assert ledger.settings(db)["slots"]==9
+    print(f"Contended HTTP control 8 → 9 confirmed ({seconds:.3f}s)",flush=True)
+
+
 def activity(base, db):
     stop, ready = Event(), Event()
     durations = []
@@ -106,6 +145,7 @@ def activity(base, db):
         try:
             assert ready.wait(10), "Director did not start"
             publication = pool.submit(pages.refresh, base)
+            control_under_load(base,db,httpd,opener)
             until = time.monotonic()+60
             while time.monotonic() < until:
                 if service.done():

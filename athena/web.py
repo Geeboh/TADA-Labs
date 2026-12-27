@@ -13,7 +13,7 @@ import stat
 import sys
 from threading import Lock
 
-from . import ledger, network, workspace, intelligence, instrument, operating_policy
+from . import ledger, network, workspace, intelligence, instrument, operating_policy, resilience
 
 LIBRARY = re.compile(r"/library/(index\.html|register\.json|q-[0-9a-f]{20}\.html)")
 TRIAL = re.compile(r"/trial/([A-Z][A-Z0-9-]{0,63}-[0-9]{5,19})")
@@ -200,19 +200,46 @@ def server(base: Path, port: int, start_callback, *, lan=None):
                 if len(body) != int(sizes[0]):
                     raise ValueError("Incomplete request")
                 change = json.loads(body.decode("utf8"))
-                if self.path=="/api/deep-dives":
-                    from . import deep_dive
-                    row=deep_dive.control(base,change)
-                    return self.reply(200,ok=True,opportunity=row)
-                with controls, closing(ledger.connect(base)) as db:
-                    ledger.control(db, change)
-                    if change.get("mode") == "running" and not workspace.active(base):
-                        start_callback()
             except (ValueError, RecursionError) as exc:
                 return self.reply(400, error=str(exc))
-            except (sqlite3.Error, RuntimeError, OSError):
-                return self.reply(503, error="Control failed. Check director status.")
-            self.reply(200, ok=True)
+            if self.path=="/api/deep-dives":
+                from . import deep_dive
+                try:
+                    row=deep_dive.control(base,change)
+                except (ValueError, RecursionError) as exc:
+                    return self.reply(400,error=str(exc))
+                except (sqlite3.Error, RuntimeError, OSError):
+                    return self.reply(503,error="Deep-dive control unavailable. Check ATHENA health.")
+                return self.reply(200,ok=True,opportunity=row)
+            if not controls.acquire(timeout=2):
+                return self.reply(503, error="Another dashboard control is in progress. Retry shortly.")
+            code, payload = 200, dict(ok=True)
+            try:
+                with closing(ledger.connect(base)) as db:
+                    ledger.control(db, change, dashboard=True)
+                # Do not confuse a successful durable mode change with a
+                # failure to start a separate director.
+                if change.get("mode") == "running":
+                    try:
+                        if not workspace.active(base):
+                            start_callback()
+                    except (sqlite3.Error, ValueError, RuntimeError, OSError) as exc:
+                        resilience.incident(base, "Dashboard director start", exc)
+                        code, payload = 503, dict(error="Running mode saved, but director start failed. Check health.")
+            except (ValueError, RecursionError) as exc:
+                code, payload = 400, dict(error=str(exc))
+            except (sqlite3.Error, RuntimeError, OSError) as exc:
+                resilience.incident(base, "Dashboard controls", exc)
+                if resilience.busy(exc):
+                    code, payload = 503, dict(error="Database still busy after priority retry. Change not saved. Retry shortly.")
+                else:
+                    detail = resilience.sqlite_code(exc) or type(exc).__name__
+                    code, payload = 503, dict(error=f"Control failed ({detail}). Change not confirmed. Check ATHENA health.")
+            finally:
+                controls.release()
+            # Socket failures occur outside the application error handler;
+            # a disconnected client is not a failed committed control.
+            self.reply(code, **payload)
 
     class Server(ThreadingHTTPServer):
         def handle_error(self, request, client_address):

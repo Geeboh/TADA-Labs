@@ -4,11 +4,15 @@ import os
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
-from threading import Thread
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from threading import Event, Thread
+import sqlite3
+import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from athena import documentation, ledger, web, workspace
+from athena import documentation, ledger, resilience, web, workspace
 
 
 class DashboardTests(unittest.TestCase):
@@ -67,6 +71,84 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual((status["mode"], status["slots"], status["seconds"]), ("paused", 4, 8))
         lab = next(l for l in status["labs"] if l["lab"] == "LAB-001")
         self.assertEqual((lab["mode"], lab["cap"]), ("paused", 2))
+
+    def test_priority_control_drains_existing_writer_before_new_research(self):
+        self.post({"slots": 8, "seconds": 60})
+        path = self.base/"control-admission.lock"
+        entering = [Event() for _ in range(4)]
+        admitted = [Event() for _ in entering]
+        def competitor(i):
+            with closing(ledger.connect(self.base)) as db:
+                entering[i].set()
+                with db:
+                    admitted[i].set()
+                    db.execute("BEGIN IMMEDIATE")
+                    slots = ledger.settings(db)["slots"]
+                    ledger.event(db, "Synthetic competing research commit")
+                    return slots
+        with closing(ledger.connect(self.base)) as holder, ThreadPoolExecutor(5) as pool:
+            holder.execute("BEGIN IMMEDIATE")
+            try:
+                # Shortened normal retry policy proves this is not a regular
+                # research retry. SQLite itself still experiences real BUSY.
+                with patch.object(resilience.operating_policy, "delays", return_value=()):
+                    control = pool.submit(self.post, {"slots": 9, "seconds": 60})
+                    deadline = time.monotonic()+2
+                    while True:
+                        try:
+                            with resilience.admission(path, priority=False, deadline=time.monotonic()):
+                                pass
+                        except sqlite3.OperationalError:
+                            break
+                        self.assertLess(time.monotonic(), deadline, "Priority admission was not acquired")
+                        time.sleep(.01)
+                    peers = [pool.submit(competitor,i) for i in range(len(entering))]
+                    self.assertTrue(all(e.wait(1) for e in entering))
+                    time.sleep(.6)  # longer than the shortened ordinary SQL budget
+                    self.assertFalse(any(e.is_set() for e in admitted))
+                    self.assertFalse(control.done())
+                    # WAL readers remain live while the pending control waits.
+                    self.assertEqual(json.loads(self.request("/api/status"))["slots"], 8)
+                    holder.commit()
+                    self.assertEqual(control.result(timeout=3), {"ok": True})
+                    self.assertEqual([job.result(timeout=3) for job in peers], [9]*4)
+            finally:
+                holder.rollback()
+        self.assertEqual(json.loads(self.request("/api/status"))["slots"], 9)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM events WHERE message=?", ("Synthetic competing research commit",)).fetchone()[0],4)
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0],"ok")
+
+    def test_busy_control_reports_failure_without_late_commit_and_recovers(self):
+        self.post({"slots": 8, "seconds": 60})
+        with closing(sqlite3.connect(self.base/"director.db")) as blocker:
+            blocker.execute("BEGIN IMMEDIATE")
+            try:
+                with patch.object(resilience, "CONTROL_SECONDS", .12):
+                    reply=self.post({"slots": 9, "seconds": 60},503)
+                self.assertIn("Change not saved",reply["error"])
+                self.assertEqual(json.loads(self.request("/api/status"))["slots"],8)
+                self.assertTrue(list(self.base.glob("engineering-trace-*.json")))
+            finally:
+                blocker.rollback()
+        self.assertEqual(json.loads(self.request("/api/status"))["slots"],8)
+        with closing(ledger.connect(self.base)) as db, db:
+            # Simulate a previously persisted incident (the held database
+            # prevented the first failed request logging this one).
+            from athena import reflection
+            reflection.operational(db,"Dashboard controls","Fixture","Database contention")
+        self.post({"slots": 9,"seconds":60})
+        self.assertEqual(json.loads(self.request("/api/status"))["slots"],9)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertEqual(db.execute("SELECT status FROM lessons WHERE lab='Dashboard controls'").fetchone()[0],"recovered")
+
+    def test_start_failure_truthfully_reports_committed_mode(self):
+        self.start.side_effect=RuntimeError("synthetic start failure")
+        result=self.post({"mode":"running"},503)
+        self.assertIn("Running mode saved",result["error"])
+        self.assertEqual(json.loads(self.request("/api/status"))["mode"],"running")
+        with closing(ledger.connect(self.base)) as db:
+            self.assertTrue(db.execute("SELECT 1 FROM lessons WHERE lab='Dashboard director start'").fetchone())
 
     def test_origin_authentication_and_limits(self):
         body = b'{"mode":"running"}'

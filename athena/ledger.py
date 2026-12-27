@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS events (time REAL, message TEXT);
 
 
 def connect(base):
-    db = sqlite3.connect(base / "director.db", timeout=15)
+    db = sqlite3.connect(base / "director.db", timeout=15, factory=resilience.LedgerConnection)
+    db.control_path = base / "control-admission.lock"
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys=ON")
     return db
@@ -155,8 +156,8 @@ def incubate(db, source):
     event(db, f"Opened {lab} · {reason}")
 
 
-@resilience.transaction
-def control(db, change):
+@resilience.control_transaction
+def control(db, change, *, dashboard=False):
     def integer(key, high):
         v = change[key]
         if type(v) is not int or not 1 <= v <= high:
@@ -182,6 +183,8 @@ def control(db, change):
         else:
             raise ValueError("unsupported control")
         event(db, "Control " + r.dump(change))
+        if dashboard:
+            reflection.success(db, "Dashboard controls", "")
 
 
 @resilience.transaction
