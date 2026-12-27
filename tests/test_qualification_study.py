@@ -131,4 +131,3 @@ class QualificationStudies(unittest.TestCase):
             with workspace.exclusive(base,"updater"):
                 sched.qualification_tick()
             spawn.assert_called_once()
-
