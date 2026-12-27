@@ -135,7 +135,12 @@ def dashboard(base, args, shutdown):
 
     endpoint = base / "dashboard.url"
     endpoint.unlink(missing_ok=True)
-    with web.server(base, args.port, launch, lan=args.lan) as httpd:
+    # A running director can belong to another process. Only the dashboard
+    # supervising its own director has a managed technical scheduler.
+    def study_scheduler():
+        return scheduler if any(t.is_alive() for t in threads) else None
+
+    with web.server(base, args.port, launch, lan=args.lan, study_scheduler=study_scheduler) as httpd:
         try:
             if args.handover and workspace.active(base):
                 raise RuntimeError("A separate director owns this ledger")

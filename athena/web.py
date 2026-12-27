@@ -39,7 +39,30 @@ def url(httpd):
     return f"http://{host}" + (f":{port}" if port != 80 else "") + "/"
 
 
-def server(base: Path, port: int, start_callback, *, lan=None):
+def _study_hold(base, scheduler):
+    """Report observed gates without taking the updater or qualification locks."""
+    from . import maintenance, updates
+    with closing(ledger.connect(base)) as db:
+        mode = ledger.settings(db)["mode"]
+    if mode != "running":
+        return "Director paused" if mode == "paused" else "Director stopped"
+    if (base / "shutdown").exists():
+        return "Dashboard shutting down"
+    if (not scheduler or workspace.ROOT.parent != base / "versions"
+            or not updates.SHA.fullmatch(workspace.ROOT.name)):
+        return "Waiting for a managed dashboard that owns the director"
+    if not maintenance.enabled(base):
+        return "Automatic updates are off. Managed technical studies are suspended"
+    if scheduler.session != maintenance.read(base, "dashboard.session"):
+        return "Waiting for the current managed session"
+    if scheduler.child and scheduler.child.poll() is None:
+        return "Software update check in progress"
+    if scheduler.qualifier and scheduler.qualifier.poll() is None:
+        return "Qualification is using the shared study slot"
+    return ""
+
+
+def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=None):
     address = network.resolve(lan)
     token = secrets.token_hex(32)
     instance = secrets.token_hex(16)
@@ -104,6 +127,16 @@ def server(base: Path, port: int, start_callback, *, lan=None):
                 self.headers_for(200, "text/html", len(dashboard))
                 return self.wfile.write(dashboard)
             route, _, query = self.path.partition("?")
+            if route == "/api/studies":
+                # The lab controls stay available if a study report is bad.
+                # Keep raw arms, session credentials and private paths out.
+                from . import study_overview
+                try:
+                    hold = _study_hold(base, study_scheduler() if study_scheduler else None)
+                    summary = study_overview.overview(base)
+                    return self.reply(200, instance=instance, hold=hold, **summary)
+                except (OSError, ValueError, RuntimeError, sqlite3.Error, TypeError, KeyError, OverflowError):
+                    return self.reply(503, error="Study status unavailable")
             if route == "/athena":
                 self.headers_for(200, "text/html", len(intelligence_html))
                 return self.wfile.write(intelligence_html)

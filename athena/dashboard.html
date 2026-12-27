@@ -41,6 +41,21 @@ button:disabled{cursor:default;opacity:.5}
 #stale,#feedback.warning{background:#fae8d6;border-color:var(--orange)}
 .section{margin:32px 0 12px;align-items:baseline}
 .section h2{margin:0}
+#studies{margin-top:18px;padding:18px 22px 8px;background:#fffefa;border:1px solid var(--line);border-radius:12px}
+#studies h2{font-size:clamp(23px,2.6vw,29px);margin:0}
+#studies .title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+#studies .sub{margin:7px 0 0;max-width:none}
+#studies .topline{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+#studyGroups{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:14px 0 11px}
+#studyGroups .row{gap:3px 8px;font-size:14px}
+#studies progress{display:block;accent-color:var(--teal);width:100%;height:7px;margin-top:6px}
+#studies details{font-size:14px;padding:6px 0}
+.study-line{display:grid;grid-template-columns:70px minmax(0,1fr) minmax(170px,auto);gap:6px 14px;padding:9px 0;border-top:1px solid var(--line)}
+.study-line .muted{text-align:right;font-variant-numeric:tabular-nums}
+.study-line .warning{grid-column:2/-1}
+#studyStatus{font-size:14px}
+#studyStatus:empty{display:none}
+#studyRevision{font-size:12px}
 #labs{border:1px solid var(--line);border-radius:12px;background:#fffefa}
 .lab{margin:0;padding:20px 22px}
 .lab+.lab{border-top:1px solid var(--line)}
@@ -135,6 +150,10 @@ footer{color:var(--soft);font-size:14px}
 .play .settings .hint{margin-left:0}
 }
 @media(max-width:720px){
+#studies{padding:14px 14px 6px}
+#studyGroups{grid-template-columns:repeat(2,minmax(0,1fr))}
+.study-line{grid-template-columns:59px minmax(0,1fr);column-gap:8px}
+.study-line .muted{grid-column:2;text-align:left}
 .play .metrics{grid-template-columns:repeat(3,1fr)}
 .play .metrics>div{padding:0 0 0 10px}
 .play .settings{gap:12px}
@@ -188,11 +207,11 @@ footer{color:var(--soft);font-size:14px}
 </div>
 </div>
 <div class="metrics">
-<div><strong id="slotsUsed">–</strong><small>Slots in use</small></div>
-<div><strong id="workers">–</strong><small>Busy workers</small></div>
-<div><strong id="queued">–</strong><small>Queued</small></div>
-<div><strong id="done">–</strong><small>Completed</small></div>
-<div><strong id="failed">–</strong><small>Failed</small></div>
+<div><strong id="slotsUsed">–</strong><small>Lab slots in use</small></div>
+<div><strong id="workers">–</strong><small>Busy lab workers</small></div>
+<div><strong id="queued">–</strong><small>Queued trials</small></div>
+<div><strong id="done">–</strong><small>Completed trials</small></div>
+<div><strong id="failed">–</strong><small>Failed trials</small></div>
 </div>
 <div id="meter" class="track" aria-hidden="true"></div>
 <form class="settings" id="limits" aria-label="Director limits">
@@ -203,6 +222,23 @@ footer{color:var(--soft);font-size:14px}
 </form>
 </section>
 <p id="feedback" role="status"></p>
+<section id="studies" aria-labelledby="studyHeading">
+<div class="row">
+<div class="title"><span class="tag">FRA-01</span><h2 id="studyHeading">Representation studies</h2></div>
+<a href="/athena#representations" class="more">Compare results →</a>
+</div>
+<p class="sub">ATHENA-RESEARCH runs these comparisons separately from the lab slots above.</p>
+<p id="studyStatus" class="warning" role="status">Checking technical research…</p>
+<div id="studyData" hidden>
+<div class="topline"><strong id="studyLead"></strong><span id="studyCount" class="tag"></span></div>
+<div id="studyGroups"></div>
+<div class="topline"><span class="muted" id="studySchedule"></span><code class="muted" id="studyRevision"></code></div>
+<details id="studyDetails"><summary id="studyToggle">All representation studies</summary>
+<div id="studyRows"></div>
+<p class="muted">Values show the control followed by the candidate. Each comparison uses four runs on synthetic data.</p>
+</details>
+</div>
+</section>
 <section>
 <div class="row section"><h2>Laboratories</h2><span class="muted" id="labCount"></span></div>
 <div id="labs"></div>
@@ -302,7 +338,7 @@ An adopted policy applies to future assignments only. Running experiments keep t
 <div id="events"></div>
 </section>
 </div>
-<footer>ATHENA · Local dashboard · Live status updates every two seconds and history every ten seconds.</footer>
+<footer>ATHENA · Local dashboard · Lab status refreshes every two seconds, studies every five and history every ten.</footer>
 </main>
 <template id="lab">
 <article class="lab">
@@ -429,7 +465,7 @@ function showLab(lab) {
   put(row.querySelector("code"),lab.branch);
   const flag = row.querySelector(".flag");
   const paused = lab.mode === "paused";
-  put(flag,lab.blocked ? "Blocked" : paused ? "Paused" : lab.busy ? lab.busy+" running" : "Idle");
+  put(flag,lab.blocked ? "Blocked" : paused ? "Paused" : lab.busy ? lab.busy+" running" : lab.queued ? "Queued" : "Idle");
   flag.classList.toggle("warning",!!lab.blocked || paused);
   const values = [lab.cost+" / "+lab.cap, lab.queued, lab.done, lab.failed];
   row.querySelectorAll(".numbers b").forEach((b,i) => put(b,values[i]));
@@ -443,6 +479,19 @@ function showLab(lab) {
     return job;
   }));
 }
+/* LAB ORDER */
+function reorderLabs(enabled, container, rows) {
+  // Never move a control out from under a keyboard or pointer edit.
+  if (container.contains(document.activeElement)) return;
+  const rank = lab => lab.busy ? 0 : !lab.queued ? 3 :
+    lab.blocked || lab.mode === "paused" ? 2 : 1;
+  // The stable sort starts with the registry order on every refresh.
+  [...enabled].sort((a,b) => rank(a)-rank(b)).forEach((lab,i) => {
+    const row = rows.get(lab.lab);
+    if (container.children[i] !== row) container.insertBefore(row,container.children[i] || null);
+  });
+}
+/* END LAB ORDER */
 function showTrial(trial) {
   const item = node("article","","trial");
   const top = node("div","","row");
@@ -475,7 +524,8 @@ function render(s) {
     (update.result || "Automatic on managed runs") + (update.checked ? " · " + utc(update.checked) + " UTC" : "")));
   if (site) put($("publication"),site.enabled ? site.status+(site.checked ? " · checked "+utc(site.checked)+" UTC" : "") : "Automatic publication off");
   const running = s.active && s.mode === "running";
-  put($("state"),running ? "Running" : s.mode === "paused" ? "Paused" :
+  const labIdle = !s.labs.some(l => l.busy || l.queued);
+  put($("state"),running ? (labIdle ? "Running · lab queue empty" : "Running") : s.mode === "paused" ? "Paused" :
       s.active ? "Stopping" : s.mode === "stopped" ? "Stopped" : "Interrupted · recovering");
   $("status").classList.toggle("running",running);
   put($("start"),s.mode === "paused" ? "Resume" : "Start");
@@ -492,7 +542,9 @@ function render(s) {
     if (!enabled.some(l => l.lab === key)) { row.remove(); labRows.delete(key); }
   }
   enabled.forEach(showLab);
-  put($("labCount"),enabled.filter(l=>l.busy).length+" running · "+enabled.length+" configurable");
+  reorderLabs(enabled, $("labs"), labRows);
+  put($("labCount"),enabled.filter(l=>l.busy).length+" running · "+
+    enabled.filter(l=>!l.busy && l.queued).length+" with work waiting · "+enabled.length+" configurable");
   $("inactive").hidden = !inactive.length;
   put($("inactive").querySelector("summary"),"Other programmes ("+inactive.length+")");
   const programmes = $("inactive").querySelector("div");
@@ -528,6 +580,80 @@ function render(s) {
   if (!s.events.length) $("events").append(node("p","No activity yet.","muted"));
   $("sync").className = "sync online";
   put($("refresh"),"Updated "+clock.format(new Date()));
+}
+/* STUDY OVERVIEW */
+function showStudies(s) {
+  const items = s.atlas;
+  if (!Array.isArray(items) || !items.length) throw new Error("No study register");
+  const live = s.progress || {};
+  const completed = items.filter(r=>r.values).length;
+  const incomplete = items.filter(r=>r.latest != null && !r.values).length;
+  const active = items.find(r=>r.topic === live.topic);
+  const first = items.find(r=>r.status === "Queued");
+  if (s.unavailable) throw new Error("Study state unavailable");
+  put($("studyStatus"),s.hold || s.deferred || "");
+  put($("studyCount"),completed+" / "+items.length+" complete"+(incomplete?" · "+incomplete+" incomplete":""));
+  put($("studyRevision"),/^[0-9a-f]{40}$/.test(s.revision) ? "Build "+s.revision.slice(0,8) : "Source checkout");
+  const lead = active || first;
+  put($("studyLead"),lead ? (active ? "Latest progress" : "Next in FRA-01")+" · "+lead.topic+" · "+lead.title :
+    incomplete ? "Every study has an attempt. Some comparisons need review." : "All comparisons complete for this build");
+  const plan = [];
+  if (live.topic) {
+    plan.push("Latest report · "+live.topic+" · run "+live.step+" of "+live.total+" · "+clock.format(new Date(live.time*1000)));
+  } else if (s.next_topic) {
+    plan.push("Technical queue · "+s.next_topic+(s.next_topic===lead?.topic ? "" : " · "+s.next_title));
+    if (s.wait_seconds>0) {
+      const seconds=s.wait_seconds;
+      plan.push("Minimum wait "+(seconds>=60?Math.floor(seconds/60)+"m ":"")+(seconds%60)+"s");
+    }
+    else if (!s.hold && !s.deferred) plan.push("Awaiting scheduler check");
+  }
+  if (s.latest?.topic) plan.push("Last attempt · "+s.latest.topic+" at "+clock.format(new Date(s.latest.time*1000)));
+  put($("studySchedule"),plan.join(" · "));
+  put($("studyToggle"),"All "+items.length+" studies and outcomes");
+  // Preserve the open disclosure and keyboard focus through routine polls.
+  const rows = $("studyRows"), signature = JSON.stringify([items,live.topic]);
+  if (rows.dataset.signature === signature) return;
+  const groups = {BIT:"Bit patterns",RAD:"Radices",NUM:"Number systems",CON:"Constants"};
+  $("studyGroups").replaceChildren(...Object.entries(groups).map(([id,name])=>{
+    const group = items.filter(r=>r.topic.startsWith(id+"-"));
+    const count = group.filter(r=>r.values).length;
+    const box = node("div"), top = node("div","","row"), meter = node("progress");
+    meter.max=group.length; meter.value=count; meter.setAttribute("aria-label",name+" completed");
+    top.append(node("span",name),node("code",count+" / "+group.length));
+    box.append(top,meter);
+    return box;
+  }));
+  const units = {Bs:"bytes",touched:"visits",undetected:"undetected flips"};
+  rows.replaceChildren(...items.map(r=>{
+    const row=node("div","","study-line");
+    const result = r.values ? r.values.map(v=>v.toLocaleString()).join(" → ")+" "+(units[r.metric]||r.metric)+" · "+r.status :
+      r.status==="Queued" ? "Awaiting first attempt" : r.status;
+    row.append(node("code",r.topic,"tag"),node("span",r.title),
+      node("span",r===active ? "Latest progress reported" : result,"muted"));
+    if (r.reason && !r.values) row.append(node("span",r.reason,"warning"));
+    return row;
+  }));
+  rows.dataset.signature = signature;
+}
+/* END STUDY OVERVIEW */
+let checkingStudies = false;
+async function pollStudies() {
+  if (checkingStudies || document.hidden) return;
+  checkingStudies = true;
+  try {
+    const response = await fetch("/api/studies",{cache:"no-store",signal:AbortSignal.timeout(6000)});
+    if (!response.ok) throw new Error("Studies unavailable");
+    const next = await response.json();
+    if (next.instance !== "__INSTANCE__") throw new Error("Changed dashboard");
+    showStudies(next);
+    $("studyData").hidden=false;
+  } catch {
+    $("studyData").hidden=true;
+    put($("studyStatus"),"Study status unavailable. Retrying automatically.");
+  } finally {
+    checkingStudies = false;
+  }
 }
 async function poll() {
   if (polling || saving) return;
@@ -766,6 +892,9 @@ async function pollHistory() {
 $("pastLab").onchange = $("measure").onchange = showHistory;
 pollHistory();
 setInterval(pollHistory,10000);
+pollStudies();
+setInterval(pollStudies,5000);
+document.addEventListener("visibilitychange",pollStudies);
 bind($("limits"), e=>({slots:e.slots.valueAsNumber,seconds:e.seconds.valueAsNumber}),"Director limits");
 bind($("interest"), e=>({topic:e.topic.value.trim(),level:Number(e.level.value)}),"Research interests");
 $("start").onclick = ()=>send({mode:"running"});

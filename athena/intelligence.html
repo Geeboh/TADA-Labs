@@ -627,9 +627,55 @@ function deepDives(root,d){
     root.append(panel("Deep-dive archive",controls(picker),diveCard(item,d,true),note("Denied, obsolete, expired and completed records are retained locally. The latest 100 are shown here.")));
   }
 }
+function representationPanel(root,n){
+  const atlas=(n.agenda||[]).filter(r=>r.atlas);
+  if(atlas.length){
+    const activeAtlas=atlas.find(r=>r.topic===n.progress?.topic);
+    const remaining=atlas.filter(r=>r.status==="Queued");
+    root.append(panel("FRA-01 · Representation experiments",
+      note(activeAtlas?"Last reported "+activeAtlas.topic+" · arm "+num(n.progress.step)+" of 4":
+        remaining.length?"First unattempted representation study · "+remaining[0].topic+
+          ". The queue shares time with other programmes. The two DATA restart studies take priority.":
+          "All representation topics have an attempt. Check incomplete comparisons before drawing conclusions."),
+      note("Automatic studies require an active managed session, updates enabled, resource headroom and a free qualification slot. The technical queue waits at least five minutes between comparisons."),
+      anchor("https://github.com/Geeboh/TADA-Labs/blob/main/docs/ATHENA-REPRESENTATION.md","Read the public methods, counterexamples and replay guide"),
+      note("Current version · "+atlas.filter(r=>r.values).length+" of "+atlas.length+" comparisons complete. Lower means less of the named cost on this synthetic fixture. Equal and higher costs are retained."),
+      table("Representation comparisons",["ID","Question","Metric","Control","Candidate","Outcome"],
+        atlas.map(r=>[r.topic,r.title,({Bs:"bytes",touched:"logical visits",undetected:"silent flips"})[r.metric]||r.metric,
+          num(r.values?.[0]),num(r.values?.[1]),r===activeAtlas?"Progress reported":r.status]),[1,5])));
+  }
+  return atlas;
+}
+function comparisonPanel(root,ns,key){
+  if(ns.length){
+    const picker=select(key,"Study",ns.map(s=>[s.id,stamp(s.time)+" · "+s.topic]),ns[ns.length-1].id);
+    const item=ns.find(s=>s.id===choice[key])||ns[ns.length-1],arms=item.arms||[],decision=item.decision||{},metric=decision.metric;
+    root.append(panel("Matched next-phase comparison",controls(picker),note(decision.reason||"Awaiting comparison"),
+      metrics([["Structural saving",pct(decision.gain)],["Primary metric",metric||"—"],["Tradeoffs",(decision.tradeoffs||[]).join(", ")||"—"]]),
+      bars(arms.map((a,i)=>[a.arm+" · "+(i+1),a.cost?.[metric]??a.work?.[metric]]),null,v=>num(v)),
+      note(arms[0]?.contract?.domain||arms[0]?.scope||"Declared synthetic fixture"),
+      arms[0]?.contract?.semantics?note(arms[0].contract.semantics):null,
+      arms[0]?.details?el("details","",el("summary","","Fixture results and counterexamples"),
+        ...arms.slice(0,2).map(a=>el("pre","scroll",a.arm+" · "+JSON.stringify(a.details,null,2)))):null,
+      note(arms[0]?.contract?.limits||[].concat(arms[0]?.limitations||[]).join(" · ")),
+      note("Resource vector: stored bytes, transferred bytes, physical I/O bytes, CPU seconds, wall seconds, RSS bytes, energy, verified recovery fraction. Unknown values remain blank."),
+      table("ABBA resources",["Arm","Stored","Transferred","Physical I/O","CPU (s)","Wall (s)","RSS","Energy","Recovery"],
+        arms.map(a=>[a.arm,...["Bs","Bt","Bio","Tcpu","Twall","M","E","R"].map(k=>num(a.cost?.[k],4))]))));
+  }
+}
+function representationView(root){
+  const n=data.research_department?.next_phase||{};
+  const atlas=representationPanel(root,n);
+  if(!atlas.length)root.append(empty("Waiting for the representation register."));
+  // Never show a previous build's detailed trial as the current comparison.
+  const recent=(n.studies||[]).filter(s=>s.id&&atlas.some(r=>r.topic===s.topic&&r.latest===s.time));
+  comparisonPanel(root,recent.reverse(),"representationStudy");
+  root.append(anchor("#athena-research","All ATHENA-RESEARCH programmes →"));
+}
 function departmentResearchView(root){
   const d=data.research_department||{},b=d.database||{},agenda=b.agenda||[],studies=(b.studies||[]).slice().reverse();
   root.append(panel("ATHENA-RESEARCH",note("Technical and scientific methodology research. Engineering qualifies and implements source changes separately."),
+    anchor("#representations","Open FRA-01 representation studies →"),
     metrics([["Programmes",num((d.programmes||[]).length)],["Database research questions",num(agenda.length)],
       ["Recent studies",num(studies.length)],["Recent supported comparisons",num(studies.filter(s=>s.decision?.supported).length)]]),
     table("Research programme register",["Programme","Responsible department","Purpose"],
@@ -681,37 +727,8 @@ function departmentResearchView(root){
     n.progress?.topic?note("Current study · "+n.progress.topic+" · "+num(n.progress.step)+" / "+num(n.progress.total)):null,
     table("Research agenda",["Programme","Question","Status","Last study","Decision"],
       (n.agenda||[]).map(r=>[r.programme,r.title,r.status,stamp(r.latest),r.reason||"Awaiting evidence"]),[1,4])));
-  const atlas=(n.agenda||[]).filter(r=>r.atlas);
-  if(atlas.length){
-    const activeAtlas=atlas.find(r=>r.topic===n.progress?.topic);
-    const remaining=atlas.filter(r=>r.status==="Queued");
-    root.append(panel("FRA-01 · Representation experiments",
-      note(activeAtlas?"Running "+activeAtlas.topic+" · arm "+num(n.progress.step)+" of 4":
-        remaining.length?"First unattempted representation study · "+remaining[0].topic+
-          ". The queue shares time with other programmes. The two DATA restart studies take priority.":
-          "All representation topics have an attempt. Check incomplete comparisons before drawing conclusions."),
-      note("Automatic studies require an active managed session, updates enabled, resource headroom and a free qualification slot. The technical queue waits at least five minutes between comparisons."),
-      anchor("https://github.com/Geeboh/TADA-Labs/blob/main/docs/ATHENA-REPRESENTATION.md","Read the public methods, counterexamples and replay guide"),
-      note("Current version · "+atlas.filter(r=>r.values).length+" of "+atlas.length+" comparisons complete. Lower means less of the named cost on this synthetic fixture. Equal and higher costs are retained."),
-      table("Representation comparisons",["ID","Question","Metric","Control","Candidate","Outcome"],
-        atlas.map(r=>[r.topic,r.title,({Bs:"bytes",touched:"logical visits",undetected:"silent flips"})[r.metric]||r.metric,
-          num(r.values?.[0]),num(r.values?.[1]),r.status]),[1,5])));
-  }
-  if(ns.length){
-    const picker=select("phaseStudy","Study",ns.map((s,i)=>[String(i),stamp(s.time)+" · "+s.topic]));
-    const item=ns[Number(choice.phaseStudy)]||ns[0],arms=item.arms||[],decision=item.decision||{},metric=decision.metric;
-    root.append(panel("Matched next-phase comparison",controls(picker),note(decision.reason||"Awaiting comparison"),
-      metrics([["Structural saving",pct(decision.gain)],["Primary metric",metric||"—"],["Tradeoffs",(decision.tradeoffs||[]).join(", ")||"—"]]),
-      bars(arms.map((a,i)=>[a.arm+" · "+(i+1),a.cost?.[metric]??a.work?.[metric]]),null,v=>num(v)),
-      note(arms[0]?.contract?.domain||arms[0]?.scope||"Declared synthetic fixture"),
-      arms[0]?.contract?.semantics?note(arms[0].contract.semantics):null,
-      arms[0]?.details?el("details","",el("summary","","Fixture results and counterexamples"),
-        ...arms.slice(0,2).map(a=>el("pre","scroll",a.arm+" · "+JSON.stringify(a.details,null,2)))):null,
-      note(arms[0]?.contract?.limits||[].concat(arms[0]?.limitations||[]).join(" · ")),
-      note("Resource vector: stored bytes, transferred bytes, physical I/O bytes, CPU seconds, wall seconds, RSS bytes, energy, verified recovery fraction. Unknown values remain blank."),
-      table("ABBA resources",["Arm","Stored","Transferred","Physical I/O","CPU (s)","Wall (s)","RSS","Energy","Recovery"],
-        arms.map(a=>[a.arm,...["Bs","Bt","Bio","Tcpu","Twall","M","E","R"].map(k=>num(a.cost?.[k],4))]))));
-  }
+  representationPanel(root,n);
+  comparisonPanel(root,ns,"phaseStudy");
   root.append(panel("Knowledge reuse contracts",note("Advisory evidence only; receiving projects must validate the applicability and qualify changes."),
     table("Transfer register",["Question","Discovery ID","Domain","Limits","Recipients","Status"],
       (n.transfers||[]).map(r=>[r.topic,r.contract?.discovery_id||r.evidence_id,r.applicability?.domain,[].concat(r.applicability?.limits||[]).join(" · "),r.transfer,r.contract?.recipient_status||r.applicability?.status]),[2,3,4,5])));
@@ -799,7 +816,7 @@ function engineeringView(root){
 }
 const tabs=[
   ["research","Research",researchView],["exchange","Cross-lab flow",exchangeView],["lineage","Lineage",lineageView],
-  ["compare","Lab profiles",compareView],["health","System health",runtimeView],["meta","ATHENA-META",metaView],["ab","A/B study",abView],["athena-research","ATHENA-RESEARCH",departmentResearchView],["engineering","Engineering",engineeringView]
+  ["compare","Lab profiles",compareView],["health","System health",runtimeView],["meta","ATHENA-META",metaView],["ab","A/B study",abView],["athena-research","ATHENA-RESEARCH",departmentResearchView],["representations","FRA-01",representationView],["engineering","Engineering",engineeringView]
 ];
 function viewKey(){return tabs.find(t=>t[0]===location.hash.slice(1))||tabs[0]}
 for(const [key,label] of tabs)$("tabs").append(anchor("#"+key,label));
@@ -812,7 +829,7 @@ function draw(){
     if(a.hash==="#"+key)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");
   }
   const root=$("view");root.replaceChildren();
-  if(!data.generated&&key!=="health"&&key!=="engineering"&&key!=="athena-research")root.append(empty("Waiting for ATHENA’s first research snapshot."));else render(root);
+  if(!data.generated&&key!=="health"&&key!=="engineering"&&key!=="athena-research"&&key!=="representations")root.append(empty("Waiting for ATHENA’s first research snapshot."));else render(root);
   for(const n of root.querySelectorAll(".scroll")){
     if(positions.has(n.dataset.scroll))n.scrollTo(...positions.get(n.dataset.scroll));
   }

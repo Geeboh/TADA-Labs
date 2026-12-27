@@ -55,6 +55,52 @@ class DashboardTests(unittest.TestCase):
     def post(self, change, code=200):
         return json.loads(self.request("/api/control", code, json.dumps(change), self.headers))
 
+    def test_study_status_separate_from_trial_counts_and_control_health(self):
+        from athena import study_overview
+        html = self.request("/").decode()
+        self.assertLess(html.index('id="studies"'), html.index('id="labs"'))
+        self.assertIn('href="/athena#representations"', html)
+        self.assertIn('["representations","FRA-01",representationView]', self.request("/athena").decode())
+        before = json.loads(self.request("/api/status"))
+        studies = json.loads(self.request("/api/studies"))
+        self.assertEqual(studies["instance"], before["instance"])
+        self.assertEqual(studies["hold"], "Director stopped")
+        self.assertEqual(len(studies["atlas"]), 20)
+        self.assertEqual(studies["atlas"][0]["topic"], "BIT-02")
+        self.assertEqual(studies["next_topic"], "data-batch-recovery")
+        self.assertNotIn("arms", studies)
+        self.assertEqual(before["labs"], json.loads(self.request("/api/status"))["labs"])
+        self.post({"mode": "running"})
+        self.assertIn("managed dashboard", json.loads(self.request("/api/studies"))["hold"])
+        self.post({"mode": "paused"})
+        self.assertEqual(json.loads(self.request("/api/studies"))["hold"], "Director paused")
+        with patch.object(study_overview, "overview", side_effect=OSError("private-path")):
+            self.assertNotIn(b"private-path", self.request("/api/studies", 503))
+            self.assertEqual(json.loads(self.request("/api/status"))["mode"], "paused")
+
+    def test_study_gate_checks_ownership_updates_and_qualification_without_starting_work(self):
+        self.post({"mode":"running"})
+        scheduler = Mock(session="secret", qualifier=None, child=None)
+        with patch.object(workspace, "ROOT", self.base/"versions"/("1"*40)):
+            def hold():
+                return web._study_hold(self.base, scheduler)
+            self.assertIn("session", hold())
+            (self.base/"dashboard.session").write_text(scheduler.session)
+            self.assertEqual(hold(), "")
+            (self.base/"updates.off").touch()
+            self.assertIn("updates are off", hold())
+            (self.base/"updates.off").unlink()
+            scheduler.qualifier = Mock()
+            scheduler.qualifier.poll.return_value = None
+            self.assertIn("Qualification", hold())
+            scheduler.qualifier.poll.return_value = 0
+            scheduler.child = Mock()
+            scheduler.child.poll.return_value = None
+            self.assertIn("update check", hold())
+            (self.base/"shutdown").touch()
+            self.assertIn("shutting down", hold())
+        scheduler.research_tick.assert_not_called()
+
     def test_live_status_and_controls(self):
         self.assertEqual(json.loads(self.request("/api/status"))["mode"], "stopped")
         self.assertEqual(self.post({"mode": "running"}), {"ok": True})
