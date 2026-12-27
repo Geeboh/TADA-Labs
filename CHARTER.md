@@ -43,3 +43,7 @@ A proposed graduate must document functionality, fidelity, performance against f
 ## Directorate mandate
 
 ATHENA coordinates concurrent, recoverable research within each approved charter. The director can open bounded investigations, allocate resources, preserve negative results, generate documentation, route follow-ups and adjust verified scheduling policies. Interest flags affect priority. They grant no new authority. The [operations guide](docs/ATHENA.md) defines the current capabilities. Reviewed interpretations, proposals and operational failures remain distinct. Additional project scope, protected Git transitions, external publication and production actions retain their existing governance.
+
+## STD-MFE-01 — Adaptive Memory-First Execution
+
+The owner-approved [STD-MFE-01](docs/STD-MFE-01.md) applies to all projects, including retrospective assessment. Optimise useful verified work across available resources; preserve durable evidence, resource headroom, independence and frozen release scopes. Under STD-KTR-01, supported findings may inform receiving projects, but each project retains its qualification and admission authority.

@@ -68,6 +68,48 @@ class QualificationStudies(unittest.TestCase):
         self.assertEqual(data["installs"][0]["elapsed"],50)
         self.assertEqual(len(data["studies"]),1)
 
+    def test_mfe_lead_only_for_new_supported_evidence_and_real_slow_disk_install(self):
+        from athena import memory_research
+        lead=dict(topic="ram-fixtures",revision=REV,evidence_id="study-123")
+        install=self.history/"install-99000000000000-z.json"
+        with patch.object(memory_research,"evidence",return_value=[lead]):
+            self.assertIsNone(q.mfe_lead(self.base,REV,""))
+            install.write_text(json.dumps(report(seconds=50,storage="disk")))
+            self.assertEqual(q.mfe_lead(self.base,REV,""),"study-123")
+            self.assertIsNone(q.mfe_lead(self.base,REV,"disk"))
+            self.assertIsNone(q.mfe_lead(self.base,REV,"ram"))
+            self.history.joinpath("study-99999000000000.json").write_text(json.dumps(dict(mfe_evidence="study-123")))
+            self.assertIsNone(q.mfe_lead(self.base,REV,""))
+            self.history.joinpath("study-99999000000000.json").unlink()
+            for data in (report(seconds=2),report(storage="ram"),report(passed=False)):
+                install.write_text(json.dumps(data))
+                self.assertIsNone(q.mfe_lead(self.base,REV,""))
+
+    def test_mfe_prioritises_full_storage_qualification_not_policy_override(self):
+        base=self.base
+        source=base/"versions"/REV
+        for name in ("athena","tests","docs/athena-library"):
+            (source/name).mkdir(parents=True)
+        (source/"athena-install").touch()
+        self.history.joinpath("study-99999000000000.json").write_text(json.dumps(dict(axis="storage")))
+        modes=[]
+        def run(args,**kwargs):
+            mode=kwargs["env"]["ATHENA_QUALIFICATION_TMPFS"]
+            modes.append(mode)
+            # Candidate has changed one test outcome: no policy adoption.
+            data=report(seconds=50 if mode=="disk" else 5,storage="disk" if mode=="disk" else "ram")
+            if mode=="auto":data["tests"][0]["outcome"]="skipped"
+            Path(kwargs["env"]["ATHENA_QUALIFICATION_REPORT"]).write_text(json.dumps(data))
+            return subprocess.CompletedProcess(args,0)
+        with patch.object(workspace,"ROOT",source),patch.object(q,"live",return_value=True), \
+                patch.object(q,"due",return_value=True),patch.object(q.qualification,"workers",return_value=8), \
+                patch.dict(os.environ,{"ATHENA_QUALIFICATION_TMPFS":"","ATHENA_QUALIFICATION_WORKERS":""}), \
+                patch.object(q,"mfe_lead",return_value="study-123"),patch.object(subprocess,"run",side_effect=run):
+            q.study(base,"fixture")
+        self.assertEqual(modes,["disk","auto","auto","disk"])
+        self.assertFalse(q.policy(base))
+        self.assertTrue(any(r.get("mfe_evidence")=="study-123" for r in q.history(base,"study")))
+
     def test_real_study_loop_rejects_failed_final_run_and_adopts_only_valid_abba(self):
         base = self.base
         source = base/"versions"/REV

@@ -16,6 +16,8 @@ Open **[ATHENA](docs/ATHENA-INTELLIGENCE.md)** on the dashboard to explore resea
 
 [ATHENA-ENGINEERING](docs/ATHENA-ENGINEERING.md) investigates recurring operational faults while labs continue working. It compares bounded source repairs, requests independent OMP review and publishes qualifying changes through GitHub. The **Engineering** tab tracks each investigation and its outcome. Managed engineering can incur model charges.
 
+[ATHENA-RESEARCH](docs/ATHENA-RESEARCH.md) runs permanent local technical studies, including [STD-MFE-01 adaptive memory-first execution](docs/STD-MFE-01.md), and records supported candidates for Engineering and cross-project knowledge transfer without changing production storage.
+
 Managed ATHENA [updates itself](docs/ATHENA.md#automatic-software-updates) by default. It tests compatible changes from main while labs run, lets active assignments finish and resumes the saved queue on the same dashboard address. Use `athena updates` for status or `athena launch --no-auto-update` to opt out.
 
 When several programmes expose a new question, ATHENA can [commission a field lab](docs/ATHENA.md#new-fields-and-cross-lab-checks) on its own branch. All labs share evidence and compatible experiments can be repeated under another lab’s protocol. Performance reviews compare like workloads and check proposed scheduling changes before applying them.
