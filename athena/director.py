@@ -288,11 +288,10 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                             publication = setup.submit(pages.refresh, base)
                         next_check = time.monotonic() + 1
                     ready = {k for k, v in prepared.items() if v}
-                    # Give the initial laboratories a common start and avoid consuming
-                    # a finite run on the first worktree to finish provisioning.
-                    if not all(k in prepared for k, in db.execute(
-                            "SELECT lab FROM labs WHERE enabled AND NOT paused")
-                            if (limit is not None or not k.startswith(("INV-", "FIELD-")))):
+                    # A finite budget needs a common start. Continuous science
+                    # must never wait for unrelated worktrees to finish setup.
+                    if (limit is not None and not all(k in prepared for k, in db.execute(
+                            "SELECT lab FROM labs WHERE enabled AND NOT paused"))):
                         ready.clear()
                     while ready and (limit is None or count < limit):
                         if shutil.disk_usage(base).free < 512 << 20:
