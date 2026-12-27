@@ -36,9 +36,21 @@ class ResearchDepartmentTests(unittest.TestCase):
         folder.mkdir()
         (folder/"study-100.json").write_text(json.dumps(dict(topic="batch",time=now-10,
             decision=dict(supported=True,gain=.3,reason="Synthetic fixture"))))
+        self.assertEqual(engineering_history.analyze(self.base,[],now)["agenda"][0]["score"],before["score"])
+        arms=[dict(arm=a,elapsed=v,writer_seconds=v,digest="fixture",rows=256,historical=25000,
+                   writer_count=4,synchronous=2,journal_mode="wal") for a,v in zip("ABBA",(10,5,5,10))]
+        record=dict(topic="batch",time=now-5,mode="sprint",id="study-101",arms=arms,
+                    decision=dict(supported=True,gain=.5,reason="Synthetic fixture"))
+        (folder/"study-101.json").write_text(json.dumps(record))
         after = engineering_history.analyze(self.base,[],now)["agenda"][0]
         self.assertGreater(after["score"],before["score"])
         self.assertEqual(after["research_evidence"][0]["topic"],"batch")
+        self.assertEqual(after["research_evidence"][0]["historical"],25000)
+        (folder/"study-102.json").write_text(json.dumps(dict(record,id="study-102",time=now-2)))
+        self.assertEqual(engineering_history.analyze(self.base,[],now)["agenda"][0]["score"],after["score"])
+        altered=[dict(a,elapsed=10,writer_seconds=10) for a in arms]
+        (folder/"study-103.json").write_text(json.dumps(dict(record,id="study-103",time=now-1,arms=altered)))
+        self.assertEqual(engineering_history.analyze(self.base,[],now)["agenda"][0]["score"],before["score"])
 
     def test_memory_handoff_does_not_raise_unrelated_database_priority(self):
         from athena import memory_research
