@@ -39,7 +39,7 @@ class MetaTests(unittest.TestCase):
         report = meta.study(self.db, {})
         self.assertEqual(marker, self.db.total_changes)
         self.assertNotIn("PRIVATE", json.dumps(report, allow_nan=False))
-        self.assertEqual(report["decision"], "Adopted")
+        self.assertEqual(report["decision"], "Qualified for A/B")
         policy, = report["policies"]
         self.assertEqual((policy["train"], policy["held"], policy["preferred"]), (24, 12, 6))
         self.assertEqual((policy["rate"], policy["baseline"]), (1, .5))
@@ -96,6 +96,9 @@ class MetaTests(unittest.TestCase):
         for label in ("Negative", "Revived"):
             row = effects[label]
             self.assertEqual((row["n"], row["continued"], row["crossed"], row["salvaged"]), (1, 1, 1, 1))
+        later = meta.study(self.db, {"_closures": [dict(lab="LAB-001",trial=parent,kind="Dead end",time=6)]})
+        event = next(r for r in later["outcomes"] if r["outcome"]=="Dead end")
+        self.assertEqual((event["continued"],event["crossed"],event["salvaged"]),(0,0,0))
         self.assertFalse(report["candidates"])
         self.assertEqual(meta.protocol("FIELD-ACCESS-STORAGE", 31), "FIELD-ACCESS-STORAGE")
         self.assertFalse(meta.protocol("METHODS", 42))

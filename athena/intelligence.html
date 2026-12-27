@@ -464,7 +464,7 @@ function compareView(root){
 }
 function runtimeView(root){
   const samples=telemetry.samples||[],last=samples.at(-1)||{};
-  const chart=panel("Performance over time",note("The monitor targets "+duration(telemetry.period)+" between samples and slows under contention. CPU includes the process and finished children. One fully used core is 100%."));
+  const chart=panel("Performance over time",note("The monitor targets "+duration(telemetry.period)+" between samples and slows under contention. Windows end at the latest recorded sample. CPU includes the process and finished children. One fully used core is 100%."));
   const groups={
     Work:[["throughput","Completions / min"],["used","Occupied slots"],["slots","Available slots"],["jobs","Jobs"]],
     CPU:[["cpu","CPU (%)"]],Memory:[["rss","Resident memory (MiB)"]],Storage:[["db","Database (MiB)"],["wal","Write-ahead log (MiB)"]],
@@ -505,7 +505,7 @@ function abView(root){
   const progress=el("progress");progress.max=x.target||1;progress.value=assigned;
   progress.style.width="100%";progress.setAttribute("aria-label","Assignments in this block");
   root.append(panel("Live A/B study",row(el("p","kicker",x.state||"Waiting for an eligible comparison"),el("span","tag",num(assigned)+" of "+num(x.target)+" assignments")),
-    progress,el("p","",x.reason||"No live comparison recorded."),el("aside","",el("strong","","Outcome measured"),el("p","",x.endpoint||"—"),el("p","",x.boundary||"—"),note("A follows the default order. B uses META’s preferred follow-up. Adoption requires evidence of a higher reversal rate, no increase in failure rate and lower slot cost per reversal. ATHENA checks performance again during limited deployment."))),
+    progress,el("p","",x.reason||"No live comparison recorded."),el("aside","",el("strong","","Outcome measured"),el("p","",x.endpoint||"—"),el("p","",x.boundary||"—"),note("A follows the default order. B uses META’s preferred follow-up. The comparison pools decisions across labs. It cannot establish that a specific lab or move benefited. Adoption requires evidence of a higher reversal rate, no increase in failure rate and lower slot cost per reversal. ATHENA checks performance again during limited deployment."))),
     pair(...arms.map(a=>panel(a.arm+" · "+a.name,metrics([["Reversal rate",pct(a.rate)],["Reversals",num(a.hits)],["Pending",num(a.assigned-a.completed-a.failed)],["Slot cost / reversal",duration(a.seconds_per_hit)]]),
       bars([["Assigned",a.assigned],["Completed",a.completed],["Failed",a.failed],["Reversals",a.hits]],Math.max(...arms.map(r=>r.assigned))),
       note("Total slot cost "+duration(a.slot_seconds)+" · "+num(a.invalid)+" invalid observations.")))),
@@ -519,7 +519,7 @@ function metaView(root){
     el("p","",meta.reason||"The first history study is pending."),note(meta.target||""),note(meta.boundary||""),
     metrics([["Eligible pairs",num(meta.eligible)],["Moves evaluated",num(policies.length)],["Eligible for A/B",num(policies.filter(p=>p.active).length)],["Ideas",num(ideas.length)]]),
     el("code","",health.branch||"—")),
-    panel("What followed each outcome?",note("A parent can lead to multiple paths. Percentages count the parents with at least one completed child of that type. A highlighted child is a candidate for further examination."),
+    panel("What followed each outcome?",note("A parent can lead to multiple paths. Percentages count the parents with at least one completed child of that type. For dead ends, revivals and reconsiderations, we track later children of the last trial observed at that event. A lab can resume on another path. A highlighted child is a candidate for further examination."),
       table("Consequences of past outcomes",["Outcome","Parents","Continued","Crossed labs","Highlighted child"],(meta.outcomes||[]).map(o=>[o.outcome,num(o.n),...[o.continued,o.crossed,o.salvaged].map(v=>num(v)+" · "+pct(frac(v,o.n)))]))),
     panel("Changes across labs",table("Trends",["Lab","Protocol","Shift","Earlier","Recent","Each window","Evidence"],trends.map(t=>[t.lab,t.protocol,t.signal,pct(t.earlier),pct(t.recent),num(t.n),trial(t.sample)]),[2])),
     panel("Follow-up ideas",table("Ideas",["Lab","Question","Rationale","Source","Queued trial","Eligible"],ideas.map(i=>[i.lab,i.title,i.reason,trial(i.source),i.trial,i.active?"Yes":"No"]),[1,2])),
@@ -557,7 +557,7 @@ function refresh(payload){
   data=payload;health=data.health||{};historyData=data.history||{};meta=data.meta||{};telemetry=data.telemetry||{};
   totals=historyData.totals||{};labs=historyData.labs||[];
   $("summary").hidden=false;
-  $("summary").replaceChildren(row(el("span","tag","Director · "+(health.state||"Awaiting status")),el("span","hint",num(health.workers)+" workers · "+num(health.busy)+" / "+num(health.slots)+" slots")),
+  $("summary").replaceChildren(row(el("span","tag","Director · "+(health.state||"Awaiting status")),el("span","hint",num(health.workers)+" workers · "+num(health.busy)+" / "+num(health.slots)+" slots"+(health.outstanding?" · "+num(health.outstanding)+" claims awaiting recovery":""))),
     metrics([["Completed trials",num(health.done??totals.done)],["Queued",num(health.queued)],["Negative share",pct(frac(totals.negative,totals.done))],["Cross-lab trials",num(totals.transfers)],["Dead ends",num(totals.dead_ends)],["Open incidents",num(health.open)]]));
   draw();
 }
@@ -573,7 +573,7 @@ async function update(){
     if(!payload||typeof payload!=="object")throw new Error("Invalid snapshot");
     refresh(payload);
     const late=payload.generated&&Date.now()/1000-payload.generated>Math.max(300,6*(telemetry.period||0));
-    $("sync").textContent=payload.generated?(late?"Last snapshot · ":"Snapshot · ")+stamp(payload.generated)+" UTC":"Collecting evidence…";
+    $("sync").textContent=payload.generated?(late?"Last snapshot · ":"Snapshot · ")+stamp(payload.generated)+" UTC":health.active?"Collecting evidence…":"No history snapshot yet";
     $("sync").classList.toggle("stale",!!late);
     $("warning").hidden=!late;
     if(late)$("warning").textContent="Research history may be stale. Check director and monitor health.";

@@ -149,6 +149,7 @@ class IntelligenceTests(unittest.TestCase):
         observer.sample()
         self.assertEqual(observer.period,ai.PERIOD)
         ledger.control(self.db,{"mode":"running"})
+        self.assertTrue(ledger.claim(self.db,{"LAB-001"}))
         with self.db:
             self.db.execute("UPDATE trials SET review_note='private reviewer'")
             self.db.execute("UPDATE labs SET blocked='private directory'")
@@ -169,6 +170,7 @@ class IntelligenceTests(unittest.TestCase):
         self.assertNotIn("private reviewer",json.dumps(data))
         self.assertNotIn("private directory",json.dumps(data))
         self.assertEqual(data["health"]["state"],"Interrupted")
+        self.assertEqual([data["health"][k] for k in ("outstanding","busy","workers")],[1,0,0])
         self.assertEqual(data["telemetry"]["daily"][-1]["retries"],1)
         self.assertIsNone(data["generated"])
         with workspace.exclusive(self.base):

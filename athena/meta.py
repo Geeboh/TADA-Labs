@@ -202,14 +202,18 @@ def _effects(done, children, closures):
     groups = defaultdict(set)
     for trial in done.values():
         groups[trial.outcome].add(trial.id)
+    after = {}
     for item in closures:
         if not isinstance(item, dict) or item.get("kind") not in ("Dead end", "Revived", "Reconsidered"):
             continue
         trial = done.get(item.get("trial"))
-        if trial and trial.lab == item.get("lab"):
+        if trial and trial.lab == item.get("lab") and _time(item.get("time")):
             groups[item["kind"]].add(trial.id)
+            key = item["kind"], trial.id
+            after[key] = max(after.get(key,0),item["time"])
     for label, ids in sorted(groups.items()):
-        rows = [children.get(key, ()) for key in ids]
+        rows = [[child for child in children.get(key, ()) if child.finished > after.get((label,key),-1)]
+                for key in ids]
         yield dict(outcome=label, n=len(rows), continued=sum(bool(r) for r in rows),
                    crossed=sum(any(c.lab != done[c.parent].lab for c in r) for r in rows),
                    salvaged=sum(any(c.highlighted for c in r) for r in rows))
@@ -250,7 +254,7 @@ def study(db, previous):
     if prior - active:
         decision, reason = "Rolled back", "Withdrew previously qualified moves that no longer pass."
     elif active - prior:
-        decision, reason = "Adopted", "New moves passed retrospective checks and may enter live testing."
+        decision, reason = "Qualified for A/B", "New moves passed retrospective checks and may enter live testing."
     elif active:
         decision, reason = "Retained", "The same moves still qualify for live comparison."
     else:

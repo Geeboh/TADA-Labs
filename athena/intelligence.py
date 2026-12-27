@@ -126,7 +126,9 @@ def _health(db, base):
         branch = w.assigned_branch(base, LAB)
     except (OSError, ValueError):
         branch = "Unverified"
-    return dict(active=active, mode=mode, state=state, slots=slots, busy=used, workers=counts.get("running",0),
+    return dict(active=active, mode=mode, state=state, slots=slots, busy=used if active else 0,
+                workers=counts.get("running",0) if active else 0,
+                outstanding=0 if active else counts.get("running",0),
                 failed=counts.get("failed",0), queued=counts.get("queued",0), done=counts.get("done",0),
                 incidents=lessons["incidents"], recovered=lessons["recovered"], open=lessons["open"],
                 latest=[{k:r[k] for k in ("time","kind","lab","status")} for r in lessons["lessons"]],
