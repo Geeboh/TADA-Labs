@@ -38,7 +38,7 @@ CONTRACTS = {
     "CE-02": ("Exact integers -128..127, constant factor 6", "Distributive rewrite; no rounding, bounded overflow or mixed factors."),
     "CE-03": ("Exact integer tile differences with shared offsets -4..4, cells -8..8", "Only the internal difference observable is invariant; clipping, differing offsets and absolute values are not."),
     "CE-04": ("64 integer terms, sum of squares after 32 single-cell replacements", "Dependency graph contains only independent square terms and exact summation; replaced index must be known."),
-    "CE-05": ("Repeated immutable synthetic byte blocks, SHA-256 evaluator context", "Cache key covers bytes, domain, evaluator version and parameter; equal decoded values alone are insufficient."),
+    "CE-05": ("Repeated immutable synthetic byte blocks, SHA-256 evaluator context", "Cache key covers bytes, domain, evaluator version and parameter; identities computed once for immutable blocks and counted with evaluator SHA calls. Equal decoded values alone are insufficient."),
     "CE-06": ("Two exact integer affine maps over 256 signed cells", "Composition preserves order and exact integer semantics; rounding and clipping do not generally commute."),
     "CE-07": ("Nonnegative lengths and exact signed RLE values in a small framed fixture", "Count, sum and positional weighted sum only; malformed lengths rejected. Not a general compressed-domain evaluator."),
     "CE-08": ("Immutable v1 affine bytecode; signed integer inputs -64..63", "Restricted add/multiply instructions, no intermediate overflow, masks or rounding; reject unknown versions/opcodes."),
@@ -176,10 +176,18 @@ def ce05(b,work,cost):
     def operation(data,context):
         # The context changes the actual evaluator result, not just the cache key.
         return hashlib.sha256(data+json.dumps(context).encode()).hexdigest()
+    # One immutable content identity per block includes all key SHA calls,
+    # while the reference evaluates directly without cache overhead.
+    identities=[hashlib.sha256(data).digest() for data in blocks] if b else []
+    work["compute"]+=len(identities)
     for i,context in requests:
         data=blocks[i]
-        key=(hashlib.sha256(data).digest(), data, context, "exact-bytes")
-        if not b or key not in cache:
+        if not b:
+            result.append(operation(data,context))
+            work["compute"]+=1
+            continue
+        key=(identities[i],data,context,"exact-bytes")
+        if key not in cache:
             cache[key]=operation(data,context)
             work["compute"]+=1
         result.append(cache[key])

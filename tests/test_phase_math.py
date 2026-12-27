@@ -26,6 +26,12 @@ class PhaseMath(unittest.TestCase):
                     self.assertEqual(set(report["work"]),{"compute","touched"})
                 self.assertIn("limits",b["contract"])
 
+    def test_ce05_counts_key_hashes_against_direct_reference(self):
+        a,b=(m.probe("CE-05",arm) for arm in "AB")
+        self.assertEqual(a["work"]["compute"],192)
+        self.assertEqual(b["work"]["compute"],32)
+        self.assertEqual(a["output"],b["output"])
+
     def test_affine_replacement_and_invalid_archive(self):
         frame=bytes([1,1,131,2,126,1,135])
         a,b=m.compiled_affine(frame)
