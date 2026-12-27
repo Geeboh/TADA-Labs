@@ -1,6 +1,7 @@
 """Recover transaction boundaries and isolate operational failures."""
 from functools import wraps
 from contextlib import closing
+import re
 import sqlite3
 import sys
 import time
@@ -47,18 +48,28 @@ def transaction(operation):
     return call
 
 
-def incident(base, department, error):
-    """Full traceback in the private service log, even if the ledger cannot write."""
+def sqlite_code(error):
+    name = getattr(error,"sqlite_errorname","")
+    return name if (isinstance(error,sqlite3.Error) and isinstance(name,str)
+                    and re.fullmatch(r"SQLITE_[A-Z0-9_]{1,64}",name)) else ""
+
+
+def diagnostic(base, department, error):
+    """Full traceback and bounded trace even when the shared ledger cannot write."""
     try:
         print(f"ATHENA operational failure · {department}", file=sys.stderr, flush=True)
         traceback.print_exception(error, file=sys.stderr)
-    except OSError:
+    except (OSError,ValueError):
         pass
     try:
         from . import engineering_diagnosis
         engineering_diagnosis.capture(base,department,error)
     except Exception:
         pass  # A diagnostic failure must never prevent a restart or ledger entry.
+
+
+def incident(base, department, error):
+    diagnostic(base,department,error)
     from . import ledger
     try:
         with closing(ledger.connect(base)) as db:

@@ -6,6 +6,7 @@ experiment identifier and never supply Python, paths, data or commands.
 import ast
 from hashlib import sha256
 import json
+import sqlite3
 from pathlib import Path
 import time
 
@@ -33,8 +34,12 @@ def capture(base, department, error):
             if filename.parent == here and filename.stem.isidentifier() and code.co_name.isidentifier():
                 frames.append(dict(path="athena/"+filename.name, function=code.co_name, line=tb.tb_lineno))
             tb = tb.tb_next
+        from .resilience import sqlite_code
         data = dict(time=time.time(), frames=frames[-8:],
-                    error=type(error).__name__ if type(error) in _ERRORS else "Other")
+                    error=type(error).__name__ if type(error) in (*_ERRORS,sqlite3.OperationalError) else "Other")
+        code = sqlite_code(error)
+        if code:
+            data["sqlite_code"] = code
         maintenance.write(base, _name(department), json.dumps(data))
     except (OSError, ValueError, AttributeError, TypeError):
         pass
