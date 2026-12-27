@@ -190,11 +190,11 @@ def compare(topic, arms):
         atlas = topic in phase_atlas.TOPICS
         if atlas and not phase_atlas.consistent(topic, arms):
             return rejected("Atlas contract or deterministic observation changed")
-        if not atlas and any(a.get("profile")==phase_atlas.PROFILE for a in arms):
+        if not atlas and any(a.get("profile") in (phase_atlas.PROFILE,phase_atlas.URO_PROFILE) for a in arms):
             return rejected("Mismatched atlas comparison")
         work_keys = {"compute","touched"}
-        if TOPICS[topic][2]=="undetected":
-            work_keys.add("undetected")
+        if TOPICS[topic][2] in ("undetected", "unrecovered"):
+            work_keys.add(TOPICS[topic][2])
         for a in arms:
             if a.get("protocol")!=PROTOCOL or a["checks"] is not True or any(not isinstance(a[k],str) or not re.fullmatch(r"[0-9a-f]{64}",a[k]) for k in ("source","output")):
                 return rejected("Integrity or applicability check failed")
@@ -309,6 +309,9 @@ def evidence(base,verified_pins=None):
         seen.add(topic)
         d=compare(topic,r.get("arms",[]))
         if not d["supported"] or not r.get("id") or r.get("decision")!=d:
+            continue
+        if (topic in phase_atlas.TOPICS and
+                r.get("implementation_revision", r["revision"]) != r["revision"]):
             continue
         lab=owner_lab(topic)
         if lab:

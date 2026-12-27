@@ -43,7 +43,7 @@ class StudyOverviewTests(unittest.TestCase):
             self.assertEqual(snap["next_topic"], "data-batch-recovery")
             self.assertEqual(snap["next_title"], n.TOPICS[snap["next_topic"]][1])
             self.assertEqual(snap["wait_seconds"], 0)
-            self.assertEqual(len(snap["atlas"]), 20)
+            self.assertEqual(len(snap["atlas"]), 40)
             self.assertTrue(all(r["status"] == "Queued" for r in snap["atlas"]))
             self.assertEqual(snap["latest"], {})
             self.assertIn(text, snap["deferred"])

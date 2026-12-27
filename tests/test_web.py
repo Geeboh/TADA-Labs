@@ -65,7 +65,7 @@ class DashboardTests(unittest.TestCase):
         studies = json.loads(self.request("/api/studies"))
         self.assertEqual(studies["instance"], before["instance"])
         self.assertEqual(studies["hold"], "Director stopped")
-        self.assertEqual(len(studies["atlas"]), 20)
+        self.assertEqual(len(studies["atlas"]), 40)
         self.assertEqual(studies["atlas"][0]["topic"], "BIT-02")
         self.assertEqual(studies["next_topic"], "data-batch-recovery")
         self.assertNotIn("arms", studies)
