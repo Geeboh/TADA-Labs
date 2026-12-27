@@ -21,11 +21,11 @@ _MAX_BATCH = 8 << 20
 _SAMPLE = 64
 _SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?\Z")
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
-_DIRECTION = re.compile(r"(?:IDEA-034[A-P]|IDEA-042(?:[A-Z]|-A[A-P])|FRA-01[A-Z]|F01-(?:[A-Z]|A[A-V])|(?:CE|ASI|ER)-0[1-8]|(?:BIT|RAD|NUM)-(?:0[1-9]|1[0-5])|CON-(?:0[1-9]|1[0-6]))\Z")
+_DIRECTION = re.compile(r"(?:IDEA-034[A-P]|IDEA-042(?:[A-Z]|-A[A-P])|FRA-01[A-Z]|F01-(?:[A-Z]|A[A-V])|(?:CE|ASI|ER)-0[1-8]|(?:BIT|RAD|NUM)-(?:0[1-9]|1[0-5])|CON-(?:0[1-9]|1[0-6])|URO-(?:0[1-9]|[1-9][0-9]|1[0-3][0-9]|140))\Z")
 _BRANCHES = {"fra": "research/fra-01", "tessera": "research/lab-002-tessera", "pages": "gh-pages"}
 _SOURCES = {
     "main": ("docs/PROJECT-REGISTRY.md", "athena/portfolio.json",
-             "docs/ATHENA-NEXT-PHASE.md", "docs/ATHENA-RESEARCH.md", "docs/ATHENA-REPRESENTATION.md",
+             "docs/ATHENA-NEXT-PHASE.md", "docs/ATHENA-RESEARCH.md", "docs/ATHENA-REPRESENTATION.md", "docs/URO-REGISTER.md",
              "projects/LAB-001/ROADMAP.md", "projects/LAB-002/ROADMAP.md",
              "projects/LAB-003/ROADMAP.md", "projects/LAB-004/ROADMAP.md",
              "projects/LAB-005/ROADMAP.md", "docs/athena-library/register.json"),
@@ -38,6 +38,7 @@ _SOURCES = {
 _ROADMAP_OWNERS = {
     "IDEA-034": "LAB-001", "IDEA-042": "LAB-002", "FRA-01": "FRA-01", "F01-": "LAB-F01",
     **{prefix: "FRA-01 / LAB-F01" for prefix in ("BIT-", "RAD-", "CON-", "NUM-")},
+    "URO-": "ATHENA-RESEARCH / FRA-01",
     "CE-": "LAB-F01 / FRA-01", "ASI-": "LAB-004 / ATHENA-RESEARCH", "ER-": "LAB-F01 / LAB-003",
 }
 
@@ -167,7 +168,7 @@ def _source(row):
 
 
 def _kind(identity):
-    if identity.startswith(("BIT-", "RAD-", "CON-", "NUM-")):
+    if identity.startswith(("URO-", "BIT-", "RAD-", "CON-", "NUM-")):
         return "representation work package"
     return "coordination" if identity.startswith(("CE-","ASI-","ER-")) else "original research ID"
 
@@ -224,7 +225,7 @@ def inventory(base, db=None, *, root=None, captured=None):
     directions = {}
     for key, blob in data.items():
         group,path=key
-        if not (path.endswith("/ROADMAP.md") or path in ("docs/ATHENA-NEXT-PHASE.md","docs/ATHENA-REPRESENTATION.md")):
+        if not (path.endswith("/ROADMAP.md") or path in ("docs/ATHENA-NEXT-PHASE.md","docs/ATHENA-REPRESENTATION.md","docs/URO-REGISTER.md")):
             continue
         for parts in _table(blob):
             if len(parts)<2 or not _DIRECTION.fullmatch(parts[0]):

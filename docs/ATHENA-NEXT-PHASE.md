@@ -73,3 +73,7 @@ The existing DATA and MFE studies have scheduling precedence. New technical comp
 Cost vector: stored bytes (Bs), transferred bytes (Bt), physical I/O (Bio), CPU and wall time, peak memory, measured energy, and recovery costs/risks (R in the approved roadmap). The historical probe field R measures verified recovery fraction for declared faults and is NOT a risk score; retain it unchanged and report recovery scope/limitations separately. Unknown dimensions are null. Logical touches, explicit slice copies, simulated requests and structural counts are not measured physical I/O. Retain trade-offs, not universal Pareto claims from incomplete costs. No new standards, hardware commands, parent writes, live SQLite tuning, backend migration or production release scope expansion.
 
 All candidate findings remain advisory until independently qualified under existing GitGuard, STD-KTR-01, STD-BDL-01, STD-MFE-01, STD-ADE-01, STD-LCM-01 and lifecycle gates. Local records are private; existing approved publication selects bounded discoveries. See [bounded continuation](../prompts/athena-next-phase.md).
+
+## Universal Representational Optimisation
+
+[URO-01 through URO-140](URO-REGISTER.md) link the existing programmes through representation, selection, execution and recovery. [Twenty bounded comparisons](ATHENA-URO.md) enter the technical queue. DATA priority, branch pins, shared exclusion, independent transfer review and lab order remain in force.

@@ -1,0 +1,1533 @@
+{
+  "directions": [
+    {
+      "challenge": "Compare signed PCM prediction in both byte orders. Shift the pairing by one byte and preserve odd tails.",
+      "id": "URO-01",
+      "references": "LAB-F01, IDEA-034E",
+      "stage": "Pilot",
+      "title": "Reversible audio representation"
+    },
+    {
+      "challenge": "Compare FLAC and WavPack with byte compression on identical ramps, shuffled words and noise. Count headers and verify the original bytes.",
+      "id": "URO-02",
+      "references": "LAB-F01, URO-01",
+      "stage": "Open",
+      "title": "Arbitrary data through lossless audio codecs"
+    },
+    {
+      "challenge": "Vary row width by one pixel. Compare filters with a one-dimensional predictor and charge the width and filter tags.",
+      "id": "URO-03",
+      "references": "IDEA-042-AI, LAB-003",
+      "stage": "Pilot",
+      "title": "Image and spatial representations"
+    },
+    {
+      "challenge": "Replace circular motion with exposed edges and scene cuts. Compare keyframes and fully priced motion vectors with ordinary deltas.",
+      "id": "URO-04",
+      "references": "LAB-003, IDEA-042H",
+      "stage": "Pilot",
+      "title": "Arbitrary data as video"
+    },
+    {
+      "challenge": "Compare phase-aligned templates with exact integer spectral coefficients. Vary period drift and count every correction.",
+      "id": "URO-05",
+      "references": "F01-C, CON-05",
+      "stage": "Pilot",
+      "title": "Harmonic and spectral deduplication"
+    },
+    {
+      "challenge": "Compare paired integer coordinates with split-complex channels. Check parity and retain the sign of each rotation.",
+      "id": "URO-06",
+      "references": "NUM-01, NUM-05, NUM-07",
+      "stage": "Related",
+      "title": "Complex and hypercomplex representations"
+    },
+    {
+      "challenge": "Hold the predictor fixed while changing axis order. Test non-square inputs with a partial final row.",
+      "id": "URO-07",
+      "references": "RAD-09, URO-41",
+      "stage": "Related",
+      "title": "Alternative traversal and dimensional folding"
+    },
+    {
+      "challenge": "Compare two different expressions on every input in a fixed byte domain. Preserve a witness for each false match.",
+      "id": "URO-08",
+      "references": "FRA-01D, F01-AR, CE-01",
+      "stage": "Related",
+      "title": "Cross-domain mathematical equivalence"
+    },
+    {
+      "challenge": "Freeze an operator dictionary, decode on a fresh installation and charge the first installation and version references.",
+      "id": "URO-09",
+      "references": "FRA-01B, F01-O, BIT-07",
+      "stage": "Related",
+      "title": "Universal transform dictionary"
+    },
+    {
+      "challenge": "Compare scalar and vector paths with conversion, transfer, short tails and a device-unavailable fallback.",
+      "id": "URO-10",
+      "references": "LAB-004, BIT-10, RA",
+      "stage": "Open",
+      "title": "Hardware-specific representation selection"
+    },
+    {
+      "challenge": "Query encoded runs against a full scan and an answer index. Include boundary reads and invalid entries.",
+      "id": "URO-11",
+      "references": "CE-07, IDEA-042W",
+      "stage": "Related",
+      "title": "Computation without canonical reconstruction"
+    },
+    {
+      "challenge": "Simulate printed grids, light pulses and acoustic symbols. Vary dropouts, skew and synchronisation loss at fixed payload.",
+      "id": "URO-12",
+      "references": "LAB-005, ER-06",
+      "stage": "Open",
+      "title": "Physical and unconventional storage media"
+    },
+    {
+      "challenge": "Sweep burst length and alignment at equal redundancy. Score identified erasures separately from unlocated corruption.",
+      "id": "URO-13",
+      "references": "LAB-003, ER-06",
+      "stage": "Pilot",
+      "title": "Cross-domain error correction"
+    },
+    {
+      "challenge": "Freeze search rules before an unseen family. Count rejected trials, false gains on shuffled controls and selection time.",
+      "id": "URO-14",
+      "references": "FRA-01K, BIT-13, ATHENA-META",
+      "stage": "Related",
+      "title": "Automatic representation discovery"
+    },
+    {
+      "challenge": "Compare the smallest frame with the cheapest exact query and the lowest damage radius. Retain ties and unknown costs.",
+      "id": "URO-15",
+      "references": "F01-T, BIT-12, RA",
+      "stage": "Related",
+      "title": "Multi-objective representation optimisation"
+    },
+    {
+      "challenge": "Compare both orders of two transforms with either alone. Include composition tags, peak expansion and inverse workspace.",
+      "id": "URO-16",
+      "references": "FRA-01L, BIT-06",
+      "stage": "Related",
+      "title": "Recursive and mixed-domain representations"
+    },
+    {
+      "challenge": "Resolve one content identity through two encodings. Reject substitutions with changed shape, units, mask or hidden values.",
+      "id": "URO-17",
+      "references": "IDEA-034L, FRA-01M",
+      "stage": "Open",
+      "title": "Representation-independent addressing"
+    },
+    {
+      "challenge": "Cross-check every map in a fixed grammar after adding one primitive. Report new maps separately from shorter aliases.",
+      "id": "URO-18",
+      "references": "FRA-01A, FRA-01C, FRA-01I",
+      "stage": "Related",
+      "title": "Exhaustive bounded-domain representation atlas"
+    },
+    {
+      "challenge": "Hold simulated bandwidth, duration and noise fixed. Count recovered source bits after calibration, quantisation and error protection.",
+      "id": "URO-19",
+      "references": "LAB-004, RA",
+      "stage": "Open",
+      "title": "Analogue versus digital representation efficiency"
+    },
+    {
+      "challenge": "Remove a shared decoder and then a common index. Compare diversity with independent replicas at matched total cost.",
+      "id": "URO-20",
+      "references": "LAB-004, ER-08",
+      "stage": "Pilot",
+      "title": "Emergent resilience through representation diversity"
+    },
+    {
+      "challenge": "Fit rectangles, discs and line segments on small masks. Charge the rasterisation rule and errors along the perimeter.",
+      "id": "URO-21",
+      "references": "F01-O, IDEA-042L",
+      "stage": "Open",
+      "title": "Universal geometric primitive atlas"
+    },
+    {
+      "challenge": "Enumerate 256 vertices and 1,024 undirected bit-flip edges. Compare shortest paths with the atlas operator graph.",
+      "id": "URO-22",
+      "references": "FRA-01F, BIT-04",
+      "stage": "Open",
+      "title": "Exhaustive 8-bit hypercube analysis"
+    },
+    {
+      "challenge": "Compare nearest neighbours under cyclic, Hamming and numerical distance. Measure held-out transition cost and ties.",
+      "id": "URO-23",
+      "references": "NUM-02, RAD-09",
+      "stage": "Related",
+      "title": "Alternative byte-space geometries"
+    },
+    {
+      "challenge": "Compare component and hole counts with run length as selectors. Vary diagonal connectivity and count selector work.",
+      "id": "URO-24",
+      "references": "F01-P, IDEA-042N",
+      "stage": "Open",
+      "title": "Topological data analysis for compression"
+    },
+    {
+      "challenge": "Generate different shapes with matching persistence summaries. Count false candidates and the cost of exact verification.",
+      "id": "URO-25",
+      "references": "F01-AN, FRA-01G",
+      "stage": "Open",
+      "title": "Persistent homology as a deduplication fingerprint"
+    },
+    {
+      "challenge": "Test reflections, symmetric tiles with tied orientations and one-pixel changes. Compare with exact dictionary copies.",
+      "id": "URO-26",
+      "references": "FRA-01D, FRA-01E",
+      "stage": "Pilot",
+      "title": "Geometric equivalence and canonicalisation"
+    },
+    {
+      "challenge": "Sweep perimeter at fixed area from rectangles to checkerboards. Measure where row spans lose to occupancy maps.",
+      "id": "URO-27",
+      "references": "IDEA-042N, F01-P",
+      "stage": "Pilot",
+      "title": "Boundary versus volume representation"
+    },
+    {
+      "challenge": "Compare 2D and 4D layouts of the same samples with matched predictors. Charge padding, shape and inverse order.",
+      "id": "URO-28",
+      "references": "LAB-003, URO-41",
+      "stage": "Related",
+      "title": "Higher-dimensional folding and unfolding"
+    },
+    {
+      "challenge": "Compare an orbit representative plus member rank with direct coding. Include objects invariant under several actions.",
+      "id": "URO-29",
+      "references": "FRA-01E, BIT-04",
+      "stage": "Related",
+      "title": "Symmetry discovery and group-based compression"
+    },
+    {
+      "challenge": "Replace repeated subtiles with bounded grammar rules. Add one changed leaf per level and price the edits.",
+      "id": "URO-30",
+      "references": "F01-E, IDEA-042O",
+      "stage": "Open",
+      "title": "Fractal and recursive shape grammars"
+    },
+    {
+      "challenge": "Encode small crossing sequences as braid words. Compare literal crossings and charge every move needed to restore their order.",
+      "id": "URO-31",
+      "references": "LAB-F01, F01-P",
+      "stage": "Open",
+      "title": "Knot and braid representations"
+    },
+    {
+      "challenge": "Fit coordinates on a curved strip. Add folds with overlapping projections and price the branch labels and corrections.",
+      "id": "URO-32",
+      "references": "F01-D, F01-H",
+      "stage": "Open",
+      "title": "Manifold representation with exact residuals"
+    },
+    {
+      "challenge": "Compare graph spectra with degree histograms for retrieval. Challenge them with distinct graphs sharing a spectrum.",
+      "id": "URO-33",
+      "references": "F01-P, FRA-01G",
+      "stage": "Open",
+      "title": "Spectral geometry and shape fingerprints"
+    },
+    {
+      "challenge": "Break a bridge between tiles. Score path survival, threshold answers and exact sample recovery separately.",
+      "id": "URO-34",
+      "references": "F01-AN, ER-05",
+      "stage": "Related",
+      "title": "Topological resilience and recovery"
+    },
+    {
+      "challenge": "Compare finite grid folds with mirror copies. Preserve crease position, layer order and every overlapped sample.",
+      "id": "URO-35",
+      "references": "F01-D, IDEA-042-AH",
+      "stage": "Open",
+      "title": "Computational origami and geometric folding"
+    },
+    {
+      "challenge": "Share polygon arcs across adjacent tiles. Reverse one edge and price independent retrieval after losing a neighbour.",
+      "id": "URO-36",
+      "references": "IDEA-042-AA, ASI-04",
+      "stage": "Open",
+      "title": "Tessellation and shared boundary deduplication"
+    },
+    {
+      "challenge": "Compare replica count with independent route placement. Simulate a common upstream outage and count recoverable objects.",
+      "id": "URO-37",
+      "references": "ER-01, ER-06",
+      "stage": "Related",
+      "title": "Topology-aware distributed information placement"
+    },
+    {
+      "challenge": "Compare area and connectivity on spans with flood fill. Include nested holes and diagonal contacts.",
+      "id": "URO-38",
+      "references": "F01-AN, CE-07",
+      "stage": "Related",
+      "title": "Computation directly on geometric representations"
+    },
+    {
+      "challenge": "Choose a metric on development blocks. Score missed neighbours and coding costs on a shifted query distribution.",
+      "id": "URO-39",
+      "references": "F01-R, BIT-12",
+      "stage": "Open",
+      "title": "Automatic discovery of optimal information geometry"
+    },
+    {
+      "challenge": "Add geometry and connectivity separately to a surface predictor. Remove each term and check which exact answers change.",
+      "id": "URO-40",
+      "references": "F01-A, F01-P",
+      "stage": "Open",
+      "title": "Hybrid algebraic, geometric and topological representation"
+    },
+    {
+      "challenge": "Enumerate all factor pairs for short blocks and check inverse traversal. Compare the bounded menu with a one-dimensional control.",
+      "id": "URO-41",
+      "references": "LAB-003, RAD-10",
+      "stage": "Pilot",
+      "title": "Exhaustive dimensional folding and unfolding"
+    },
+    {
+      "challenge": "Predict the best rank from a prefix. Compare against exhaustive small layouts and record selection regret.",
+      "id": "URO-42",
+      "references": "FRA-01K, LAB-003",
+      "stage": "Open",
+      "title": "Automatic optimal dimensionality discovery"
+    },
+    {
+      "challenge": "Compare lag matching and period scans with direct prediction. Inject missing samples and equally strong harmonic peaks.",
+      "id": "URO-43",
+      "references": "CON-08, URO-05",
+      "stage": "Related",
+      "title": "Hidden dimension and periodicity detection"
+    },
+    {
+      "challenge": "Compare low-rank factors with integer lifting. Preserve null-space components and test a single off-model sample.",
+      "id": "URO-44",
+      "references": "LAB-003, F01-H",
+      "stage": "Related",
+      "title": "Reversible dimensional reduction"
+    },
+    {
+      "challenge": "Lift a repeated polynomial query into extra coordinates. Count the number of calls needed to recover construction cost.",
+      "id": "URO-45",
+      "references": "F01-F, CE-06",
+      "stage": "Open",
+      "title": "Dimensional expansion for computational simplification"
+    },
+    {
+      "challenge": "Mix constant, sloping and irregular tiles. Compare local rank choices with one global rank after pricing the map.",
+      "id": "URO-46",
+      "references": "IDEA-034G, LAB-003",
+      "stage": "Open",
+      "title": "Adaptive regional dimensionality"
+    },
+    {
+      "challenge": "Compare box-count slopes with edge density for selecting a coder. Perturb grid origin and scale range.",
+      "id": "URO-47",
+      "references": "F01-E, F01-R",
+      "stage": "Open",
+      "title": "Fractional and fractal dimensionality"
+    },
+    {
+      "challenge": "Estimate local dimension across scales on curves and sheets with known noise. Test stability at intersections.",
+      "id": "URO-48",
+      "references": "LAB-003, F01-D",
+      "stage": "Open",
+      "title": "Multiscale intrinsic dimension estimation"
+    },
+    {
+      "challenge": "Compare tensor trains with dense and low-rank matrices. Reverse axis order and include core sizes and exact corrections.",
+      "id": "URO-49",
+      "references": "LAB-003, F01-H",
+      "stage": "Open",
+      "title": "Tensor network information representation"
+    },
+    {
+      "challenge": "Embed branching paths using hyperbolic and Euclidean coordinates. Charge precision, inverse labels and distance errors.",
+      "id": "URO-50",
+      "references": "F01-D, F01-P",
+      "stage": "Open",
+      "title": "Non-Euclidean information geometry"
+    },
+    {
+      "challenge": "Repeat low-bit grouping at several residue-query shares. Include the cost of a second index for ordinary ranges.",
+      "id": "URO-51",
+      "references": "NUM-02, F01-AH",
+      "stage": "Related",
+      "title": "p-adic and ultrametric representation"
+    },
+    {
+      "challenge": "Move the wrap point in a cyclic signal. Contrast true periodic boundaries with unrelated endpoints.",
+      "id": "URO-52",
+      "references": "CON-08, URO-04",
+      "stage": "Related",
+      "title": "Toroidal and cyclic information spaces"
+    },
+    {
+      "challenge": "Compare a class identifier plus a minimal witness with direct samples. Test aliases of unequal class sizes.",
+      "id": "URO-53",
+      "references": "FRA-01D, BIT-04",
+      "stage": "Related",
+      "title": "Quotient-space deduplication"
+    },
+    {
+      "challenge": "Rotate the basis of one exact subspace and perturb a second. Verify membership and recover original coordinates.",
+      "id": "URO-54",
+      "references": "LAB-003, F01-Y",
+      "stage": "Open",
+      "title": "Subspace and manifold equivalence"
+    },
+    {
+      "challenge": "Compare raster, Morton and Hilbert traversal on strips, holes and squares. Vary page size and price the chosen layout.",
+      "id": "URO-55",
+      "references": "RAD-09, ASI-08",
+      "stage": "Related",
+      "title": "Automated space-filling curve selection"
+    },
+    {
+      "challenge": "Replay logical reads on virtual extents with 512- and 4,096-byte alignment. Report padding and read amplification separately.",
+      "id": "URO-56",
+      "references": "LAB-004, ASI-04",
+      "stage": "Related",
+      "title": "Physical storage aligned with mathematical locality"
+    },
+    {
+      "challenge": "Lose rows, columns and their shared metadata. Compare line summaries with independent parity under each fault.",
+      "id": "URO-57",
+      "references": "ER-02, ER-06",
+      "stage": "Related",
+      "title": "Independent multidimensional recovery channels"
+    },
+    {
+      "challenge": "Compare direct filtering with separable passes. Include layout conversion and verify boundaries and rounding after each pass.",
+      "id": "URO-58",
+      "references": "CE-06, RA",
+      "stage": "Open",
+      "title": "Cross-dimensional computation and arbitrage"
+    },
+    {
+      "challenge": "Factor axis groups recursively. Bound depth and measure the dependency path for a single requested sample.",
+      "id": "URO-59",
+      "references": "FRA-01L, LAB-003",
+      "stage": "Open",
+      "title": "Recursive and hierarchical dimensional representations"
+    },
+    {
+      "challenge": "Enumerate bounded reshape, transpose and reflection sequences. Collapse equal index maps only after full inverse checks.",
+      "id": "URO-60",
+      "references": "FRA-01C, LAB-003",
+      "stage": "Open",
+      "title": "Universal dimensional transformation atlas"
+    },
+    {
+      "challenge": "Move a change point across fixed block boundaries. Include the split description and a stationary control with spurious splits.",
+      "id": "URO-61",
+      "references": "IDEA-034G, IDEA-042-AH",
+      "stage": "Pilot",
+      "title": "Entropy-aware adaptive partitioning"
+    },
+    {
+      "challenge": "Compare connected components with rectangular splits on islands joined by a single pixel. Price the boundary labels.",
+      "id": "URO-62",
+      "references": "F01-P, IDEA-042-AH",
+      "stage": "Open",
+      "title": "Geometry and topology-aware partitioning"
+    },
+    {
+      "challenge": "Compare bounded quadtree and binary splits with a flat partition. Charge internal nodes, leaf tags and empty branches.",
+      "id": "URO-63",
+      "references": "FRA-01L, IDEA-042O",
+      "stage": "Open",
+      "title": "Recursive mathematical partitioning"
+    },
+    {
+      "challenge": "Vary the width of shared prediction margins. Compare duplication with references on isolated reads and missing neighbours.",
+      "id": "URO-64",
+      "references": "ASI-04, IDEA-042T",
+      "stage": "Open",
+      "title": "Overlapping partitions and shared boundaries"
+    },
+    {
+      "challenge": "Group distant blocks by motif. Compare local grouping after including the permutation and single-block retrieval cost.",
+      "id": "URO-65",
+      "references": "F01-C, BIT-07",
+      "stage": "Open",
+      "title": "Non-contiguous constituent-based partitioning"
+    },
+    {
+      "challenge": "Compare splitting before and after differencing. Charge restart samples where a transform crosses the split.",
+      "id": "URO-66",
+      "references": "IDEA-042-AG, URO-61",
+      "stage": "Open",
+      "title": "Partition optimisation across transformed domains"
+    },
+    {
+      "challenge": "Compare causal recovery with a plain predictor. Test altered boundary conditions and require exact forward recomposition.",
+      "id": "URO-67",
+      "references": "LAB-F01, F01-H",
+      "stage": "Pilot",
+      "title": "Exact integer deconvolution"
+    },
+    {
+      "challenge": "Enumerate a small fixed bank of pulse shapes. Retain all tied explanations and price their seeds, offsets and residuals.",
+      "id": "URO-68",
+      "references": "F01-A, URO-67",
+      "stage": "Open",
+      "title": "Blind deconvolution for generative representation"
+    },
+    {
+      "challenge": "Train a finite kernel bank on distinct traces. Compare impulse positions and amplitudes with literal copies on overlapping events.",
+      "id": "URO-69",
+      "references": "IDEA-042L, IDEA-042M",
+      "stage": "Open",
+      "title": "Sparse convolutional dictionaries"
+    },
+    {
+      "challenge": "On short integer sequences compare a declared menu of polynomial products with literals. Count sparse exponents, sign, length and unmatched tails.",
+      "id": "URO-70",
+      "references": "LAB-F01, F01-B",
+      "stage": "Open",
+      "title": "Polynomial factorisation of arbitrary information"
+    },
+    {
+      "challenge": "Compare short causal filters over byte symbols with ordinary integer predictors. Separate field and wraparound semantics and reject ambiguous inverses.",
+      "id": "URO-71",
+      "references": "NUM-04, LAB-003",
+      "stage": "Open",
+      "title": "Finite-field and modular deconvolution"
+    },
+    {
+      "challenge": "Compare a full 2D filter with two 1D passes. Change one coefficient and charge the exact correction and extra pass.",
+      "id": "URO-72",
+      "references": "LAB-003, CE-06",
+      "stage": "Open",
+      "title": "Multidimensional kernel decomposition"
+    },
+    {
+      "challenge": "Mix labelled vertex signals across neighbours and hyperedges. Exhibit distinct inputs with identical averages before claiming recovery.",
+      "id": "URO-73",
+      "references": "F01-P, F01-AO",
+      "stage": "Open",
+      "title": "Graph and hypergraph deconvolution"
+    },
+    {
+      "challenge": "Compare two short filters with their combined filter. Bound intermediate widths and include stage-specific boundary samples.",
+      "id": "URO-74",
+      "references": "FRA-01L, URO-67",
+      "stage": "Open",
+      "title": "Recursive convolutional representation"
+    },
+    {
+      "challenge": "Freeze a kernel on one domain and apply it to another. Charge the library once and measure when repeated references repay it.",
+      "id": "URO-75",
+      "references": "F01-C, IDEA-042S",
+      "stage": "Open",
+      "title": "Shared kernel discovery across datasets"
+    },
+    {
+      "challenge": "Compare channel subtraction with a reversible two-step mix. Verify both inputs and measure any independent side channel.",
+      "id": "URO-76",
+      "references": "LAB-003, URO-123",
+      "stage": "Related",
+      "title": "Generalised information demixing"
+    },
+    {
+      "challenge": "Recover counts from all subset totals on a tiny set. Remove one total and enumerate ambiguous completions.",
+      "id": "URO-77",
+      "references": "F01-J, ER-02",
+      "stage": "Open",
+      "title": "Möbius inversion and constituent recovery"
+    },
+    {
+      "challenge": "Find different grids with equal line sums. Add diagonal projections and compare remaining ambiguity with explicit corrections.",
+      "id": "URO-78",
+      "references": "ER-02, F01-AL",
+      "stage": "Related",
+      "title": "Tomographic and projection-based representations"
+    },
+    {
+      "challenge": "Exhaustively score short segments, transforms and codecs against a greedy cascade. Measure search effort and encode all choices.",
+      "id": "URO-79",
+      "references": "IDEA-034G, IDEA-042R",
+      "stage": "Open",
+      "title": "Joint partition, transform and codec optimisation"
+    },
+    {
+      "challenge": "Lose a shared boundary and then a complete partition. Compare reconstruction with independent checkpoints at equal overhead.",
+      "id": "URO-80",
+      "references": "IDEA-034M, ER-01",
+      "stage": "Open",
+      "title": "Recovery-aware overlapping mathematical structures"
+    },
+    {
+      "challenge": "Encode occupancy on identical domains with different defaults. Reject decoding without the domain and default identity.",
+      "id": "URO-81",
+      "references": "IDEA-042N, URO-82",
+      "stage": "Related",
+      "title": "Absence as an information representation"
+    },
+    {
+      "challenge": "Sweep occupancy across half-full and compare explicit positions, runs and a bitmap. Include polarity and count fields.",
+      "id": "URO-82",
+      "references": "IDEA-042O, RAD-08",
+      "stage": "Pilot",
+      "title": "Adaptive positive/negative encoding"
+    },
+    {
+      "challenge": "Compare one inversion flag per plane with a global flag. Test balanced random planes where the flags only add cost.",
+      "id": "URO-83",
+      "references": "BIT-03, IDEA-034F",
+      "stage": "Open",
+      "title": "Independent bit-plane inversion"
+    },
+    {
+      "challenge": "Round-trip valid zero, transparent colour, unknown, deferred and erased records. Check that counts and acquisition actions differ as specified.",
+      "id": "URO-84",
+      "references": "IDEA-034K, IDEA-042N",
+      "stage": "Open",
+      "title": "Semantic classification of missing information"
+    },
+    {
+      "challenge": "Train masks on one scene set. Measure cold dictionary costs and false matches on translated coastlines and unrelated masks.",
+      "id": "URO-85",
+      "references": "IDEA-042L, BIT-07",
+      "stage": "Open",
+      "title": "Universal shared mask dictionary"
+    },
+    {
+      "challenge": "Compare exact grid predicates with run coding. Include edge ties, orientation, pixel-centre convention and exception coordinates.",
+      "id": "URO-86",
+      "references": "F01-A, IDEA-042N",
+      "stage": "Open",
+      "title": "Procedural and mathematical mask generation"
+    },
+    {
+      "challenge": "Compare a base mask and two exception levels with a single bitmap. Lose one exception layer and quantify uncertain cells.",
+      "id": "URO-87",
+      "references": "FRA-01L, IDEA-042O",
+      "stage": "Open",
+      "title": "Recursive and hierarchical masking"
+    },
+    {
+      "challenge": "Encode holes instead of occupied outlines. Include islands inside holes, bounding rectangles and a fully occupied case.",
+      "id": "URO-88",
+      "references": "IDEA-042N, URO-27",
+      "stage": "Related",
+      "title": "Negative-space geometric compression"
+    },
+    {
+      "challenge": "Compare missing and present edges across densities. Preserve isolated vertices and explicitly distinguish directed edges and loops.",
+      "id": "URO-89",
+      "references": "F01-P, RAD-08",
+      "stage": "Pilot",
+      "title": "Complementary topology and graph encoding"
+    },
+    {
+      "challenge": "Compare union, subtraction and intersection programs with literal masks. Reverse operand order to challenge invalid simplifications.",
+      "id": "URO-90",
+      "references": "F01-B, BIT-05",
+      "stage": "Open",
+      "title": "Constructive/destructive information grammars"
+    },
+    {
+      "challenge": "Enumerate tiny constrained grids. Require distinct outcomes for one solution, several solutions and contradiction. Count the work to decide.",
+      "id": "URO-91",
+      "references": "F01-K, ER-07",
+      "stage": "Related",
+      "title": "Constraint-based information representation"
+    },
+    {
+      "challenge": "Rank omitted positions at shared and variable weights. Compare with gap coding including counts, padding and reset points.",
+      "id": "URO-92",
+      "references": "RAD-08, F01-AH",
+      "stage": "Related",
+      "title": "Combinatorial encoding of exclusions"
+    },
+    {
+      "challenge": "Delete one identified row and its index in separate trials. Test independent recovery and preserve a failure witness.",
+      "id": "URO-93",
+      "references": "IDEA-034M, ER-02",
+      "stage": "Related",
+      "title": "Deliberate omission and exact recovery"
+    },
+    {
+      "challenge": "Enumerate surviving node subsets. Check source reconstruction from available fragments even when every object ID remains listed.",
+      "id": "URO-94",
+      "references": "ER-01, ER-06",
+      "stage": "Related",
+      "title": "Collective completeness across distributed devices"
+    },
+    {
+      "challenge": "Propagate a requested region through two neighbourhood operations. Include unselected inputs required at the boundary and compare with full evaluation.",
+      "id": "URO-95",
+      "references": "CE-03, F01-AP",
+      "stage": "Pilot",
+      "title": "Mask propagation and computational elimination"
+    },
+    {
+      "challenge": "Request disjoint windows and a boundary cell. Verify against full decode and include all prerequisite blocks and index reads.",
+      "id": "URO-96",
+      "references": "CE-07, IDEA-034I",
+      "stage": "Related",
+      "title": "Selective reconstruction without full decoding"
+    },
+    {
+      "challenge": "Reconcile expected and verified tile sets with gaps, duplicates and stale editions. Compare transmitted bytes against complete inventories.",
+      "id": "URO-97",
+      "references": "ASI-01, IDEA-042I",
+      "stage": "Open",
+      "title": "Missing-information acquisition and synchronisation"
+    },
+    {
+      "challenge": "Compare exact mask sharing with versioned differences. Change only the coordinate origin to test invalid reuse.",
+      "id": "URO-98",
+      "references": "IDEA-042N, F01-C",
+      "stage": "Open",
+      "title": "Cross-dataset mask deduplication"
+    },
+    {
+      "challenge": "Compare additions to an empty model with removals from a full model. Hold the correction code and generator costs fixed.",
+      "id": "URO-99",
+      "references": "F01-H, CON-12",
+      "stage": "Related",
+      "title": "Inverse generative representations"
+    },
+    {
+      "challenge": "Vary the balance of explicit samples, exceptions and recovery equations. Compare first certain answers, full recovery and bytes.",
+      "id": "URO-100",
+      "references": "F01-T, ER-04",
+      "stage": "Open",
+      "title": "Joint optimisation of presence, absence and reconstruction"
+    },
+    {
+      "challenge": "Compare successive differences on polynomials, jumps and noise. Count seeds and depth even when the terminal residual vanishes.",
+      "id": "URO-101",
+      "references": "FRA-01L, IDEA-034E",
+      "stage": "Pilot",
+      "title": "Recursive residual decomposition"
+    },
+    {
+      "challenge": "Apply a spatial predictor then a spectral transform and reverse their order. Compare with each alone at identical precision.",
+      "id": "URO-102",
+      "references": "BIT-06, LAB-003",
+      "stage": "Open",
+      "title": "Cross-domain residual transformation"
+    },
+    {
+      "challenge": "Sweep difference order on unseen non-polynomial blocks. Compare falling residual magnitude with actual frame sizes.",
+      "id": "URO-103",
+      "references": "BIT-13, URO-101",
+      "stage": "Related",
+      "title": "Higher-order residual analysis"
+    },
+    {
+      "challenge": "Code slowly drifting coefficients against prior parameters. Charge anchors and test random coefficients and isolated reads.",
+      "id": "URO-104",
+      "references": "FRA-01L, F01-E",
+      "stage": "Open",
+      "title": "Recursive model-parameter compression"
+    },
+    {
+      "challenge": "Split coarse and detail residuals independently. Compare a flat chain with a tree after charging all branch descriptors.",
+      "id": "URO-105",
+      "references": "IDEA-034J, FRA-01L",
+      "stage": "Open",
+      "title": "Residual representation trees"
+    },
+    {
+      "challenge": "Merge identical residual branches across roots. Lose the most reused branch and compare damage with local copies.",
+      "id": "URO-106",
+      "references": "F01-B, CE-05",
+      "stage": "Open",
+      "title": "Shared residual dependency graphs"
+    },
+    {
+      "challenge": "Train on disjoint predictors and retain a raw fallback. Report first-use cost, lookup failures and size by source family.",
+      "id": "URO-107",
+      "references": "BIT-07, IDEA-042M",
+      "stage": "Open",
+      "title": "Universal residual dictionaries"
+    },
+    {
+      "challenge": "Compare identical predictors on unrelated generated sources. Shuffle timestamps and switch predictors to isolate algorithm-induced correlations.",
+      "id": "URO-108",
+      "references": "FRA-01U, F01-AC",
+      "stage": "Open",
+      "title": "Cross-project residual correlation"
+    },
+    {
+      "challenge": "Compare XOR, signed subtraction and modular differences across carries. Include selector ties, per-block tags and raw escape.",
+      "id": "URO-109",
+      "references": "FRA-01O, RAD-02",
+      "stage": "Related",
+      "title": "Adaptive residual operator selection"
+    },
+    {
+      "challenge": "Compare separate sign streams with ZigZag packing. Price the merge mask and test alternating signs and zeros.",
+      "id": "URO-110",
+      "references": "RAD-02, IDEA-034E",
+      "stage": "Open",
+      "title": "Positive and negative residual separation"
+    },
+    {
+      "challenge": "Vary the order of spatial, spectral and temporal passes. Interrupt a pass and bound the affected tile group.",
+      "id": "URO-111",
+      "references": "LAB-003, RAD-10",
+      "stage": "Open",
+      "title": "Multidimensional residual cascades"
+    },
+    {
+      "challenge": "Compare partial bit planes with exact threshold bounds. Check uncertain prefixes and full restoration of exceptional values.",
+      "id": "URO-112",
+      "references": "IDEA-034J, ER-04",
+      "stage": "Related",
+      "title": "Precision-layer residual representation"
+    },
+    {
+      "challenge": "Test sparse positive and dense negative exception planes. Preserve hidden samples and price each plane’s polarity.",
+      "id": "URO-113",
+      "references": "BIT-03, URO-82",
+      "stage": "Related",
+      "title": "Masked and inverted residuals"
+    },
+    {
+      "challenge": "Mine repeated misses on development data only. Freeze the new predictor, then score a fresh family and an unstructured control.",
+      "id": "URO-114",
+      "references": "FRA-01S, BIT-13",
+      "stage": "Related",
+      "title": "Residual-driven mathematical discovery"
+    },
+    {
+      "challenge": "Replay a recorded failure under the original rule and a new rule. Preserve rejected cases and label reused fixtures as regression tests.",
+      "id": "URO-115",
+      "references": "FRA-01T, F01-AF",
+      "stage": "Open",
+      "title": "Residual archaeology and historical reanalysis"
+    },
+    {
+      "challenge": "Compare greedy stopping with bounded exhaustive depth. Plant a costly intermediate layer leading to a smaller final description.",
+      "id": "URO-116",
+      "references": "RAD-15, FRA-01K",
+      "stage": "Pilot",
+      "title": "Automatic recursion stopping criteria"
+    },
+    {
+      "challenge": "Erase a coarse anchor and a detail leaf separately. Measure recoverable queries, exact cells and restart overhead.",
+      "id": "URO-117",
+      "references": "IDEA-034M, ER-05",
+      "stage": "Open",
+      "title": "Recovery-aware residual dependency structures"
+    },
+    {
+      "challenge": "Compute sums and thresholds on partial layers. Use uncertainty bounds for thresholds and compare each answer with full reconstruction.",
+      "id": "URO-118",
+      "references": "CE-07, URO-134",
+      "stage": "Related",
+      "title": "Computation directly on residual layers"
+    },
+    {
+      "challenge": "Separate evaluator replacement on unchanged bytes from re-encoding. Verify old readers and price migration, temporary space and rollback.",
+      "id": "URO-119",
+      "references": "FRA-01V, CE-08",
+      "stage": "Related",
+      "title": "Retroactive representation improvement"
+    },
+    {
+      "challenge": "Compare a typed bounded evaluator with separate decoders. Reject cycles, unsupported versions, excess depth and excessive expansion.",
+      "id": "URO-120",
+      "references": "FRA-01L, F01-W",
+      "stage": "Open",
+      "title": "Universal recursive representation engine"
+    },
+    {
+      "challenge": "Repeat the comparison with a missing, changed and independently available reference. Count the reference once per recovery group.",
+      "id": "URO-121",
+      "references": "F01-C, IDEA-042I",
+      "stage": "Pilot",
+      "title": "Operational representation of arbitrary information"
+    },
+    {
+      "challenge": "Separate shared terms and exceptions in successive stages. Compare the complete reconstruction path with direct block coding.",
+      "id": "URO-122",
+      "references": "FRA-01L, URO-101",
+      "stage": "Related",
+      "title": "Recursive information decomposition"
+    },
+    {
+      "challenge": "Extend both channels to 16-bit boundary pairs. Exercise extreme differences, rounding ties, odd tails and intermediate overflow.",
+      "id": "URO-123",
+      "references": "LAB-003, IDEA-042G",
+      "stage": "Pilot",
+      "title": "Reversible information blending"
+    },
+    {
+      "challenge": "Compare contiguous, alternating and blocked layouts before coding. Change stream lengths and price the inverse permutation.",
+      "id": "URO-124",
+      "references": "LAB-003, ASI-04",
+      "stage": "Pilot",
+      "title": "Adaptive multidimensional interleaving"
+    },
+    {
+      "challenge": "Search a bounded set of offsets and complements. Check candidate matches on held-out pairs and charge reference selection.",
+      "id": "URO-125",
+      "references": "BIT-04, URO-121",
+      "stage": "Related",
+      "title": "Complementary dataset discovery"
+    },
+    {
+      "challenge": "Cancel shared gradients on aligned tiles. Shift one tile and test seam differences and absolute values independently.",
+      "id": "URO-126",
+      "references": "F01-C, CE-03",
+      "stage": "Related",
+      "title": "Cross-dataset cancellation and factorisation"
+    },
+    {
+      "challenge": "Compare shared expression graphs with isolated trees. Account for fan-out, lost roots and the cost of updating one source.",
+      "id": "URO-127",
+      "references": "F01-B, CE-05",
+      "stage": "Open",
+      "title": "Universal operational information graph"
+    },
+    {
+      "challenge": "Decode a fixed, versioned set of arithmetic instructions with a second evaluator. Reject unknown operations and out-of-range operands.",
+      "id": "URO-128",
+      "references": "CE-08, F01-W",
+      "stage": "Related",
+      "title": "Data representation through executable expressions"
+    },
+    {
+      "challenge": "Enumerate a fixed-depth grammar on development inputs. Challenge tied programs with cases where their outputs diverge.",
+      "id": "URO-129",
+      "references": "FRA-01C, FRA-01S",
+      "stage": "Related",
+      "title": "Automatic generative program synthesis"
+    },
+    {
+      "challenge": "Simplify nested operations until a fixed point or budget limit. Measure optimiser work and reject rewrite cycles.",
+      "id": "URO-130",
+      "references": "FRA-01H, CE-06",
+      "stage": "Related",
+      "title": "Recursive optimisation of operations"
+    },
+    {
+      "challenge": "Compare full-domain maps with sampled agreement. Keep a distinguishing input for every rejected alias.",
+      "id": "URO-131",
+      "references": "FRA-01D, CE-01",
+      "stage": "Related",
+      "title": "Operational equivalence discovery"
+    },
+    {
+      "challenge": "Bound the expression graph and compare greedy rewriting with saturation. Exercise clipping and rounded arithmetic as adverse controls.",
+      "id": "URO-132",
+      "references": "F01-M, CE-02",
+      "stage": "Related",
+      "title": "Equality saturation and mathematical rewriting"
+    },
+    {
+      "challenge": "Rank equivalent sequences by instruction count, then measure on a named target. Include register pressure, conversion and cold startup.",
+      "id": "URO-133",
+      "references": "FRA-01J, BIT-10",
+      "stage": "Open",
+      "title": "Hardware-aware operational superoptimisation"
+    },
+    {
+      "challenge": "Compare fused aggregates with a materialised pass. Include masks, accumulator width and a query requiring repeated access.",
+      "id": "URO-134",
+      "references": "CE-06, F01-J",
+      "stage": "Pilot",
+      "title": "Fused reconstruction and computation"
+    },
+    {
+      "challenge": "Compare streaming with caching for one and several consumers. Count recomputation and peak live bytes.",
+      "id": "URO-135",
+      "references": "CE-06, URO-134",
+      "stage": "Related",
+      "title": "Intermediate representation elimination"
+    },
+    {
+      "challenge": "Compare parity placement under isolated and correlated losses. Require exact verified recovery or identify the unresolved fragments.",
+      "id": "URO-136",
+      "references": "ER-06, URO-13",
+      "stage": "Related",
+      "title": "Operational blending for resilience"
+    },
+    {
+      "challenge": "Compare a shared aggregate with distinct query and parity records. Charge coverage gaps under multiple erasures.",
+      "id": "URO-137",
+      "references": "ER-02, F01-AL",
+      "stage": "Related",
+      "title": "Joint compression, computation and recovery operators"
+    },
+    {
+      "challenge": "Remove one primitive at a time and replay compatibility vectors. Measure loss of coverage, longer expressions and decoder footprint.",
+      "id": "URO-138",
+      "references": "FRA-01B, F01-O",
+      "stage": "Related",
+      "title": "Universal composable mathematical primitives"
+    },
+    {
+      "challenge": "Trace repeated and cancelled requests through a dependency graph. Compare eager work with demand evaluation and cache invalidation.",
+      "id": "URO-139",
+      "references": "CE-04, ASI-01",
+      "stage": "Related",
+      "title": "Lazy and selective information materialisation"
+    },
+    {
+      "challenge": "Replay a sequence of edits and workload shifts. Compare a frozen graph with bounded revisions after migration, verification and rollback costs.",
+      "id": "URO-140",
+      "references": "ATHENA-META, FRA-01V",
+      "stage": "Open",
+      "title": "Continuous optimisation of the universal information graph"
+    }
+  ],
+  "evidence_sha256": "4a929f567c85d06167d43a9667f892aa05e3eb55b554b907be88b8f94a632ab5",
+  "order": "ABBA",
+  "parent": "LAB-F01",
+  "profile": "uro-v1",
+  "project": "FRA-01",
+  "scope": "Offline synthetic replay. Structural measurements only. No managed or production evidence.",
+  "studies": [
+    {
+      "alternative": "16-bit samples",
+      "answer": "On the quadratic curve, pairing bytes cut the frame from 520 to 26 bytes. The byte ramp grew from 23 to 28 bytes.",
+      "control": "Single bytes",
+      "file": "URO-01.html",
+      "group": "Representation and recovery",
+      "id": "URO-01",
+      "limits": "Even lengths only. Synthetic PCM interpretation, no acoustic channel or FLAC claim.",
+      "next_test": "Shift the pairing by one byte, reverse the byte order and charge for preserving any unmatched tail.",
+      "outcome": "lower",
+      "output_sha256": "1064c7ef17893e643f9e73ec778b1bfe8a52113c4a6cbf76f4b606467b8ced37",
+      "question": "When do bytes behave like audio samples?",
+      "recipients": "LAB-F01, LAB-001",
+      "related": [
+        "URO-101"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-01 --check",
+      "source_sha256": "a0541a46d5682f5d3c93791c881f580f886a875278a76c78137a243f1aa0bd51",
+      "study_sha256": "28e408b62bd840dc57712e5b0381557900b1bbad6f95328e6921c814089361ba",
+      "units": "bytes",
+      "values": [
+        1583,
+        1094,
+        1094,
+        1583
+      ]
+    },
+    {
+      "alternative": "One row above",
+      "answer": "Looking one row up saved one byte on the column pattern but cost 27 on the row pattern. Flat and noisy inputs tied.",
+      "control": "Previous byte",
+      "file": "URO-03.html",
+      "group": "Representation and recovery",
+      "id": "URO-03",
+      "limits": "Fixed width in the profile. No real imagery, selection or PNG container.",
+      "next_test": "Vary the width and price a switch between horizontal and vertical prediction for each row.",
+      "outcome": "higher",
+      "output_sha256": "f7d856e9c4c59a64c521684da8a5b80eec1ad6ee5ac634a66966f6cfaecbad94",
+      "question": "Which neighbour predicts a pixel?",
+      "recipients": "LAB-002, LAB-003",
+      "related": [
+        "URO-41"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-03 --check",
+      "source_sha256": "3d6c156f005f07e60d545a411b3ca0f80801f4929cbceac6cd7bbd90947b36ca",
+      "study_sha256": "c6ced2f6e006d70c5398d6cbc06f556f82a73883d4b40ec4f716fba086440ce2",
+      "units": "bytes",
+      "values": [
+        661,
+        687,
+        687,
+        661
+      ]
+    },
+    {
+      "alternative": "Circular shift",
+      "answer": "The shifted pair fell from 520 to 290 bytes. Changing one byte after a different shift still saved 227 bytes.",
+      "control": "No movement",
+      "file": "URO-04.html",
+      "group": "Representation and recovery",
+      "id": "URO-04",
+      "limits": "One global displacement per frame. The motion arm always pays one byte for its shift.",
+      "next_test": "Expose new pixels at the edges instead of wrapping them around. Charge the new pixels and compare against a fresh keyframe.",
+      "outcome": "lower",
+      "output_sha256": "c3a0a343137b625dbe0ecb989579af29e080a94d928dd8ef37a804a38308d5cd",
+      "question": "Can a second frame be a move and a correction?",
+      "recipients": "LAB-003, LAB-004",
+      "related": [
+        "URO-05"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-04 --check",
+      "source_sha256": "a97019ff8b11aedba017e370c13737776e214e4d99b01a8c2595a2aaffb6729e",
+      "study_sha256": "7837413ea6927d23f36aaac0e95d4bf2940cf1b61c76e32d9c15f94607d7f4b7",
+      "units": "bytes",
+      "values": [
+        1849,
+        1392,
+        1392,
+        1849
+      ]
+    },
+    {
+      "alternative": "Choose each phase",
+      "answer": "The shifted cycles shrank from 520 to 108 bytes. Four edits raised that result to 118 bytes. Already aligned cycles tied.",
+      "control": "Fixed phase",
+      "file": "URO-05.html",
+      "group": "Representation and recovery",
+      "id": "URO-05",
+      "limits": "No frequency estimation. All 64 phases are searched, including for unrelated cycles.",
+      "next_test": "Allow gradual period drift and include the cost of finding and signalling the cycle length.",
+      "outcome": "lower",
+      "output_sha256": "9f8febe6a7e470f31b618b8188660c57bb4c0c4c4c28483db07cc8da243e77c4",
+      "question": "Can one wave describe seven more?",
+      "recipients": "LAB-F01, FRA-01",
+      "related": [
+        "URO-04"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-05 --check",
+      "source_sha256": "ef22c3d23ccd79bf64483a7d581b6d003a63f666b12ae056a25d52be47660c4d",
+      "study_sha256": "063831b39624b771b5d43825c1f75d164ac23a1548f7c817d15f987f527fc60c",
+      "units": "bytes",
+      "values": [
+        1648,
+        834,
+        834,
+        1648
+      ]
+    },
+    {
+      "alternative": "Interleaved groups",
+      "answer": "Interleaving reduced failed recoveries from 236 to 47 across 275 known bursts. Every burst through eight bytes was recoverable. Every longer burst tested failed.",
+      "control": "Adjacent groups",
+      "file": "URO-13.html",
+      "group": "Representation and recovery",
+      "id": "URO-13",
+      "limits": "Intact layout description. No wrapping, unknown corruption or device independence assumed.",
+      "next_test": "Keep the 32-byte budget and test separated bursts, missing layout metadata and errors whose positions are unknown.",
+      "outcome": "lower",
+      "output_sha256": "a45c882848efff17aabe052e612417b560661861c0011924fea8019bdc3d5edd",
+      "question": "How long a burst can the same parity survive?",
+      "recipients": "LAB-003, SISYPHUS",
+      "related": [
+        "URO-20"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-13 --check",
+      "source_sha256": "490ff4731015ef970e50b77b7e81787533c9b3a639485051f87d7016fcc6717a",
+      "study_sha256": "b050ba456967bd2e4b1d1f0dcc909889f88edc4a62455b97ab823008cf189ade",
+      "units": "failed recoveries",
+      "values": [
+        236,
+        47,
+        47,
+        236
+      ]
+    },
+    {
+      "alternative": "Delta and XOR",
+      "answer": "Using two decoders reduced failed reads from 10 to 9 across 15 fault sets. Both layouts failed whenever the shared reader disappeared.",
+      "control": "Two delta copies",
+      "file": "URO-20.html",
+      "group": "Representation and recovery",
+      "id": "URO-20",
+      "limits": "Both codecs pre-installed. Equal weight per fault set is a stress test, not a reliability forecast.",
+      "next_test": "Price independent reader software and compare shared and separate failure paths under a declared fault distribution.",
+      "outcome": "lower",
+      "output_sha256": "e6ca60e9fe139278d98f1bcde3a234e0dd4c852ca12153b93e96dbcdbda6f654",
+      "question": "Do two encodings make two independent backups?",
+      "recipients": "LAB-004, PHOENIX, SISYPHUS",
+      "related": [
+        "URO-13"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-20 --check",
+      "source_sha256": "7341e2cfe9678d505aebf5eff6459f8978e4975fadb296366f23358c7750b7e6",
+      "study_sha256": "0fe0fce1b7f3ab266fe953759970b46d3fff7f8acf0fbdf9ccce0e7b74a087fc",
+      "units": "failed recoveries",
+      "values": [
+        10,
+        9,
+        9,
+        10
+      ]
+    },
+    {
+      "alternative": "Shapes and orientations",
+      "answer": "Four shapes seen in eight orientations each took 61 bytes instead of 285. Exact repeats and unrelated shapes each cost 12 bytes more.",
+      "control": "Exact tiles",
+      "file": "URO-26.html",
+      "group": "Representation and recovery",
+      "id": "URO-26",
+      "limits": "Both force dictionary coding. A raw frame costs 264 bytes. No near matches or scaling.",
+      "next_test": "Add symmetric and one-pixel variants. Include the 264-byte raw frame as a third choice.",
+      "outcome": "lower",
+      "output_sha256": "878874a9fabaa998b41d9c4cb5bf475cc82adb9b07a2bb722f199f4f6e9ff3fe",
+      "question": "What does rotating a shape save?",
+      "recipients": "LAB-F01, FRA-01, LAB-002",
+      "related": [
+        "URO-27"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-26 --check",
+      "source_sha256": "2346813498caf035a33b65130b8a91174fa001dcce6617d0eb0cc455513db34b",
+      "study_sha256": "4f299e68c173b88d6f11f728c5547f986e70571e15d9f237c46603470aa71d5c",
+      "units": "bytes",
+      "values": [
+        619,
+        419,
+        419,
+        619
+      ]
+    },
+    {
+      "alternative": "Row boundaries",
+      "answer": "Boundaries won on the solid, wedge and ring. The alternating grid alone grew from 72 to 528 bytes, reversing the combined result.",
+      "control": "Packed cells",
+      "file": "URO-27.html",
+      "group": "Representation and recovery",
+      "id": "URO-27",
+      "limits": "Force boundaries even on fragmented rows. Starting state is empty on every row.",
+      "next_test": "Keep area fixed and vary perimeter. Compare a single layout with a paid choice for each row.",
+      "outcome": "higher",
+      "output_sha256": "817285a10ed6d7172554778b77cf11fa8a1176a63cbfe6b2a5f29cf51c06e38b",
+      "question": "When does a boundary cost more than the shape?",
+      "recipients": "LAB-F01, LAB-002",
+      "related": [
+        "URO-82"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-27 --check",
+      "source_sha256": "8d6b4333553a37321e12349d214ca343db94f76aed442781f0b322e0758f1af2",
+      "study_sha256": "06325534c5f876047c28eb57c4fcfb077328e713e810c49e298ad402344c6656",
+      "units": "bytes",
+      "values": [
+        288,
+        686,
+        686,
+        288
+      ]
+    },
+    {
+      "alternative": "Choose a row width",
+      "answer": "A 16-byte repeat fell from 520 to 25 bytes. A 17-byte repeat stayed at 520. The first case supplied all 495 bytes of savings.",
+      "control": "Previous byte",
+      "file": "URO-41.html",
+      "group": "Representation and recovery",
+      "id": "URO-41",
+      "limits": "Price initial row and packed modular differences. No search time saving assumed.",
+      "next_test": "Add non-power-of-two widths. Compare search cost and encoded size with an explicit repeat-length predictor.",
+      "outcome": "lower",
+      "output_sha256": "27e54f960947e726e9cada062f7c583e6378e9e1126d7cf143f335fa12a89dbf",
+      "question": "Can folding reveal a hidden repeat?",
+      "recipients": "FRA-01, LAB-003",
+      "related": [
+        "URO-03"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-41 --check",
+      "source_sha256": "5c52d75b7dd5928524a9a641f54f6c33fc8ada3ac0b3c425b6b9ad0b19e5288c",
+      "study_sha256": "a40f1128af6ee7b6ec1802c9d96c33f414a52a85b957760e1d92a1b9bafdf6a3",
+      "units": "bytes",
+      "values": [
+        1698,
+        1203,
+        1203,
+        1698
+      ]
+    },
+    {
+      "alternative": "Choose three cuts",
+      "answer": "Moving the cuts saved 37 bytes on the displaced step and 93 on the scattered ranges. Already aligned data and noise each cost three extra bytes.",
+      "control": "Fixed quarters",
+      "file": "URO-61.html",
+      "group": "Representation and recovery",
+      "id": "URO-61",
+      "limits": "Three cut bytes charged only for adaptive partitions. Fixed four ranges, no entropy coding.",
+      "next_test": "Add a fixed-layout escape and compare a cheap change detector with all 455 choices. Measure search time separately.",
+      "outcome": "lower",
+      "output_sha256": "65bba8a8f452f5cd951fc9db4e237c1d5a6e1d384d0c99780f61b364f4857d65",
+      "question": "When should a block boundary move?",
+      "recipients": "LAB-001, LAB-003",
+      "related": [
+        "URO-41"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-61 --check",
+      "source_sha256": "f6ed7dcda8dec8722daabd87847ff1d7b707501f656fa6d41aacfd65435947f8",
+      "study_sha256": "ec865f89893137ccefdd622fbe99a6a7b4a851d9546589cde9fbd9ff2553414e",
+      "units": "bytes",
+      "values": [
+        520,
+        396,
+        396,
+        520
+      ]
+    },
+    {
+      "alternative": "Invert an eight-term sum",
+      "answer": "The matching filter saved 70 bytes. A seven-term input cost 113 more and noise cost 205 more. The four frames grew by 251 bytes overall.",
+      "control": "Observed bytes",
+      "file": "URO-67.html",
+      "group": "Representation and recovery",
+      "id": "URO-67",
+      "limits": "Truncated causal output. Forced inverse with wider coefficients if required. No blind recovery claim.",
+      "next_test": "Compare a paid choice of filter lengths with direct storage and first differences. Vary the initial boundary samples.",
+      "outcome": "higher",
+      "output_sha256": "79ba2025efb453692af92d3740b079bd5c7ac8a1970ee6a27cdab460a629f6b3",
+      "question": "Does undoing a moving sum save space?",
+      "recipients": "LAB-F01, LAB-003",
+      "related": [
+        "URO-101"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-67 --check",
+      "source_sha256": "c769aa8ca6c62e9166e9d6e88263b32232dd02ee3abfa527d325b5f9aa169f5c",
+      "study_sha256": "1564398b08c35e9f762ebe4c281e907382d8966503d8bd6a46adf02a1784718b",
+      "units": "bytes",
+      "values": [
+        810,
+        1061,
+        1061,
+        810
+      ]
+    },
+    {
+      "alternative": "Also allow missing positions",
+      "answer": "The 31 densest masks saved 496 bytes together. The other 226 masks tied, including all 195 in the middle range.",
+      "control": "Bitmap or set positions",
+      "file": "URO-82.html",
+      "group": "Representation and recovery",
+      "id": "URO-82",
+      "limits": "Eight-bit positions and one count byte. No sample payload, hidden values or missingness inference.",
+      "next_test": "Compare clustered and scattered holes at identical weights against run lengths and ranked subsets.",
+      "outcome": "lower",
+      "output_sha256": "40c59c937a0290146809c697fd82b35c0ae57c0c69aeb869b17d1c26e4012a11",
+      "question": "When is it cheaper to list the holes?",
+      "recipients": "LAB-001, LAB-002",
+      "related": [
+        "URO-89"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-82 --check",
+      "source_sha256": "ddf8614c4bd42ab9d249b9f97f48c76f310a5a2337192ddcbcb99af3951c9b3b",
+      "study_sha256": "43024917d1f7d5d87a398d7a7031b1811b1b4cae2b006f646371e2a99b996228",
+      "units": "bytes",
+      "values": [
+        9784,
+        9288,
+        9288,
+        9784
+      ]
+    },
+    {
+      "alternative": "Missing edges",
+      "answer": "Listing gaps shrank the complete graph from 129 to 9 bytes. The path grew from 24 to 114 bytes. Both layouts restored every vertex degree.",
+      "control": "Present edges",
+      "file": "URO-89.html",
+      "group": "Representation and recovery",
+      "id": "URO-89",
+      "limits": "Both force one byte per listed pair. A packed upper triangle costs 23 framed bytes.",
+      "next_test": "Add the bitmap and charge a selector. Test direct neighbourhood queries on graphs near the crossover.",
+      "outcome": "lower",
+      "output_sha256": "963928042458b9b6349e855e3514accb78044e3b7f3f3485040792d61fb6cacd",
+      "question": "Should a graph list its missing edges?",
+      "recipients": "LAB-F01, LAB-004",
+      "related": [
+        "URO-82"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-89 --check",
+      "source_sha256": "8fb06d5948bbb7f6b8d49d7d3577ef21a237ec5beeef89bb64c6b536691e4f2d",
+      "study_sha256": "d3d302e3bdee1a45ce7fba5871d9ca2bc4f980bf4bf0ef67d808594a936e366d",
+      "units": "bytes",
+      "values": [
+        313,
+        239,
+        239,
+        313
+      ]
+    },
+    {
+      "alternative": "Propagate demand",
+      "answer": "Four corner answers needed only 12 reductions instead of 512. Requesting the full grid still needed 512. The four queries together saved 1,260 reductions.",
+      "control": "Evaluate every centre",
+      "file": "URO-95.html",
+      "group": "Representation and recovery",
+      "id": "URO-95",
+      "limits": "Count reduction calls only. Compare eager evaluation to backwards demand propagation. Mask planning and memory costs are outside this count. Empty support stays distinct from valid zero.",
+      "next_test": "Measure planning time and peak memory as the requested area grows. Compare with a direct scan over small regions.",
+      "outcome": "lower",
+      "output_sha256": "8cae6f5433c526ed7ed646733947354dc315ec6f6b02272ffa94935550613f89",
+      "question": "How much of the grid does a query need?",
+      "recipients": "LAB-001, LAB-003",
+      "related": [
+        "URO-134"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-95 --check",
+      "source_sha256": "5243beaf277af86c1f06aab62975e33427b01215c096f30b6e174c84f3f3c4a2",
+      "study_sha256": "9d80b5ff2c4f1d0e3725e2f7041ac9262034abaeb2bb1b336fe0d9cd611b5cab",
+      "units": "reductions",
+      "values": [
+        2048,
+        788,
+        788,
+        2048
+      ]
+    },
+    {
+      "alternative": "Up to four passes",
+      "answer": "The quadratic and cubic blocks each reached 21 bytes, at depths two and three respectively. Together they supplied all 375 bytes saved.",
+      "control": "Zero or one pass",
+      "file": "URO-101.html",
+      "group": "Representation and recovery",
+      "id": "URO-101",
+      "limits": "Same raw or zlib choice at each depth. An expanded menu cannot worsen selected byte cost.",
+      "next_test": "Try non-polynomial signals with small errors and record the extra search work for every rejected depth.",
+      "outcome": "lower",
+      "output_sha256": "0e8c1eb5508f83d3406e15352cc94d07acb73ce9f60647bf326a500d1d1375ab",
+      "question": "How far should we difference a residual?",
+      "recipients": "FRA-01, LAB-001",
+      "related": [
+        "URO-116"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-101 --check",
+      "source_sha256": "40a95cec7c1275a27f2968e88540d16afe9d2636d2590b855f0b0d4e8ef91335",
+      "study_sha256": "530a847d05ca93a34612bb0db733b6dcdefa8383118a7d0d6aac3a1ddca1d793",
+      "units": "bytes",
+      "values": [
+        747,
+        372,
+        372,
+        747
+      ]
+    },
+    {
+      "alternative": "Try all five depths",
+      "answer": "The wider search saved 397 bytes across six blocks. On the fourth-degree example, size rose from 188 to 233 bytes before falling to 29.",
+      "control": "Stop at the first setback",
+      "file": "URO-116.html",
+      "group": "Representation and recovery",
+      "id": "URO-116",
+      "limits": "Compare search count too. The optimum is local to this menu.",
+      "next_test": "Try one extra step after a setback and measure missed savings and search time on fresh traces.",
+      "outcome": "lower",
+      "output_sha256": "44f53b44206363a9f4f93eecfc413e1e32d24a132282218df6965b190d36759a",
+      "question": "Can the first bad step hide a better result?",
+      "recipients": "FRA-01, ATHENA-META",
+      "related": [
+        "URO-101"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-116 --check",
+      "source_sha256": "fa89913527a236cf83def701da60cdef10d1ef68ff1e846dd510c4b5800bd6cd",
+      "study_sha256": "196173cd73fc72a0c010013ad6a6caf47bec2338686c7dd08ebf7b915529ff30",
+      "units": "bytes",
+      "values": [
+        786,
+        389,
+        389,
+        786
+      ]
+    },
+    {
+      "alternative": "Also try a rule",
+      "answer": "A complement saved 231 bytes and a scaled, offset channel with small edits saved 228. The direct encoding won the selection on the other four pairs.",
+      "control": "Store both channels",
+      "file": "URO-121.html",
+      "group": "Representation and recovery",
+      "id": "URO-121",
+      "limits": "Charge the first channel, scale, offset and residual. A missing reference prevents decoding.",
+      "next_test": "Test the same rule bank on unfamiliar channel pairs and include the cost of fetching or losing an external reference.",
+      "outcome": "lower",
+      "output_sha256": "72bf5e73c7199b5229731008a661d48e1d41c8a48db29554c145caf211f868b7",
+      "question": "Can the second channel be an operation on the first?",
+      "recipients": "LAB-F01, FRA-01",
+      "related": [
+        "URO-123"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-121 --check",
+      "source_sha256": "d80ffaed8d3df2bdb3f71058e5a1b12cdc91815f7bd3bbf8830ae7b33980742f",
+      "study_sha256": "f0952204234e5f5596def11d5b51caabb7549234224c4db51695e766ae100a38",
+      "units": "bytes",
+      "values": [
+        2196,
+        1737,
+        1737,
+        2196
+      ]
+    },
+    {
+      "alternative": "Midpoint and difference",
+      "answer": "Both channels returned exactly. Blending saved 157 bytes on complements but added 30 on the odd-period pair. The net saving was 129 bytes.",
+      "control": "Separate channels",
+      "file": "URO-123.html",
+      "group": "Representation and recovery",
+      "id": "URO-123",
+      "limits": "Both channels preserved. Fixed transform before raw or zlib selection. Inspect per-pair losses.",
+      "next_test": "Test 16-bit values near wraparound and rounding boundaries. Compare the fixed blend with a paid selector that can keep the original channels.",
+      "outcome": "lower",
+      "output_sha256": "72bf5e73c7199b5229731008a661d48e1d41c8a48db29554c145caf211f868b7",
+      "question": "Can two channels be blended and separated exactly?",
+      "recipients": "LAB-003",
+      "related": [
+        "URO-124"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-123 --check",
+      "source_sha256": "414222d580fc2dfadb4f7ab8ef3e5166cf1ba62d2338576d25ea207b018c26f9",
+      "study_sha256": "e911375ff11b045b55b82e8c242ecacd46908f075173ce1b5edcdf0c2a796f90",
+      "units": "bytes",
+      "values": [
+        2196,
+        2067,
+        2067,
+        2196
+      ]
+    },
+    {
+      "alternative": "Alternate channels",
+      "answer": "Interleaving saved three bytes on the odd-period pair. It cost 232 more on the duplicate and 230 more on the ramp. The six pairs grew by 459 bytes.",
+      "control": "One channel at a time",
+      "file": "URO-124.html",
+      "group": "Representation and recovery",
+      "id": "URO-124",
+      "limits": "Same samples and histograms as URO-123. No separate evidence of physical access or recovery.",
+      "next_test": "Sweep the interleaving width and period. Compare the cost of signalling a layout with the benefit on previously unseen pairs.",
+      "outcome": "higher",
+      "output_sha256": "72bf5e73c7199b5229731008a661d48e1d41c8a48db29554c145caf211f868b7",
+      "question": "Can reordering alone change compression?",
+      "recipients": "LAB-003, LAB-004",
+      "related": [
+        "URO-121"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-124 --check",
+      "source_sha256": "3f2b57043402ce802d3e4f4f665bad3820b08530bbb92ee7ab060800ef81aa49",
+      "study_sha256": "acd6a2596efd7ddd14c1bc58f6c3027bea730365a2604a8a37e903981cf2db60",
+      "units": "bytes",
+      "values": [
+        2196,
+        2655,
+        2655,
+        2196
+      ]
+    },
+    {
+      "alternative": "Count and sum while decoding",
+      "answer": "Both paths produced identical counts and sums for values of at least 128. Across six blocks the fused path reduced logical byte visits from 4,608 to 1,536.",
+      "control": "Rebuild then scan",
+      "file": "URO-134.html",
+      "group": "Representation and recovery",
+      "id": "URO-134",
+      "limits": "Logical byte visits for the query only. Excludes verification, header parsing and scalar state. No I/O claim.",
+      "next_test": "Request several different thresholds from each block. Measure when keeping a decoded buffer beats repeated reconstruction.",
+      "outcome": "lower",
+      "output_sha256": "b13249bf3a72fd9e5967d1ef647becfd452c5125625326610a02d39882337ab5",
+      "question": "Can a decoder answer a query as it reads?",
+      "recipients": "LAB-001, LAB-003",
+      "related": [
+        "URO-95"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic URO-134 --check",
+      "source_sha256": "c7f06e519f1422291a126ad91016de954b279dfbdf57880390bdc01067b08abe",
+      "study_sha256": "b42832732f215072b226fb1e226ab435bc5b4895d397e6ba159ec297d7d2a20a",
+      "units": "logical byte visits",
+      "values": [
+        4608,
+        1536,
+        1536,
+        4608
+      ]
+    }
+  ],
+  "version": 1
+}

@@ -98,3 +98,9 @@ See [next-phase research programmes](docs/ATHENA-NEXT-PHASE.md) for computationa
 [Explore 20 synthetic comparisons offline](docs/representation/v1/index.html) · [Read the findings and 61 research questions](docs/ATHENA-REPRESENTATION.md) · [Reproduce the evidence](docs/ATHENA-REPRESENTATION.md#evidence-measurement-and-decision-rules)
 
 ATHENA-RESEARCH compares bit-aligned copies, signed and mixed radices, complex addressing, constant-derived dictionaries and recovery constraints. The register includes costs that increased or stayed equal. Installed studies use the managed research queue and show their own results under ATHENA Intelligence.
+
+## Universal Representational Optimisation
+
+[Explore the 20 URO comparisons](docs/representation/uro/index.html) · [Find all 140 approved directions](docs/URO-REGISTER.md) · [Review measurements and limits](docs/ATHENA-URO.md)
+
+ATHENA tests alternative representations, including the cost of encoding one dataset as an operation on another. Open **Representation studies** for local progress or **ATHENA Intelligence → FRA-01** to compare results and filter the URO register.

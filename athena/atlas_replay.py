@@ -11,7 +11,7 @@ from . import next_phase as n, phase_atlas as atlas, workspace as w
 
 
 def sources():
-    files = [m.__file__ for m in (*atlas.MODULES, atlas, n)]
+    files = [m.__file__ for m in (*atlas.MODULES, atlas, n, n.phase_knowledge)]
     from pathlib import Path
     result = {}
     for path in map(Path, [*files, __file__, w.ROOT/"athena/deep_dive_guard.py"]):
@@ -52,23 +52,45 @@ def replay(topics, lock):
     finally:
         if sources()!=before:
             raise RuntimeError("Source changed during structural replay. Discard the run.")
-    return dict(profile=atlas.PROFILE, order="ABBA", software=before, zlib=zlib.ZLIB_RUNTIME_VERSION,
+    profiles = {atlas.profile(k) for k in rows}
+    if len(profiles) != 1:
+        raise ValueError("Replay one edition at a time")
+    return dict(profile=profiles.pop(), order="ABBA", software=before, zlib=zlib.ZLIB_RUNTIME_VERSION,
                 scope="Offline synthetic replay. Structural measurements only. No managed or production evidence.",
                 studies=rows)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--topic",choices=sorted(atlas.TOPICS))
+    select = parser.add_mutually_exclusive_group()
+    select.add_argument("--topic",choices=sorted(atlas.TOPICS))
+    select.add_argument("--uro",action="store_true",help="Replay the URO pilots instead of the original atlas")
     parser.add_argument("--check",action="store_true",help="Compare to the repository's v1 structural record")
     args = parser.parse_args()
     # Take both normal locks, without requiring a director session or
     # writing to the managed evidence store. No comparative timing claims.
+    uro = args.uro or args.topic in atlas.URO_IDS
+    topics = atlas.URO_IDS if uro else atlas.ORIGINAL_IDS
     base = w.home()
     with w.exclusive(base,"next-phase-research"),w.exclusive(base,"qualification-study") as lock:
-        result = replay([args.topic] if args.topic else atlas.TOPICS, lock)
+        result = replay([args.topic] if args.topic else topics, lock)
     if args.check:
-        expected = json.loads((w.ROOT/"docs/representation/v1/evidence.json").read_bytes())
+        folder = w.ROOT / "docs/representation"
+        current = json.loads((folder/"uro/evidence.json").read_bytes())
+        expected = current
+        if not uro:
+            # Keep the original evidence immutable. Verify its study rows under
+            # the separately recorded, current engine and unchanged v1 kernels.
+            original = (folder/"v1/evidence.json").read_bytes()
+            if hashlib.sha256(original).hexdigest() != "eaffd077edc6bf69b983d6073637fa236856355fda0435310fbff0e727588755":
+                raise SystemExit("Original evidence changed")
+            expected = json.loads(original)
+            for module in atlas.ORIGINAL:
+                name = module.__name__.replace(".", "/") + ".py"
+                if expected["software"][name] != current["software"][name]:
+                    raise SystemExit("Original kernel changed: "+name)
+            expected["software"] = current["software"]
+            print("Checking frozen v1 results with the URO edition engine")
         if args.topic:
             expected["studies"] = {args.topic:expected["studies"][args.topic]}
         if expected != result:

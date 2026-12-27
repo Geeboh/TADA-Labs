@@ -133,3 +133,21 @@ renderDetails({append:item=>panels.push(item)});
 assert.match(panels[0].title,/FRA-01/);
 assert.equal(panels[0].content.at(-1).length,4);
 assert.ok(script.includes('["representations","FRA-01",representationView]'));
+
+studies.atlas.push({topic:"URO-13",title:"Burst recovery",status:"Lower",metric:"unrecovered",values:[236,47]});
+render(studies);
+assert.equal(ui.studyGroups.children.length,5);
+assert.equal(ui.studyGroups.children[4].children[1].value,1);
+assert.match(ui.studyRows.children[4].children[2].textContent,/236 → 47 failed recoveries/);
+
+const choice={uroStage:"Open"};
+const inventory=["URO-111","URO-41","URO-07","URO-32"].map((id,i)=>({
+  id,records:[{source:{path:"docs/URO-REGISTER.md"},title:"Test",recorded:[["Open","Pilot","Related","Open"][i],"prior","next"]}]
+}));
+const showRegister=vm.runInNewContext(part+"\nrepresentationView",{
+  data:{research_department:{next_phase:details},institutional:{directions:inventory}},choice,
+  select:()=>null,controls:()=>null,num:String,anchor:()=>null,note:x=>x,
+  table:(label,cols,rows)=>rows,panel:(title,...content)=>({title,content})});
+const withRegister=[];
+showRegister({append:item=>withRegister.push(item)});
+assert.equal(withRegister[1].content.at(-1).map(row=>row[0]).join(","),"URO-32,URO-111");

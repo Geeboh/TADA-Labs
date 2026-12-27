@@ -46,7 +46,7 @@ button:disabled{cursor:default;opacity:.5}
 #studies .title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 #studies .sub{margin:7px 0 0;max-width:none}
 #studies .topline{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
-#studyGroups{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:14px 0 11px}
+#studyGroups{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px;margin:14px 0 11px}
 #studyGroups .row{gap:3px 8px;font-size:14px}
 #studies progress{display:block;accent-color:var(--teal);width:100%;height:7px;margin-top:6px}
 #studies details{font-size:14px;padding:6px 0}
@@ -152,7 +152,7 @@ footer{color:var(--soft);font-size:14px}
 @media(max-width:720px){
 #studies{padding:14px 14px 6px}
 #studyGroups{grid-template-columns:repeat(2,minmax(0,1fr))}
-.study-line{grid-template-columns:59px minmax(0,1fr);column-gap:8px}
+.study-line{grid-template-columns:72px minmax(0,1fr);column-gap:8px}
 .study-line .muted{grid-column:2;text-align:left}
 .play .metrics{grid-template-columns:repeat(3,1fr)}
 .play .metrics>div{padding:0 0 0 10px}
@@ -224,10 +224,11 @@ footer{color:var(--soft);font-size:14px}
 <p id="feedback" role="status"></p>
 <section id="studies" aria-labelledby="studyHeading">
 <div class="row">
-<div class="title"><span class="tag">FRA-01</span><h2 id="studyHeading">Representation studies</h2></div>
+<div class="title"><span class="tag">FRA-01 + URO</span><h2 id="studyHeading">Representation studies</h2></div>
 <a href="/athena#representations" class="more">Compare results →</a>
 </div>
-<p class="sub">ATHENA-RESEARCH runs these comparisons separately from the lab slots above.</p>
+<p class="sub">ATHENA-RESEARCH runs these comparisons separately from the lab slots above.
+<a href="https://github.com/Geeboh/TADA-Labs/blob/main/docs/URO-REGISTER.md">Explore all 140 URO directions</a></p>
 <p id="studyStatus" class="warning" role="status">Checking technical research…</p>
 <div id="studyData" hidden>
 <div class="topline"><strong id="studyLead"></strong><span id="studyCount" class="tag"></span></div>
@@ -595,7 +596,7 @@ function showStudies(s) {
   put($("studyCount"),completed+" / "+items.length+" complete"+(incomplete?" · "+incomplete+" incomplete":""));
   put($("studyRevision"),/^[0-9a-f]{40}$/.test(s.revision) ? "Build "+s.revision.slice(0,8) : "Source checkout");
   const lead = active || first;
-  put($("studyLead"),lead ? (active ? "Latest progress" : "Next in FRA-01")+" · "+lead.topic+" · "+lead.title :
+  put($("studyLead"),lead ? (active ? "Latest progress" : "Next representation study")+" · "+lead.topic+" · "+lead.title :
     incomplete ? "Every study has an attempt. Some comparisons need review." : "All comparisons complete for this build");
   const plan = [];
   if (live.topic) {
@@ -615,6 +616,7 @@ function showStudies(s) {
   const rows = $("studyRows"), signature = JSON.stringify([items,live.topic]);
   if (rows.dataset.signature === signature) return;
   const groups = {BIT:"Bit patterns",RAD:"Radices",NUM:"Number systems",CON:"Constants"};
+  if (items.some(r=>r.topic.startsWith("URO-"))) groups.URO="URO pilots";
   $("studyGroups").replaceChildren(...Object.entries(groups).map(([id,name])=>{
     const group = items.filter(r=>r.topic.startsWith(id+"-"));
     const count = group.filter(r=>r.values).length;
@@ -624,7 +626,7 @@ function showStudies(s) {
     box.append(top,meter);
     return box;
   }));
-  const units = {Bs:"bytes",touched:"visits",undetected:"undetected flips"};
+  const units = {Bs:"bytes",touched:"visits",undetected:"undetected flips",unrecovered:"failed recoveries",compute:"reductions"};
   rows.replaceChildren(...items.map(r=>{
     const row=node("div","","study-line");
     const result = r.values ? r.values.map(v=>v.toLocaleString()).join(" → ")+" "+(units[r.metric]||r.metric)+" · "+r.status :

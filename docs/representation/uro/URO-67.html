@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en-AU"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Does undoing a moving sum save space? · FRA-01</title><style>
+:root{--ink:#102f32;--quiet:#425f61;--line:#bfcfc8;--sea:#00675d;--rust:#943e05;--paper:#f6f5ef;--wash:#d5efe2;--mono:ui-monospace,"Cascadia Mono",Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{margin:auto;max-width:1030px;padding:0 30px 38px;overflow-wrap:anywhere}
+header,footer,.pair,.row,.bar,.tools{display:flex;justify-content:space-between;gap:16px;align-items:center}
+header,footer{padding:18px 0;border-bottom:1px solid var(--ink)}
+header a{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink)}
+header a:hover{text-decoration:underline}
+footer{margin-top:32px;border-top:1px solid var(--ink);border-bottom:0}
+small,header,footer,.tag,label{font:600 12px/1.45 var(--mono);letter-spacing:.05em;text-transform:uppercase}
+small,.tag,a,summary{color:var(--sea)}
+.tag{margin:24px 0 0}
+mark{color:var(--sea);background:var(--wash);padding:4px 8px;border-radius:4px}
+mark.higher{color:var(--rust);background:#ffebd6}
+mark.tied{background:#dfe6e2;color:var(--quiet)}
+h1,h2,h3,.number{font:normal clamp(38px,5.3vw,62px)/1.06 Georgia,serif;letter-spacing:-.035em;margin:12px 0}
+h1{max-width:29ch}
+h2,.number{font-size:clamp(28px,3.9vw,38px)}
+h3{font-size:26px;margin:5px 0}
+p{max-width:76ch;margin:8px 0}
+.intro{font-size:18px;margin-bottom:22px}
+.sheet{background:#fffefa;border:1px solid var(--line);border-radius:13px;overflow:hidden}
+.tools{background:var(--ink);color:white;padding:16px 22px;align-items:end;flex-wrap:wrap}
+.tools label{display:block;flex:1;min-width:160px}
+input,button,select{font:500 15px/1.5 system-ui,sans-serif;padding:9px 12px;border-radius:6px;border:1px solid #759491;background:#21494b;color:white;cursor:pointer;min-height:43px}
+input,select{margin-top:5px;width:100%;display:block}
+input{cursor:text}
+input::placeholder{color:#d1e7e2}
+button:hover,button:focus-visible{background:var(--wash);color:var(--ink)}
+:focus-visible{outline:3px solid #de8434;outline-offset:3px}
+#limit{background:var(--wash);color:var(--ink)}
+#limit:hover{background:white}
+.comparison{display:grid;grid-template-columns:1.25fr 1fr;gap:28px;padding:22px}
+.comparison>div+div{border-left:1px solid var(--line);padding-left:24px}
+.track{height:14px;background:#e6ebe6;border-radius:3px;overflow:hidden;margin:5px 0 15px}
+.track div{height:100%;background:#627d80}
+#bbar{background:var(--sea)}
+.bar{font-size:15px}
+.bar b,.values{font:600 16px var(--mono)}
+.number{margin:7px 0;color:var(--sea)}
+.number.higher{color:var(--rust)}
+.sub{color:var(--quiet);font-size:14px}
+aside{margin:20px 0;background:#e6eee7;padding:15px 20px;border-radius:8px}
+section{border-top:1px solid var(--line);margin-top:25px;padding-top:15px}
+details{padding:12px 0;border-bottom:1px solid var(--line)}
+summary{font-weight:650;cursor:pointer}
+code,pre{font:13px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+code{display:block;margin:5px 0 14px}
+pre{background:#e9eee8;padding:15px;max-height:390px;overflow:auto}
+.row{border-top:1px solid var(--line);padding:16px 0;text-decoration:none;color:inherit}
+.row:hover h3,.row:focus-visible h3{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.row:hover{background:#fffefa}
+.row>div:last-child{min-width:172px;text-align:right}
+.values{white-space:nowrap}
+[hidden]{display:none!important}
+@media(max-width:670px){
+main{padding:0 16px 26px}
+header,footer{font-size:10px;gap:8px}
+.intro{font-size:16px}
+.comparison{grid-template-columns:1fr;gap:6px;padding:16px}
+.comparison>div+div{padding:11px 0 0;border-left:0;border-top:1px solid var(--line)}
+.tools{padding:14px;gap:10px}
+.tools label{flex-basis:100%}
+.row{display:block}
+.row>div:last-child{display:flex;align-items:center;gap:8px;text-align:left;flex-wrap:wrap;margin-top:10px}
+h3{font-size:24px}
+.values{font-size:14px}
+}
+@media print{.tools{display:none}body{background:white}.sheet,details,.row{break-inside:avoid}}
+</style></head>
+<body><main>
+<header><a href="index.html"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+<path fill="#00675d" d="M0 0H8V8H0Z M10 0H18V8H10Z M20 0H28V8H20Z M0 10H8V18H0Z M10 10H18V18H10Z M0 20H8V28H0Z"/>
+<path fill="#86bba6" d="M20 10H28V18H20Z M10 20H18V28H10Z M20 20H28V28H20Z"/></svg>
+TADA Labs · Atlas</a><span>LAB-F01 / FRA-01 · v1</span></header>
+
+<div class="tag">URO-67 &nbsp; / &nbsp; Representation and recovery &nbsp; / &nbsp; Synthetic pilot</div>
+<h1>Does undoing a moving sum save space?</h1><p class="intro">The matching filter saved 70 bytes. A seven-term input cost 113 more and noise cost 205 more. The four frames grew by 251 bytes overall.</p>
+<div class="sheet">
+<div class="tools">
+<label for="case">Compare the cases<select id="case"><option value="0" data-a="810" data-b="1061" data-units="bytes" data-difference="251 more" data-outcome="higher" data-caption="Recorded · Four 256-byte observations including matched and mismatched kernels.">Primary comparison</option><option value="1" data-a="20" data-b="23" data-units="bytes" data-difference="3 more" data-outcome="higher" data-caption="Recorded · One synthetic case. Direct bytes versus exact integer inverse of an eight-tap moving sum, zero initial state.">constant</option><option value="2" data-a="264" data-b="194" data-units="bytes" data-difference="70 fewer" data-outcome="lower" data-caption="Recorded · One synthetic case. Direct bytes versus exact integer inverse of an eight-tap moving sum, zero initial state.">matched</option><option value="3" data-a="262" data-b="375" data-units="bytes" data-difference="113 more" data-outcome="higher" data-caption="Recorded · One synthetic case. Direct bytes versus exact integer inverse of an eight-tap moving sum, zero initial state.">mismatch</option><option value="4" data-a="264" data-b="469" data-units="bytes" data-difference="205 more" data-outcome="higher" data-caption="Recorded · One synthetic case. Direct bytes versus exact integer inverse of an eight-tap moving sum, zero initial state.">noise</option></select></label>
+<button id="limit" data-index="3">Try the limit</button>
+<button id="reset">Reset</button>
+</div>
+<div class="comparison" aria-live="polite" aria-atomic="true">
+<div><div class="bar"><span>A · Observed bytes</span><b id="a">810</b></div><div class="track" aria-hidden="true"><div id="abar" style="width:76.34307%"></div></div><div class="bar"><span>B · Invert an eight-term sum</span><b id="b">1,061</b></div><div class="track" aria-hidden="true"><div id="bbar" style="width:100.00000%"></div></div><div class="sub">Both bars start at zero. Shorter means lower cost.</div></div>
+<div><small>Change with B · <span id="units">bytes</span></small>
+<div id="difference" class="number higher">251 more</div>
+<p class="sub" id="caption">Recorded · Four 256-byte observations including matched and mismatched kernels.</p></div></div></div>
+<noscript><p>The primary result is shown. Enable JavaScript to switch cases.</p></noscript>
+<aside><small>Primary comparison · bytes</small>
+<p>A used <strong>810</strong> and B used <strong>1,061</strong>. Direct bytes versus exact integer inverse of an eight-tap moving sum, zero initial state.</p>
+<p class="sub">Four 256-byte observations including matched and mismatched kernels. This page compares saved results and labelled calculations. It does not run a new experiment.</p></aside>
+<section><small>01 &nbsp; / &nbsp; Mechanism</small><h2>What changes the outcome?</h2>
+<p>Subtracting consecutive observations removes the seven shared terms of an eight-term sum. Adding back the recovered value eight places earlier yields the next coefficient. With a mismatched filter the coefficients can leave the byte range and require two bytes each.</p><p><strong>Boundary.</strong> Truncated causal output. Forced inverse with wider coefficients if required. No blind recovery claim.</p>
+<p class="sub">Timings, energy and physical I/O are outside this record. A lower structural cost alone does not establish a faster system.</p></section>
+<section><small>02 &nbsp; / &nbsp; Reuse</small><h2>How to challenge this finding</h2>
+<p>Compare a paid choice of filter lengths with direct storage and first differences. Vary the initial boundary samples.</p>
+<p class="sub">Candidates for independent replay include LAB-F01, LAB-003. Withhold transfer if the same answers and benefit do not survive the receiving workload.</p>
+<p><a href="URO-101.html">URO-101 · How far should we difference a residual?</a></p></section>
+<section><small>03 &nbsp; / &nbsp; Evidence</small><h2>Replay URO-67</h2>
+<p>The four runs in A B B A order measured 810 · 1,061 · 1,061 · 810 bytes. Each pair repeated its structural cost and both methods produced the same verified answer.</p>
+<details><summary>Procedure and evidence identities</summary>
+<p>Use this edition of TADA-Labs on Linux with Python 3.12 and zlib 1.4. Run from the repository root while the technical research and qualification locks are available. No external corpus is required.</p>
+<code>python3 -B -S -m athena.atlas_replay --topic URO-67 --check</code>
+<p>To check the portable pages against the recorded inputs, run</p>
+<code>python3 -B -S docs/representation/build_uro.py --check</code>
+<p class="sub">SHA-256 · uro-v1 · URO-67. The study digest covers its sorted, compact UTF-8 JSON object, with non-ASCII characters preserved.</p>
+<small>Study</small><code>1564398b08c35e9f762ebe4c281e907382d8966503d8bd6a46adf02a1784718b</code>
+<small>Source and contract</small><code>c769aa8ca6c62e9166e9d6e88263b32232dd02ee3abfa527d325b5f9aa169f5c</code>
+<small>Verified answer</small><code>79ba2025efb453692af92d3740b079bd5c7ac8a1970ee6a27cdab460a629f6b3</code>
+<small>Evidence file</small><code>4a929f567c85d06167d43a9667f892aa05e3eb55b554b907be88b8f94a632ab5</code>
+<a href="evidence.json">All synthetic evidence</a></details>
+<details><summary>Recorded details and software identities</summary><pre>{
+  &quot;software&quot;: {
+    &quot;athena/atlas_algebra.py&quot;: {
+      &quot;bytes&quot;: 13029,
+      &quot;sha256&quot;: &quot;e8ef1b8671945696a8266f55f51882393c686f65df825af724a1b7b896ce57e8&quot;
+    },
+    &quot;athena/atlas_bits.py&quot;: {
+      &quot;bytes&quot;: 10572,
+      &quot;sha256&quot;: &quot;7d5f5fd43f785450fe3694e3545c0cc3873c6b9045b9e5f9f934c4eb5d76730c&quot;
+    },
+    &quot;athena/atlas_composition.py&quot;: {
+      &quot;bytes&quot;: 2615,
+      &quot;sha256&quot;: &quot;3f6f402d7dbd0618511eaa7b850f58faeffffbdde5c09e03a0e2b8f724a45eb3&quot;
+    },
+    &quot;athena/atlas_constants.py&quot;: {
+      &quot;bytes&quot;: 11197,
+      &quot;sha256&quot;: &quot;08a98e8395e86e545b779f81f5a9e809ceb6231206a47e32522a8f650ec35ee4&quot;
+    },
+    &quot;athena/atlas_radix.py&quot;: {
+      &quot;bytes&quot;: 15871,
+      &quot;sha256&quot;: &quot;287bece022346c01f0628baff57a0b2880a806d3254d3ef815c27c1918c1c70d&quot;
+    },
+    &quot;athena/atlas_replay.py&quot;: {
+      &quot;bytes&quot;: 5077,
+      &quot;sha256&quot;: &quot;4e65ef08bfcaa32de3ca81c4778649453acdf8c3bbfb369b563b84a026f8a469&quot;
+    },
+    &quot;athena/deep_dive_guard.py&quot;: {
+      &quot;bytes&quot;: 2118,
+      &quot;sha256&quot;: &quot;7c0665f04d2b01e9ad9fb669ac6ec3eefcad4f2abb5d724d9471e76da80db782&quot;
+    },
+    &quot;athena/next_phase.py&quot;: {
+      &quot;bytes&quot;: 22688,
+      &quot;sha256&quot;: &quot;457d3ba60a542a2bfcdef35f5e8c5da6e2beb1f030b8e1f36fc523399b8c8367&quot;
+    },
+    &quot;athena/phase_atlas.py&quot;: {
+      &quot;bytes&quot;: 3659,
+      &quot;sha256&quot;: &quot;abb13f8e75d74eb5092cf4619639fb370802dfbcc70cf1e540c80d76ee91a885&quot;
+    },
+    &quot;athena/phase_knowledge.py&quot;: {
+      &quot;bytes&quot;: 29825,
+      &quot;sha256&quot;: &quot;b08b0fb59947d061edf79fef6d414e0805f2f25d1ddddc38569fbbf78fb59a47&quot;
+    },
+    &quot;athena/uro_geometry.py&quot;: {
+      &quot;bytes&quot;: 12435,
+      &quot;sha256&quot;: &quot;17dd97620cafae0c8b62aa29c2ea432908bc53454c55e3d3ba76736bd53ba384&quot;
+    },
+    &quot;athena/uro_media.py&quot;: {
+      &quot;bytes&quot;: 10845,
+      &quot;sha256&quot;: &quot;fbd1f8e19d3a099bc4a42b78b99dbf18d305c54a7475ae0f62d1b8bc2c0f0947&quot;
+    },
+    &quot;athena/uro_operations.py&quot;: {
+      &quot;bytes&quot;: 13858,
+      &quot;sha256&quot;: &quot;310575519c2f90d407a9235baa72b4926592cf768fd341e6551ef559475a6c38&quot;
+    }
+  },
+  &quot;study&quot;: {
+    &quot;candidate&quot;: {
+      &quot;constant&quot;: {
+        &quot;coefficient_bytes&quot;: 1,
+        &quot;maximum&quot;: 41,
+        &quot;minimum&quot;: 0,
+        &quot;selector&quot;: 135,
+        &quot;stored_bytes&quot;: 23
+      },
+      &quot;matched&quot;: {
+        &quot;coefficient_bytes&quot;: 1,
+        &quot;maximum&quot;: 31,
+        &quot;minimum&quot;: 0,
+        &quot;selector&quot;: 135,
+        &quot;stored_bytes&quot;: 194
+      },
+      &quot;mismatch&quot;: {
+        &quot;coefficient_bytes&quot;: 2,
+        &quot;maximum&quot;: 94,
+        &quot;minimum&quot;: -71,
+        &quot;selector&quot;: 136,
+        &quot;stored_bytes&quot;: 375
+      },
+      &quot;noise&quot;: {
+        &quot;coefficient_bytes&quot;: 2,
+        &quot;maximum&quot;: 1163,
+        &quot;minimum&quot;: -967,
+        &quot;selector&quot;: 136,
+        &quot;stored_bytes&quot;: 469
+      }
+    },
+    &quot;contract&quot;: {
+      &quot;domain&quot;: &quot;Four 256-byte observations including matched and mismatched kernels.&quot;,
+      &quot;limits&quot;: &quot;Truncated causal output. Forced inverse with wider coefficients if required. No blind recovery claim.&quot;,
+      &quot;semantics&quot;: &quot;Direct bytes versus exact integer inverse of an eight-tap moving sum, zero initial state.&quot;
+    },
+    &quot;control&quot;: {
+      &quot;constant&quot;: {
+        &quot;coefficient_bytes&quot;: 1,
+        &quot;selector&quot;: 128,
+        &quot;stored_bytes&quot;: 20
+      },
+      &quot;matched&quot;: {
+        &quot;coefficient_bytes&quot;: 1,
+        &quot;selector&quot;: 0,
+        &quot;stored_bytes&quot;: 264
+      },
+      &quot;mismatch&quot;: {
+        &quot;coefficient_bytes&quot;: 1,
+        &quot;selector&quot;: 128,
+        &quot;stored_bytes&quot;: 262
+      },
+      &quot;noise&quot;: {
+        &quot;coefficient_bytes&quot;: 1,
+        &quot;selector&quot;: 0,
+        &quot;stored_bytes&quot;: 264
+      }
+    },
+    &quot;lower&quot;: false,
+    &quot;metric&quot;: &quot;Bs&quot;,
+    &quot;output_sha256&quot;: &quot;79ba2025efb453692af92d3740b079bd5c7ac8a1970ee6a27cdab460a629f6b3&quot;,
+    &quot;recipients&quot;: &quot;LAB-F01, LAB-003&quot;,
+    &quot;source_sha256&quot;: &quot;c769aa8ca6c62e9166e9d6e88263b32232dd02ee3abfa527d325b5f9aa169f5c&quot;,
+    &quot;title&quot;: &quot;Causal integer deconvolution&quot;,
+    &quot;values&quot;: [
+      810,
+      1061,
+      1061,
+      810
+    ]
+  }
+}</pre></details></section>
+<footer><span>28 Dec 2026 · Synthetic evidence</span><a href="index.html">All questions</a></footer>
+</main><script>"use strict";
+
+const cases = document.querySelector('#case');
+const el = id => document.getElementById(id);
+function change(index){
+  cases.selectedIndex = index;
+  const o = cases.options[index].dataset;
+  for (const side of ['a','b']){
+    el(side).textContent = Number(o[side]).toLocaleString('en-AU');
+    el(side+'bar').style.width = (100*o[side]/Math.max(1,o.a,o.b))+'%';
+  }
+  el('caption').textContent = o.caption;
+  el('difference').textContent = o.difference;
+  el('difference').className = 'number '+o.outcome;
+  el('units').textContent = o.units;
+}
+cases.addEventListener('change', () => change(cases.selectedIndex));
+el('reset').onclick = () => change(0);
+el('limit').onclick = () => change(Number(el('limit').dataset.index));
+change(0);
+</script></body></html>

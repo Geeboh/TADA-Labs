@@ -1,0 +1,1570 @@
+{
+  "order": "ABBA",
+  "profile": "uro-v1",
+  "scope": "Offline synthetic replay. Structural measurements only. No managed or production evidence.",
+  "software": {
+    "athena/atlas_algebra.py": {
+      "bytes": 13029,
+      "sha256": "e8ef1b8671945696a8266f55f51882393c686f65df825af724a1b7b896ce57e8"
+    },
+    "athena/atlas_bits.py": {
+      "bytes": 10572,
+      "sha256": "7d5f5fd43f785450fe3694e3545c0cc3873c6b9045b9e5f9f934c4eb5d76730c"
+    },
+    "athena/atlas_composition.py": {
+      "bytes": 2615,
+      "sha256": "3f6f402d7dbd0618511eaa7b850f58faeffffbdde5c09e03a0e2b8f724a45eb3"
+    },
+    "athena/atlas_constants.py": {
+      "bytes": 11197,
+      "sha256": "08a98e8395e86e545b779f81f5a9e809ceb6231206a47e32522a8f650ec35ee4"
+    },
+    "athena/atlas_radix.py": {
+      "bytes": 15871,
+      "sha256": "287bece022346c01f0628baff57a0b2880a806d3254d3ef815c27c1918c1c70d"
+    },
+    "athena/atlas_replay.py": {
+      "bytes": 5077,
+      "sha256": "4e65ef08bfcaa32de3ca81c4778649453acdf8c3bbfb369b563b84a026f8a469"
+    },
+    "athena/deep_dive_guard.py": {
+      "bytes": 2118,
+      "sha256": "7c0665f04d2b01e9ad9fb669ac6ec3eefcad4f2abb5d724d9471e76da80db782"
+    },
+    "athena/next_phase.py": {
+      "bytes": 22688,
+      "sha256": "457d3ba60a542a2bfcdef35f5e8c5da6e2beb1f030b8e1f36fc523399b8c8367"
+    },
+    "athena/phase_atlas.py": {
+      "bytes": 3659,
+      "sha256": "abb13f8e75d74eb5092cf4619639fb370802dfbcc70cf1e540c80d76ee91a885"
+    },
+    "athena/phase_knowledge.py": {
+      "bytes": 29825,
+      "sha256": "b08b0fb59947d061edf79fef6d414e0805f2f25d1ddddc38569fbbf78fb59a47"
+    },
+    "athena/uro_geometry.py": {
+      "bytes": 12435,
+      "sha256": "17dd97620cafae0c8b62aa29c2ea432908bc53454c55e3d3ba76736bd53ba384"
+    },
+    "athena/uro_media.py": {
+      "bytes": 10845,
+      "sha256": "fbd1f8e19d3a099bc4a42b78b99dbf18d305c54a7475ae0f62d1b8bc2c0f0947"
+    },
+    "athena/uro_operations.py": {
+      "bytes": 13858,
+      "sha256": "310575519c2f90d407a9235baa72b4926592cf768fd341e6551ef559475a6c38"
+    }
+  },
+  "studies": {
+    "URO-01": {
+      "candidate": {
+        "bytes": {
+          "curve": 26,
+          "noise": 520,
+          "ramp": 28,
+          "shuffled": 520
+        },
+        "raw": [
+          "shuffled",
+          "noise"
+        ]
+      },
+      "contract": {
+        "domain": "Four 512-byte streams, little-endian sample pairs.",
+        "limits": "Even lengths only. Synthetic PCM interpretation, no acoustic channel or FLAC claim.",
+        "semantics": "Second differences on bytes or 16-bit words, two zero initial values. Preserve all bits."
+      },
+      "control": {
+        "bytes": {
+          "curve": 520,
+          "noise": 520,
+          "ramp": 23,
+          "shuffled": 520
+        },
+        "raw": [
+          "curve",
+          "shuffled",
+          "noise"
+        ]
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "1064c7ef17893e643f9e73ec778b1bfe8a52113c4a6cbf76f4b606467b8ced37",
+      "recipients": "LAB-F01, LAB-001",
+      "source_sha256": "a0541a46d5682f5d3c93791c881f580f886a875278a76c78137a243f1aa0bd51",
+      "title": "Byte prediction versus 16-bit PCM prediction",
+      "values": [
+        1583,
+        1094,
+        1094,
+        1583
+      ]
+    },
+    "URO-03": {
+      "candidate": {
+        "bytes": {
+          "columns": 54,
+          "flat": 22,
+          "noise": 520,
+          "rows": 91
+        },
+        "raw": [
+          "noise"
+        ]
+      },
+      "contract": {
+        "domain": "Four byte rasters, 16 rows of 32 columns.",
+        "limits": "Fixed width in the profile. No real imagery, selection or PNG container.",
+        "semantics": "Subtract the previous byte or the byte one row above, with zero outside the stream."
+      },
+      "control": {
+        "bytes": {
+          "columns": 55,
+          "flat": 22,
+          "noise": 520,
+          "rows": 64
+        },
+        "raw": [
+          "noise"
+        ]
+      },
+      "lower": false,
+      "metric": "Bs",
+      "output_sha256": "f7d856e9c4c59a64c521684da8a5b80eec1ad6ee5ac634a66966f6cfaecbad94",
+      "recipients": "LAB-002, LAB-003",
+      "source_sha256": "3d6c156f005f07e60d545a411b3ca0f80801f4929cbceac6cd7bbd90947b36ca",
+      "title": "Image rows versus a linear predictor",
+      "values": [
+        661,
+        687,
+        687,
+        661
+      ]
+    },
+    "URO-04": {
+      "candidate": {
+        "bytes": {
+          "edited": 293,
+          "noise": 520,
+          "shift": 290,
+          "static": 289
+        },
+        "raw": [
+          "noise"
+        ]
+      },
+      "contract": {
+        "domain": "Four pairs of 256-byte frames, including an unrelated pair.",
+        "limits": "One global displacement per frame. The motion arm always pays one byte for its shift.",
+        "semantics": "Store frame one, then correct either zero motion or the best of 16 circular shifts."
+      },
+      "control": {
+        "bytes": {
+          "edited": 520,
+          "noise": 520,
+          "shift": 520,
+          "static": 289
+        },
+        "raw": [
+          "shift",
+          "edited",
+          "noise"
+        ]
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "c3a0a343137b625dbe0ecb989579af29e080a94d928dd8ef37a804a38308d5cd",
+      "recipients": "LAB-003, LAB-004",
+      "source_sha256": "a97019ff8b11aedba017e370c13737776e214e4d99b01a8c2595a2aaffb6729e",
+      "title": "Motion compensation with a paid reference",
+      "values": [
+        1849,
+        1392,
+        1392,
+        1849
+      ]
+    },
+    "URO-05": {
+      "candidate": {
+        "bytes": {
+          "aligned": 88,
+          "edited": 118,
+          "noise": 520,
+          "shift": 108
+        },
+        "raw": [
+          "noise"
+        ]
+      },
+      "contract": {
+        "domain": "Four banks of eight 64-byte cycles. The first cycle belongs to the packet.",
+        "limits": "No frequency estimation. All 64 phases are searched, including for unrelated cycles.",
+        "semantics": "Predict each later cycle from the first, with a fixed or individually priced phase."
+      },
+      "control": {
+        "bytes": {
+          "aligned": 88,
+          "edited": 520,
+          "noise": 520,
+          "shift": 520
+        },
+        "raw": [
+          "shift",
+          "edited",
+          "noise"
+        ]
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "9f8febe6a7e470f31b618b8188660c57bb4c0c4c4c28483db07cc8da243e77c4",
+      "recipients": "LAB-F01, FRA-01",
+      "source_sha256": "ef22c3d23ccd79bf64483a7d581b6d003a63f666b12ae056a25d52be47660c4d",
+      "title": "Share a waveform across phase offsets",
+      "values": [
+        1648,
+        834,
+        834,
+        1648
+      ]
+    },
+    "URO-101": {
+      "candidate": {
+        "cubic": {
+          "depth": 3,
+          "selector": 131,
+          "stored_bytes": 21,
+          "tried_bytes": [
+            264,
+            264,
+            155,
+            21,
+            23
+          ]
+        },
+        "impulses": {
+          "depth": 0,
+          "selector": 128,
+          "stored_bytes": 23,
+          "tried_bytes": [
+            23,
+            24,
+            26,
+            29,
+            31
+          ]
+        },
+        "noise": {
+          "depth": 0,
+          "selector": 0,
+          "stored_bytes": 264,
+          "tried_bytes": [
+            264,
+            264,
+            264,
+            264,
+            264
+          ]
+        },
+        "quadratic": {
+          "depth": 2,
+          "selector": 130,
+          "stored_bytes": 21,
+          "tried_bytes": [
+            153,
+            154,
+            21,
+            22,
+            22
+          ]
+        },
+        "ramp": {
+          "depth": 1,
+          "selector": 129,
+          "stored_bytes": 20,
+          "tried_bytes": [
+            264,
+            20,
+            21,
+            21,
+            21
+          ]
+        },
+        "step": {
+          "depth": 0,
+          "selector": 128,
+          "stored_bytes": 23,
+          "tried_bytes": [
+            23,
+            24,
+            25,
+            26,
+            27
+          ]
+        }
+      },
+      "contract": {
+        "domain": "Six synthetic 256-byte blocks including polynomial, step and independent noise controls.",
+        "limits": "Same raw or zlib choice at each depth. An expanded menu cannot worsen selected byte cost.",
+        "semantics": "Choose depth 0–1 or 0–4 of modular differences. Store every seed and encode the depth."
+      },
+      "control": {
+        "cubic": {
+          "depth": 0,
+          "selector": 0,
+          "stored_bytes": 264,
+          "tried_bytes": [
+            264,
+            264
+          ]
+        },
+        "impulses": {
+          "depth": 0,
+          "selector": 128,
+          "stored_bytes": 23,
+          "tried_bytes": [
+            23,
+            24
+          ]
+        },
+        "noise": {
+          "depth": 0,
+          "selector": 0,
+          "stored_bytes": 264,
+          "tried_bytes": [
+            264,
+            264
+          ]
+        },
+        "quadratic": {
+          "depth": 0,
+          "selector": 128,
+          "stored_bytes": 153,
+          "tried_bytes": [
+            153,
+            154
+          ]
+        },
+        "ramp": {
+          "depth": 1,
+          "selector": 129,
+          "stored_bytes": 20,
+          "tried_bytes": [
+            264,
+            20
+          ]
+        },
+        "step": {
+          "depth": 0,
+          "selector": 128,
+          "stored_bytes": 23,
+          "tried_bytes": [
+            23,
+            24
+          ]
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "0e8c1eb5508f83d3406e15352cc94d07acb73ce9f60647bf326a500d1d1375ab",
+      "recipients": "FRA-01, LAB-001",
+      "source_sha256": "40a95cec7c1275a27f2968e88540d16afe9d2636d2590b855f0b0d4e8ef91335",
+      "title": "Recursion beyond one differencing pass",
+      "values": [
+        747,
+        372,
+        372,
+        747
+      ]
+    },
+    "URO-116": {
+      "candidate": {
+        "degree_1": {
+          "depth": 1,
+          "selector": 129,
+          "stored_bytes": 23,
+          "tried_bytes": [
+            264,
+            23,
+            25,
+            26,
+            27
+          ]
+        },
+        "degree_2": {
+          "depth": 2,
+          "selector": 130,
+          "stored_bytes": 24,
+          "tried_bytes": [
+            264,
+            248,
+            24,
+            27,
+            28
+          ]
+        },
+        "degree_3": {
+          "depth": 3,
+          "selector": 131,
+          "stored_bytes": 26,
+          "tried_bytes": [
+            264,
+            264,
+            264,
+            26,
+            29
+          ]
+        },
+        "degree_4": {
+          "depth": 4,
+          "selector": 132,
+          "stored_bytes": 29,
+          "tried_bytes": [
+            259,
+            189,
+            188,
+            233,
+            29
+          ]
+        },
+        "noise": {
+          "depth": 0,
+          "selector": 0,
+          "stored_bytes": 264,
+          "tried_bytes": [
+            264,
+            264,
+            264,
+            264,
+            264
+          ]
+        },
+        "repeat": {
+          "depth": 1,
+          "selector": 129,
+          "stored_bytes": 23,
+          "tried_bytes": [
+            35,
+            23,
+            25,
+            26,
+            27
+          ]
+        }
+      },
+      "contract": {
+        "domain": "Four modular polynomials perturbed by period seven, a repeated ramp and fresh noise.",
+        "limits": "Compare search count too. The optimum is local to this menu.",
+        "semantics": "Stop on the first non-improvement or inspect all five fully framed residual depths."
+      },
+      "control": {
+        "degree_1": {
+          "depth": 1,
+          "selector": 129,
+          "stored_bytes": 23,
+          "tried_bytes": [
+            264,
+            23,
+            25
+          ]
+        },
+        "degree_2": {
+          "depth": 2,
+          "selector": 130,
+          "stored_bytes": 24,
+          "tried_bytes": [
+            264,
+            248,
+            24,
+            27
+          ]
+        },
+        "degree_3": {
+          "depth": 0,
+          "selector": 0,
+          "stored_bytes": 264,
+          "tried_bytes": [
+            264,
+            264
+          ]
+        },
+        "degree_4": {
+          "depth": 2,
+          "selector": 130,
+          "stored_bytes": 188,
+          "tried_bytes": [
+            259,
+            189,
+            188,
+            233
+          ]
+        },
+        "noise": {
+          "depth": 0,
+          "selector": 0,
+          "stored_bytes": 264,
+          "tried_bytes": [
+            264,
+            264
+          ]
+        },
+        "repeat": {
+          "depth": 1,
+          "selector": 129,
+          "stored_bytes": 23,
+          "tried_bytes": [
+            35,
+            23,
+            25
+          ]
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "44f53b44206363a9f4f93eecfc413e1e32d24a132282218df6965b190d36759a",
+      "recipients": "FRA-01, ATHENA-META",
+      "source_sha256": "fa89913527a236cf83def701da60cdef10d1ef68ff1e846dd510c4b5800bd6cd",
+      "title": "Greedy versus exhaustive stopping",
+      "values": [
+        786,
+        389,
+        389,
+        786
+      ]
+    },
+    "URO-121": {
+      "candidate": {
+        "affine": {
+          "scale": 3,
+          "selector": 137,
+          "stored_bytes": 292,
+          "tried_bytes": [
+            520,
+            522,
+            522,
+            292,
+            522
+          ]
+        },
+        "complement": {
+          "scale": 255,
+          "selector": 137,
+          "stored_bytes": 289,
+          "tried_bytes": [
+            520,
+            522,
+            522,
+            522,
+            289
+          ]
+        },
+        "duplicate": {
+          "scale": null,
+          "selector": 128,
+          "stored_bytes": 288,
+          "tried_bytes": [
+            288,
+            289,
+            522,
+            522,
+            522
+          ]
+        },
+        "noise": {
+          "scale": null,
+          "selector": 0,
+          "stored_bytes": 520,
+          "tried_bytes": [
+            520,
+            522,
+            522,
+            522,
+            522
+          ]
+        },
+        "odd_period": {
+          "scale": null,
+          "selector": 128,
+          "stored_bytes": 58,
+          "tried_bytes": [
+            58,
+            89,
+            89,
+            89,
+            89
+          ]
+        },
+        "ramp": {
+          "scale": null,
+          "selector": 128,
+          "stored_bytes": 290,
+          "tried_bytes": [
+            290,
+            291,
+            522,
+            425,
+            426
+          ]
+        }
+      },
+      "contract": {
+        "domain": "Six synthetic pairs of 256-byte channels including independent and duplicated controls.",
+        "limits": "Charge the first channel, scale, offset and residual. A missing reference prevents decoding.",
+        "semantics": "Direct pair versus also allowing a modulo-256 affine rule and correction from the first channel."
+      },
+      "control": {
+        "affine": {
+          "layout": "planar",
+          "selector": 0,
+          "stored_bytes": 520
+        },
+        "complement": {
+          "layout": "planar",
+          "selector": 0,
+          "stored_bytes": 520
+        },
+        "duplicate": {
+          "layout": "planar",
+          "selector": 128,
+          "stored_bytes": 288
+        },
+        "noise": {
+          "layout": "planar",
+          "selector": 0,
+          "stored_bytes": 520
+        },
+        "odd_period": {
+          "layout": "planar",
+          "selector": 128,
+          "stored_bytes": 58
+        },
+        "ramp": {
+          "layout": "planar",
+          "selector": 128,
+          "stored_bytes": 290
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "72bf5e73c7199b5229731008a661d48e1d41c8a48db29554c145caf211f868b7",
+      "recipients": "LAB-F01, FRA-01",
+      "source_sha256": "d80ffaed8d3df2bdb3f71058e5a1b12cdc91815f7bd3bbf8830ae7b33980742f",
+      "title": "An operation on a paid reference",
+      "values": [
+        2196,
+        1737,
+        1737,
+        2196
+      ]
+    },
+    "URO-123": {
+      "candidate": {
+        "affine": {
+          "layout": "lifting",
+          "selector": 10,
+          "stored_bytes": 520
+        },
+        "complement": {
+          "layout": "lifting",
+          "selector": 138,
+          "stored_bytes": 363
+        },
+        "duplicate": {
+          "layout": "lifting",
+          "selector": 138,
+          "stored_bytes": 287
+        },
+        "noise": {
+          "layout": "lifting",
+          "selector": 10,
+          "stored_bytes": 520
+        },
+        "odd_period": {
+          "layout": "lifting",
+          "selector": 138,
+          "stored_bytes": 88
+        },
+        "ramp": {
+          "layout": "lifting",
+          "selector": 138,
+          "stored_bytes": 289
+        }
+      },
+      "contract": {
+        "domain": "Six synthetic pairs of 256-byte channels including independent and duplicated controls.",
+        "limits": "Both channels preserved. Fixed transform before raw or zlib selection. Inspect per-pair losses.",
+        "semantics": "Planar channel pair versus modular midpoint and signed wrapped difference."
+      },
+      "control": {
+        "affine": {
+          "layout": "planar",
+          "selector": 0,
+          "stored_bytes": 520
+        },
+        "complement": {
+          "layout": "planar",
+          "selector": 0,
+          "stored_bytes": 520
+        },
+        "duplicate": {
+          "layout": "planar",
+          "selector": 128,
+          "stored_bytes": 288
+        },
+        "noise": {
+          "layout": "planar",
+          "selector": 0,
+          "stored_bytes": 520
+        },
+        "odd_period": {
+          "layout": "planar",
+          "selector": 128,
+          "stored_bytes": 58
+        },
+        "ramp": {
+          "layout": "planar",
+          "selector": 128,
+          "stored_bytes": 290
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "72bf5e73c7199b5229731008a661d48e1d41c8a48db29554c145caf211f868b7",
+      "recipients": "LAB-003",
+      "source_sha256": "414222d580fc2dfadb4f7ab8ef3e5166cf1ba62d2338576d25ea207b018c26f9",
+      "title": "Reversible lifting of two byte channels",
+      "values": [
+        2196,
+        2067,
+        2067,
+        2196
+      ]
+    },
+    "URO-124": {
+      "candidate": {
+        "affine": {
+          "layout": "zip",
+          "selector": 11,
+          "stored_bytes": 520
+        },
+        "complement": {
+          "layout": "zip",
+          "selector": 11,
+          "stored_bytes": 520
+        },
+        "duplicate": {
+          "layout": "zip",
+          "selector": 11,
+          "stored_bytes": 520
+        },
+        "noise": {
+          "layout": "zip",
+          "selector": 11,
+          "stored_bytes": 520
+        },
+        "odd_period": {
+          "layout": "zip",
+          "selector": 139,
+          "stored_bytes": 55
+        },
+        "ramp": {
+          "layout": "zip",
+          "selector": 11,
+          "stored_bytes": 520
+        }
+      },
+      "contract": {
+        "domain": "Six synthetic pairs of 256-byte channels including independent and duplicated controls.",
+        "limits": "Same samples and histograms as URO-123. No separate evidence of physical access or recovery.",
+        "semantics": "Planar channel pair versus alternating left and right bytes before raw or zlib selection."
+      },
+      "control": {
+        "affine": {
+          "layout": "planar",
+          "selector": 0,
+          "stored_bytes": 520
+        },
+        "complement": {
+          "layout": "planar",
+          "selector": 0,
+          "stored_bytes": 520
+        },
+        "duplicate": {
+          "layout": "planar",
+          "selector": 128,
+          "stored_bytes": 288
+        },
+        "noise": {
+          "layout": "planar",
+          "selector": 0,
+          "stored_bytes": 520
+        },
+        "odd_period": {
+          "layout": "planar",
+          "selector": 128,
+          "stored_bytes": 58
+        },
+        "ramp": {
+          "layout": "planar",
+          "selector": 128,
+          "stored_bytes": 290
+        }
+      },
+      "lower": false,
+      "metric": "Bs",
+      "output_sha256": "72bf5e73c7199b5229731008a661d48e1d41c8a48db29554c145caf211f868b7",
+      "recipients": "LAB-003, LAB-004",
+      "source_sha256": "3f2b57043402ce802d3e4f4f665bad3820b08530bbb92ee7ab060800ef81aa49",
+      "title": "Interleaving before entropy coding",
+      "values": [
+        2196,
+        2655,
+        2655,
+        2196
+      ]
+    },
+    "URO-13": {
+      "candidate": {
+        "coded_bytes": 32,
+        "failed": {
+          "1": 0,
+          "10": 23,
+          "2": 0,
+          "3": 0,
+          "4": 0,
+          "5": 0,
+          "6": 0,
+          "7": 0,
+          "8": 0,
+          "9": 24
+        },
+        "trials": 275
+      },
+      "contract": {
+        "domain": "Eight groups of three bytes plus XOR parity. All 275 linear bursts of length 1 to 10.",
+        "limits": "Intact layout description. No wrapping, unknown corruption or device independence assumed.",
+        "semantics": "Count failed whole-object recoveries for known erasures in group or column order."
+      },
+      "control": {
+        "coded_bytes": 32,
+        "failed": {
+          "1": 0,
+          "10": 23,
+          "2": 24,
+          "3": 30,
+          "4": 29,
+          "5": 28,
+          "6": 27,
+          "7": 26,
+          "8": 25,
+          "9": 24
+        },
+        "trials": 275
+      },
+      "lower": true,
+      "metric": "unrecovered",
+      "output_sha256": "a45c882848efff17aabe052e612417b560661861c0011924fea8019bdc3d5edd",
+      "recipients": "LAB-003, SISYPHUS",
+      "source_sha256": "490ff4731015ef970e50b77b7e81787533c9b3a639485051f87d7016fcc6717a",
+      "title": "Interleave parity groups against contiguous erasures",
+      "values": [
+        236,
+        47,
+        47,
+        236
+      ]
+    },
+    "URO-134": {
+      "candidate": {
+        "cubic": {
+          "read": 256,
+          "reread": 0,
+          "written": 0
+        },
+        "impulses": {
+          "read": 256,
+          "reread": 0,
+          "written": 0
+        },
+        "noise": {
+          "read": 256,
+          "reread": 0,
+          "written": 0
+        },
+        "quadratic": {
+          "read": 256,
+          "reread": 0,
+          "written": 0
+        },
+        "ramp": {
+          "read": 256,
+          "reread": 0,
+          "written": 0
+        },
+        "step": {
+          "read": 256,
+          "reread": 0,
+          "written": 0
+        }
+      },
+      "contract": {
+        "domain": "Modular first differences of six synthetic byte sequences.",
+        "limits": "Logical byte visits for the query only. Excludes verification, header parsing and scalar state. No I/O claim.",
+        "semantics": "Count samples at least 128 and sum them, with or without a materialised reconstruction."
+      },
+      "control": {
+        "cubic": {
+          "read": 256,
+          "reread": 256,
+          "written": 256
+        },
+        "impulses": {
+          "read": 256,
+          "reread": 256,
+          "written": 256
+        },
+        "noise": {
+          "read": 256,
+          "reread": 256,
+          "written": 256
+        },
+        "quadratic": {
+          "read": 256,
+          "reread": 256,
+          "written": 256
+        },
+        "ramp": {
+          "read": 256,
+          "reread": 256,
+          "written": 256
+        },
+        "step": {
+          "read": 256,
+          "reread": 256,
+          "written": 256
+        }
+      },
+      "lower": true,
+      "metric": "touched",
+      "output_sha256": "b13249bf3a72fd9e5967d1ef647becfd452c5125625326610a02d39882337ab5",
+      "recipients": "LAB-001, LAB-003",
+      "source_sha256": "c7f06e519f1422291a126ad91016de954b279dfbdf57880390bdc01067b08abe",
+      "title": "Fused reconstruction and aggregation",
+      "values": [
+        4608,
+        1536,
+        1536,
+        4608
+      ]
+    },
+    "URO-20": {
+      "candidate": {
+        "coded_bytes": 272,
+        "failed": [
+          [
+            "reader"
+          ],
+          [
+            "copy0",
+            "copy1"
+          ],
+          [
+            "copy0",
+            "xor"
+          ],
+          [
+            "copy0",
+            "reader"
+          ],
+          [
+            "copy1",
+            "delta"
+          ],
+          [
+            "copy1",
+            "reader"
+          ],
+          [
+            "delta",
+            "xor"
+          ],
+          [
+            "delta",
+            "reader"
+          ],
+          [
+            "xor",
+            "reader"
+          ]
+        ],
+        "trials": 15
+      },
+      "contract": {
+        "domain": "Two framed copies, five dependency failures singly and in pairs, 15 scenarios.",
+        "limits": "Both codecs pre-installed. Equal weight per fault set is a stress test, not a reliability forecast.",
+        "semantics": "Compare two delta copies with one delta and one XOR copy. Count complete read failures."
+      },
+      "control": {
+        "coded_bytes": 272,
+        "failed": [
+          [
+            "delta"
+          ],
+          [
+            "reader"
+          ],
+          [
+            "copy0",
+            "copy1"
+          ],
+          [
+            "copy0",
+            "delta"
+          ],
+          [
+            "copy0",
+            "reader"
+          ],
+          [
+            "copy1",
+            "delta"
+          ],
+          [
+            "copy1",
+            "reader"
+          ],
+          [
+            "delta",
+            "xor"
+          ],
+          [
+            "delta",
+            "reader"
+          ],
+          [
+            "xor",
+            "reader"
+          ]
+        ],
+        "trials": 15
+      },
+      "lower": true,
+      "metric": "unrecovered",
+      "output_sha256": "e6ca60e9fe139278d98f1bcde3a234e0dd4c852ca12153b93e96dbcdbda6f654",
+      "recipients": "LAB-004, PHOENIX, SISYPHUS",
+      "source_sha256": "7341e2cfe9678d505aebf5eff6459f8978e4975fadb296366f23358c7750b7e6",
+      "title": "Survive a missing decoder with two representations",
+      "values": [
+        10,
+        9,
+        9,
+        10
+      ]
+    },
+    "URO-26": {
+      "candidate": {
+        "poses": {
+          "bytes": 61,
+          "frames": 1,
+          "mode": 1
+        },
+        "repeats": {
+          "bytes": 61,
+          "frames": 1,
+          "mode": 1
+        },
+        "unrelated": {
+          "bytes": 297,
+          "frames": 1,
+          "mode": 1
+        }
+      },
+      "contract": {
+        "domain": "Three sets of 32 binary 8×8 tiles with transformed, identical or unrelated shapes.",
+        "limits": "Both force dictionary coding. A raw frame costs 264 bytes. No near matches or scaling.",
+        "semantics": "Local exact dictionary versus canonical dictionary and three pose bits per reference."
+      },
+      "control": {
+        "poses": {
+          "bytes": 285,
+          "frames": 1,
+          "mode": 0
+        },
+        "repeats": {
+          "bytes": 49,
+          "frames": 1,
+          "mode": 0
+        },
+        "unrelated": {
+          "bytes": 285,
+          "frames": 1,
+          "mode": 0
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "878874a9fabaa998b41d9c4cb5bf475cc82adb9b07a2bb722f199f4f6e9ff3fe",
+      "recipients": "LAB-F01, FRA-01, LAB-002",
+      "source_sha256": "2346813498caf035a33b65130b8a91174fa001dcce6617d0eb0cc455513db34b",
+      "title": "Dihedral reuse of binary shapes",
+      "values": [
+        619,
+        419,
+        419,
+        619
+      ]
+    },
+    "URO-27": {
+      "candidate": {
+        "alternating": {
+          "bytes": 528,
+          "frames": 1,
+          "mode": 1
+        },
+        "ring": {
+          "bytes": 64,
+          "frames": 1,
+          "mode": 1
+        },
+        "solid": {
+          "bytes": 40,
+          "frames": 1,
+          "mode": 1
+        },
+        "wedge": {
+          "bytes": 54,
+          "frames": 1,
+          "mode": 1
+        }
+      },
+      "contract": {
+        "domain": "Four 32×16 occupancy grids including a hole and an alternating grid.",
+        "limits": "Force boundaries even on fragmented rows. Starting state is empty on every row.",
+        "semantics": "Packed cells versus a row count and ordered toggle positions, one byte per field."
+      },
+      "control": {
+        "alternating": {
+          "bytes": 72,
+          "frames": 1,
+          "mode": 0
+        },
+        "ring": {
+          "bytes": 72,
+          "frames": 1,
+          "mode": 0
+        },
+        "solid": {
+          "bytes": 72,
+          "frames": 1,
+          "mode": 0
+        },
+        "wedge": {
+          "bytes": 72,
+          "frames": 1,
+          "mode": 0
+        }
+      },
+      "lower": false,
+      "metric": "Bs",
+      "output_sha256": "817285a10ed6d7172554778b77cf11fa8a1176a63cbfe6b2a5f29cf51c06e38b",
+      "recipients": "LAB-F01, LAB-002",
+      "source_sha256": "8d6b4333553a37321e12349d214ca343db94f76aed442781f0b322e0758f1af2",
+      "title": "Row boundaries versus occupied cells",
+      "values": [
+        288,
+        686,
+        686,
+        288
+      ]
+    },
+    "URO-41": {
+      "candidate": {
+        "noise": {
+          "bytes": 520,
+          "frames": 1,
+          "mode": 0
+        },
+        "period16": {
+          "bytes": 25,
+          "frames": 1,
+          "mode": 5
+        },
+        "period17": {
+          "bytes": 520,
+          "frames": 1,
+          "mode": 0
+        },
+        "ramp": {
+          "bytes": 138,
+          "frames": 1,
+          "mode": 1
+        }
+      },
+      "contract": {
+        "domain": "Four streams of 512 bytes, including a period outside the candidate set.",
+        "limits": "Price initial row and packed modular differences. No search time saving assumed.",
+        "semantics": "Previous byte versus any power-of-two vertical stride up to 256. Both allow raw."
+      },
+      "control": {
+        "noise": {
+          "bytes": 520,
+          "frames": 1,
+          "mode": 0
+        },
+        "period16": {
+          "bytes": 520,
+          "frames": 1,
+          "mode": 0
+        },
+        "period17": {
+          "bytes": 520,
+          "frames": 1,
+          "mode": 0
+        },
+        "ramp": {
+          "bytes": 138,
+          "frames": 1,
+          "mode": 1
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "27e54f960947e726e9cada062f7c583e6378e9e1126d7cf143f335fa12a89dbf",
+      "recipients": "FRA-01, LAB-003",
+      "source_sha256": "5c52d75b7dd5928524a9a641f54f6c33fc8ada3ac0b3c425b6b9ad0b19e5288c",
+      "title": "Folding a byte stream before prediction",
+      "values": [
+        1698,
+        1203,
+        1203,
+        1698
+      ]
+    },
+    "URO-61": {
+      "candidate": {
+        "aligned": {
+          "candidates": 455,
+          "cuts": [
+            16,
+            32,
+            64
+          ],
+          "selector": 6,
+          "stored_bytes": 19
+        },
+        "noise": {
+          "candidates": 455,
+          "cuts": [
+            16,
+            32,
+            48
+          ],
+          "selector": 6,
+          "stored_bytes": 275
+        },
+        "offset": {
+          "candidates": 455,
+          "cuts": [
+            16,
+            32,
+            48
+          ],
+          "selector": 6,
+          "stored_bytes": 19
+        },
+        "scattered": {
+          "candidates": 455,
+          "cuts": [
+            16,
+            80,
+            176
+          ],
+          "selector": 6,
+          "stored_bytes": 83
+        }
+      },
+      "contract": {
+        "domain": "Four 256-byte streams with aligned, displaced or absent transitions.",
+        "limits": "Three cut bytes charged only for adaptive partitions. Fixed four ranges, no entropy coding.",
+        "semantics": "Bit-pack four local ranges at fixed quarters or search all 455 partitions on a 16-byte grid."
+      },
+      "control": {
+        "aligned": {
+          "candidates": 1,
+          "cuts": [
+            64,
+            128,
+            192
+          ],
+          "selector": 5,
+          "stored_bytes": 16
+        },
+        "noise": {
+          "candidates": 1,
+          "cuts": [
+            64,
+            128,
+            192
+          ],
+          "selector": 5,
+          "stored_bytes": 272
+        },
+        "offset": {
+          "candidates": 1,
+          "cuts": [
+            64,
+            128,
+            192
+          ],
+          "selector": 5,
+          "stored_bytes": 56
+        },
+        "scattered": {
+          "candidates": 1,
+          "cuts": [
+            64,
+            128,
+            192
+          ],
+          "selector": 5,
+          "stored_bytes": 176
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "65bba8a8f452f5cd951fc9db4e237c1d5a6e1d384d0c99780f61b364f4857d65",
+      "recipients": "LAB-001, LAB-003",
+      "source_sha256": "f6ed7dcda8dec8722daabd87847ff1d7b707501f656fa6d41aacfd65435947f8",
+      "title": "Fixed versus adaptive change-point partitions",
+      "values": [
+        520,
+        396,
+        396,
+        520
+      ]
+    },
+    "URO-67": {
+      "candidate": {
+        "constant": {
+          "coefficient_bytes": 1,
+          "maximum": 41,
+          "minimum": 0,
+          "selector": 135,
+          "stored_bytes": 23
+        },
+        "matched": {
+          "coefficient_bytes": 1,
+          "maximum": 31,
+          "minimum": 0,
+          "selector": 135,
+          "stored_bytes": 194
+        },
+        "mismatch": {
+          "coefficient_bytes": 2,
+          "maximum": 94,
+          "minimum": -71,
+          "selector": 136,
+          "stored_bytes": 375
+        },
+        "noise": {
+          "coefficient_bytes": 2,
+          "maximum": 1163,
+          "minimum": -967,
+          "selector": 136,
+          "stored_bytes": 469
+        }
+      },
+      "contract": {
+        "domain": "Four 256-byte observations including matched and mismatched kernels.",
+        "limits": "Truncated causal output. Forced inverse with wider coefficients if required. No blind recovery claim.",
+        "semantics": "Direct bytes versus exact integer inverse of an eight-tap moving sum, zero initial state."
+      },
+      "control": {
+        "constant": {
+          "coefficient_bytes": 1,
+          "selector": 128,
+          "stored_bytes": 20
+        },
+        "matched": {
+          "coefficient_bytes": 1,
+          "selector": 0,
+          "stored_bytes": 264
+        },
+        "mismatch": {
+          "coefficient_bytes": 1,
+          "selector": 128,
+          "stored_bytes": 262
+        },
+        "noise": {
+          "coefficient_bytes": 1,
+          "selector": 0,
+          "stored_bytes": 264
+        }
+      },
+      "lower": false,
+      "metric": "Bs",
+      "output_sha256": "79ba2025efb453692af92d3740b079bd5c7ac8a1970ee6a27cdab460a629f6b3",
+      "recipients": "LAB-F01, LAB-003",
+      "source_sha256": "c769aa8ca6c62e9166e9d6e88263b32232dd02ee3abfa527d325b5f9aa169f5c",
+      "title": "Causal integer deconvolution",
+      "values": [
+        810,
+        1061,
+        1061,
+        810
+      ]
+    },
+    "URO-82": {
+      "candidate": {
+        "dense": {
+          "bytes": 744,
+          "frames": 31,
+          "mode": 2
+        },
+        "middle": {
+          "bytes": 7800,
+          "frames": 195,
+          "mode": 0
+        },
+        "sparse": {
+          "bytes": 744,
+          "frames": 31,
+          "mode": 1
+        }
+      },
+      "contract": {
+        "domain": "One 256-bit validity mask at each possible weight, equal weight per frame.",
+        "limits": "Eight-bit positions and one count byte. No sample payload, hidden values or missingness inference.",
+        "semantics": "Bitmap or positive positions versus also allowing negative positions. Exact masks only."
+      },
+      "control": {
+        "dense": {
+          "bytes": 1240,
+          "frames": 31,
+          "mode": 0
+        },
+        "middle": {
+          "bytes": 7800,
+          "frames": 195,
+          "mode": 0
+        },
+        "sparse": {
+          "bytes": 744,
+          "frames": 31,
+          "mode": 1
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "40c59c937a0290146809c697fd82b35c0ae57c0c69aeb869b17d1c26e4012a11",
+      "recipients": "LAB-001, LAB-002",
+      "source_sha256": "ddf8614c4bd42ab9d249b9f97f48c76f310a5a2337192ddcbcb99af3951c9b3b",
+      "title": "Adaptive mask polarity",
+      "values": [
+        9784,
+        9288,
+        9288,
+        9784
+      ]
+    },
+    "URO-89": {
+      "candidate": {
+        "bipartite": {
+          "bytes": 65,
+          "frames": 1,
+          "mode": 1
+        },
+        "complete": {
+          "bytes": 9,
+          "frames": 1,
+          "mode": 1
+        },
+        "isolates": {
+          "bytes": 51,
+          "frames": 1,
+          "mode": 1
+        },
+        "path": {
+          "bytes": 114,
+          "frames": 1,
+          "mode": 1
+        }
+      },
+      "contract": {
+        "domain": "Four simple undirected graphs with 16 labelled vertices, including isolates.",
+        "limits": "Both force one byte per listed pair. A packed upper triangle costs 23 framed bytes.",
+        "semantics": "List edges versus list missing edges. Recover every edge and compute degrees from the list."
+      },
+      "control": {
+        "bipartite": {
+          "bytes": 73,
+          "frames": 1,
+          "mode": 0
+        },
+        "complete": {
+          "bytes": 129,
+          "frames": 1,
+          "mode": 0
+        },
+        "isolates": {
+          "bytes": 87,
+          "frames": 1,
+          "mode": 0
+        },
+        "path": {
+          "bytes": 24,
+          "frames": 1,
+          "mode": 0
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "963928042458b9b6349e855e3514accb78044e3b7f3f3485040792d61fb6cacd",
+      "recipients": "LAB-F01, LAB-004",
+      "source_sha256": "8fb06d5948bbb7f6b8d49d7d3577ef21a237ec5beeef89bb64c6b536691e4f2d",
+      "title": "Missing edges of labelled graphs",
+      "values": [
+        313,
+        239,
+        239,
+        313
+      ]
+    },
+    "URO-95": {
+      "candidate": {
+        "reductions": {
+          "corners": 12,
+          "full": 512,
+          "row": 64,
+          "scattered": 200
+        }
+      },
+      "contract": {
+        "domain": "16×16 byte grid with a separate validity mask and four sets of requested centres.",
+        "limits": "Count reduction calls only. Compare eager evaluation to backwards demand propagation. Mask planning and memory costs are outside this count. Empty support stays distinct from valid zero.",
+        "semantics": "Exact clipped 3×3 valid sums and counts via horizontal then vertical reductions."
+      },
+      "control": {
+        "reductions": {
+          "corners": 512,
+          "full": 512,
+          "row": 512,
+          "scattered": 512
+        }
+      },
+      "lower": true,
+      "metric": "compute",
+      "output_sha256": "8cae6f5433c526ed7ed646733947354dc315ec6f6b02272ffa94935550613f89",
+      "recipients": "LAB-001, LAB-003",
+      "source_sha256": "5243beaf277af86c1f06aab62975e33427b01215c096f30b6e174c84f3f3c4a2",
+      "title": "Propagating masks through neighbourhood queries",
+      "values": [
+        2048,
+        788,
+        788,
+        2048
+      ]
+    }
+  },
+  "zlib": "1.4"
+}

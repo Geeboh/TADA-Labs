@@ -387,11 +387,12 @@ TADA Labs · Atlas</a><span>LAB-F01 / FRA-01 · v1</span></header>
 """
 
 
-def entry(key, row, evidence):
-    question, left, right, answer, why, next_test, limit, related = NOTES[key]
-    choices = cases(key, row)
+def entry(key, row, evidence, *, notes=NOTES, cases_for=cases, groups=GROUP, evidence_id=EVIDENCE,
+          builder="build.py", script=SCRIPT):
+    question, left, right, answer, why, next_test, limit, related = notes[key]
+    choices = cases_for(key, row)
     limit_index = [r[0] for r in choices].index(limit)
-    if not limit_index or len(choices) < 2 or related not in NOTES:
+    if not limit_index or len(choices) < 2 or related not in notes:
         raise ValueError("Incomplete interaction for " + key)
     options = []
     for i, (label, x, y, units, note) in enumerate(choices):
@@ -400,7 +401,7 @@ def entry(key, row, evidence):
                        f'data-caption="{escape(note)}">{escape(label)}</option>')
     _, a, b, unit, caption = choices[0]
     kind = outcome(a, b)
-    group = GROUP[key.split("-")[0]]
+    group = groups[key.split("-")[0]]
     values = " · ".join(f"{v:,}" for v in row["values"])
     replay = f"python3 -B -S -m athena.atlas_replay --topic {key} --check"
     study = digest(row)
@@ -434,19 +435,19 @@ def entry(key, row, evidence):
 <section><small>02 &nbsp; / &nbsp; Reuse</small><h2>How to challenge this finding</h2>
 <p>{escape(next_test)}</p>
 <p class="sub">Candidates for independent replay include {escape(row["recipients"])}. Withhold transfer if the same answers and benefit do not survive the receiving workload.</p>
-<p><a href="{related}.html">{related} · {escape(NOTES[related][0])}</a></p></section>
+<p><a href="{related}.html">{related} · {escape(notes[related][0])}</a></p></section>
 <section><small>03 &nbsp; / &nbsp; Evidence</small><h2>Replay {key}</h2>
 <p>The four runs in A B B A order measured {values} {unit}. Each pair repeated its structural cost and both methods produced the same verified answer.</p>
 <details><summary>Procedure and evidence identities</summary>
 <p>Use this edition of TADA-Labs on Linux with Python 3.12 and zlib {escape(evidence["zlib"])}. Run from the repository root while the technical research and qualification locks are available. No external corpus is required.</p>
 <code>{replay}</code>
 <p>To check the portable pages against the recorded inputs, run</p>
-<code>python3 -B -S docs/representation/build.py --check</code>
+<code>python3 -B -S docs/representation/{builder} --check</code>
 <p class="sub">SHA-256 · {escape(evidence["profile"])} · {key}. The study digest covers its sorted, compact UTF-8 JSON object, with non-ASCII characters preserved.</p>
 <small>Study</small><code>{study}</code>
 <small>Source and contract</small><code>{escape(row["source_sha256"])}</code>
 <small>Verified answer</small><code>{escape(row["output_sha256"])}</code>
-<small>Evidence file</small><code>{EVIDENCE}</code>
+<small>Evidence file</small><code>{evidence_id}</code>
 <a href="evidence.json">All synthetic evidence</a></details>
 <details><summary>Recorded details and software identities</summary><pre>{audit}</pre></details></section>"""
     record = dict(id=key, question=question, answer=answer, file=key+".html", group=group,
@@ -454,10 +455,12 @@ def entry(key, row, evidence):
                   limits=contract["limits"], next_test=next_test, recipients=row["recipients"],
                   related=[related], replay=replay, study_sha256=study, source_sha256=row["source_sha256"],
                   output_sha256=row["output_sha256"])
-    return record, page(question, body, SCRIPT)
+    return record, page(question, body, script)
 
 
-def index(records):
+def index(records, *, title="When does a representation pay?", edition="Offline edition 01",
+          intro="Change a bit, a base or an address. See when a saving disappears as the control gets stronger.",
+          example="Try overlap, RAD-09 or PHOENIX"):
     counts = Counter(r["outcome"] for r in records)
     rows = []
     for r in records:
@@ -468,13 +471,12 @@ def index(records):
 <h3>{escape(r['question'])}</h3><div class="sub">{escape(r['answer'])}</div></div>
 <div><small><mark class="{r['outcome']}">B {r['outcome']}</mark></small>
 <div class="values">{a:,} → {b:,}</div><div class="sub">{r['units']}</div></div></a>""")
-    title = "When does a representation pay?"
     body = f"""
-<div class="tag">20 questions &nbsp; / &nbsp; Offline edition 01</div>
+<div class="tag">{len(records)} questions &nbsp; / &nbsp; {escape(edition)}</div>
 <h1>{title}</h1>
-<p class="intro">Change a bit, a base or an address. See when a saving disappears as the control gets stronger. Each question compares an alternative B with a control A on synthetic inputs.</p>
+<p class="intro">{escape(intro)} Each question compares an alternative B with a control A on synthetic inputs.</p>
 <div class="sheet tools">
-<label for="search">Search questions and recipients<input type="search" id="search" placeholder="Try overlap, RAD-09 or PHOENIX"></label>
+<label for="search">Search questions and recipients<input type="search" id="search" placeholder="{escape(example)}"></label>
 <label for="outcome">Primary cost<select id="outcome"><option value="">All outcomes</option>
 <option value="lower">B lower ({counts['lower']})</option><option value="higher">B higher ({counts['higher']})</option>
 <option value="tied">Tied ({counts['tied']})</option></select></label><button id="reset">Reset</button></div>
@@ -526,20 +528,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Check the edition in memory without writing")
     args = parser.parse_args()
-    if FOLDER.is_symlink() or any(p.is_symlink() for p in FOLDER.iterdir()):
-        raise SystemExit("Refusing symlinks in the edition")
     check_register()
-    files = build((FOLDER/"evidence.json").read_bytes())
-    extra = {p.name for p in FOLDER.iterdir()} - files.keys() - {"evidence.json"}
+    render(FOLDER, build, args.check)
+
+
+def render(folder, build, check):
+    if folder.is_symlink() or any(p.is_symlink() for p in folder.iterdir()):
+        raise SystemExit("Refusing symlinks in the edition")
+    files = build((folder/"evidence.json").read_bytes())
+    extra = {p.name for p in folder.iterdir()} - files.keys() - {"evidence.json"}
     if extra:
         raise SystemExit("Unexpected entries in the edition: "+", ".join(sorted(extra)))
     stale = [name for name, body in files.items()
-             if not (FOLDER/name).is_file() or (FOLDER/name).read_bytes() != body]
-    if args.check and stale:
+             if not (folder/name).is_file() or (folder/name).read_bytes() != body]
+    if check and stale:
         raise SystemExit("Missing or stale files: "+", ".join(stale))
     for name in stale:
-        (FOLDER/name).write_bytes(files[name])
-    print(f"{len(NOTES)} portable questions verified, {len(stale)} files written")
+        (folder/name).write_bytes(files[name])
+    print(f"{len(files)-2} portable questions verified, {len(stale)} files written")
 
 
 if __name__ == "__main__":

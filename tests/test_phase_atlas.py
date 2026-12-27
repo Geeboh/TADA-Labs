@@ -18,9 +18,9 @@ class RepresentationStudies(unittest.TestCase):
                  "RAD-03","RAD-09","RAD-14"}
         equal = {"NUM-02","NUM-03"}
         higher = {"RAD-01","RAD-02","RAD-08","NUM-01","BIT-04","CON-02","CON-09"}
-        self.assertEqual(set(atlas.TOPICS),lower | higher | equal)
+        self.assertEqual(set(atlas.ORIGINAL_IDS),lower | higher | equal)
         self.assertEqual(atlas.TOPICS.keys(),atlas.CONTRACTS.keys())
-        for topic in atlas.TOPICS:
+        for topic in atlas.ORIGINAL_IDS:
             with self.subTest(topic=topic):
                 arms = [n.probe(topic, arm) for arm in "ABBA"]
                 d = n.compare(topic, arms)
