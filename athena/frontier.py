@@ -2,6 +2,7 @@
 import json
 import time
 
+from . import resilience
 from . import research, methods
 from .methods import LAB, LABS, OFFSET
 
@@ -88,6 +89,7 @@ def check_runtime(db):
     return runtime
 
 
+@resilience.transaction
 def commission(db, early=False):
     """Called at idle under the director lock or explicitly to seed an early study."""
     from . import ledger

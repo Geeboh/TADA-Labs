@@ -476,7 +476,7 @@ function render(s) {
   if (site) put($("publication"),site.enabled ? site.status+(site.checked ? " · checked "+utc(site.checked)+" UTC" : "") : "Automatic publication off");
   const running = s.active && s.mode === "running";
   put($("state"),running ? "Running" : s.mode === "paused" ? "Paused" :
-      s.active ? "Stopping" : s.mode === "stopped" ? "Stopped" : "Idle");
+      s.active ? "Stopping" : s.mode === "stopped" ? "Stopped" : "Interrupted · recovering");
   $("status").classList.toggle("running",running);
   put($("start"),s.mode === "paused" ? "Resume" : "Start");
   const sum = field => s.labs.reduce((n,l) => n+l[field],0);

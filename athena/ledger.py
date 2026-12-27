@@ -7,6 +7,7 @@ import time
 
 from . import research as r, interests, documentation, funding, trends, reflection, improvement, frontier, pages
 from .science import LABS
+from . import resilience
 from . import maintenance, exchange, fieldwork, highlights, rules, extraction
 from .workspace import PORTFOLIO, active, assigned_branch, portfolio
 
@@ -143,6 +144,7 @@ def incubate(db, source):
     event(db, f"Opened {lab} · {reason}")
 
 
+@resilience.transaction
 def control(db, change):
     def integer(key, high):
         v = change[key]
@@ -152,6 +154,7 @@ def control(db, change):
     if not isinstance(change, dict):
         raise ValueError("expected configuration object")
     with db:
+        db.execute("BEGIN IMMEDIATE")
         if set(change) == {"mode"} and change["mode"] in ("running", "paused", "stopped"):
             db.execute("UPDATE director SET mode=?", (change["mode"],))
         elif set(change) == {"slots", "seconds"}:
@@ -170,6 +173,7 @@ def control(db, change):
         event(db, "Control " + r.dump(change))
 
 
+@resilience.transaction
 def claim(db, allowed):
     """Least recently served first. Reserve space for the next heavy trial as others drain."""
     with db:
@@ -229,6 +233,7 @@ def claim(db, allowed):
             return dict(trial, revision=spec["revision"], seconds=cfg["seconds"], cost=cost, **payload)
 
 
+@resilience.transaction
 def finish(db, job, result):
     if (not isinstance(result, dict) or not {"lab", "case", "outcome", "measurements", "question",
             "finding", "next", "recipient", "cases"}.issubset(result)
@@ -244,6 +249,7 @@ def finish(db, job, result):
         # Replay outside the write transaction. Only the director can commit results.
         frontier.check(db, job["lab"], job["number"], result)
     with db:
+        db.execute("BEGIN IMMEDIATE")
         digest = r.digest(result)
         updated = db.execute("""UPDATE trials SET state='done',result=?,digest=?,finished=?
                               WHERE id=? AND state='running'""",
@@ -271,8 +277,10 @@ def finish(db, job, result):
               ("assigned " + ", ".join(children) if children else "no new neighbours"))
 
 
+@resilience.transaction
 def fail(db, job, error):
     with db:
+        db.execute("BEGIN IMMEDIATE")
         reflection.incident(db, job["lab"], job["id"], error)
         from subprocess import TimeoutExpired
         retry = isinstance(error, TimeoutExpired) and job["attempts"] < 1
@@ -281,8 +289,10 @@ def fail(db, job, error):
         event(db, f"{job['id']} failed · {str(error)[:300]}")
 
 
+@resilience.transaction
 def recover(db):
     with db:
+        db.execute("BEGIN IMMEDIATE")
         db.execute("UPDATE improvements SET decision='interrupted',reason='Retained prior policy' WHERE decision='running'")
         for lab, identity in db.execute("SELECT lab,id FROM trials WHERE state='running'"):
             reflection.incident(db, lab, identity, InterruptedError())
@@ -318,6 +328,8 @@ def records(db, identity=None, *, shortlist=None):
 def status(db, base):
     cfg = settings(db)
     response = dict(cfg, publication=pages.status(db, base), interests=interests.flags(db), active=active(base), labs=[], pending=0, accepted=0, rejected=0)
+    response["health"] = ("active" if response["active"] else
+                          "interrupted" if cfg["mode"] == "running" else "inactive")
     try:
         response["updates"] = maintenance.status(base)
     except (OSError, ValueError):

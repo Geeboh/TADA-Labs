@@ -26,7 +26,7 @@ Use `athena version` and `athena help` to inspect the local runtime. For a manua
 curl -fsSL https://raw.githubusercontent.com/Geeboh/TADA-Labs/main/athena-install | python3 - install --start
 ```
 
-The managed dashboard schedules its first check after 30 seconds and checks every 15 minutes while its own director is running. Foreground commands, bounded experiments, paused or stopped sessions and dashboards attached to another director never initiate a software upgrade. This is separate from both Pages publication and the improvement lab’s live scheduling adjustments.
+The managed dashboard schedules its first check after 30 seconds and checks every 15 minutes while research is requested and it owns the director session. Checks continue during automatic director recovery. Foreground commands, bounded experiments, paused or stopped sessions and dashboards attached to another director never initiate a software upgrade. This is separate from both Pages publication and the improvement lab’s live scheduling adjustments.
 
 1. A background process uses OMP GitGuard to fetch main from Geeboh/TADA-Labs. It checks for a descendant of the installed revision that changes ATHENA. Unattended activation requires a successful Offline LAB regression run for that exact main push. Changes to the pinned experiment engines require a separate compatibility decision.
 2. The updater stages a versioned runtime, runs the offline tests and checks the existing ledger and worktrees with read-only doctor. Labs keep working. Loss of connectivity, pending CI or failed checks leave the current runtime in place. A stop, pause, replacement session or opt-out during staging cancels activation.

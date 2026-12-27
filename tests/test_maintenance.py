@@ -53,6 +53,13 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual((self.versions / "previous").resolve(), self.current)
         self.assertEqual(m.status(self.base)["result"], "Installed and resumed")
 
+    def test_director_failure_does_not_prevent_corrective_release(self):
+        with patch.object(m.w, "active", return_value=False):
+            m.upgrade(self.base, self.session)
+        self.candidate.assert_called_once_with(self.base.parent.parent, OLD)
+        self.assertEqual(self.link.resolve(), self.target)
+        self.assertEqual(m.status(self.base)["result"], "Installed and resumed")
+
     def test_no_checks_after_opt_out_pause_stop_or_session_change(self):
         self.app["policy"](self.base, False)
         self.app["policy"](self.base, False)

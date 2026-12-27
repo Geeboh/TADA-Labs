@@ -92,7 +92,7 @@ def upgrade(base, session):
         return (session and session == read(base, "dashboard.session")
                 and link.is_symlink() and link.resolve() == current
                 and enabled(base) and not (base / "shutdown").exists()
-                and w.active(base) and running(base))
+                and running(base))
 
     if not eligible():
         return
