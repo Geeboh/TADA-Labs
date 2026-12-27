@@ -1,5 +1,6 @@
 """Bounded next-phase research. No live data, schema changes or automatic adoption."""
 import hashlib
+from itertools import zip_longest
 import json
 import math
 import os
@@ -13,7 +14,7 @@ import zlib
 
 from . import maintenance, memory_research, qualification_study as q, workspace as w
 from .deep_dive import _save_json
-from . import phase_database, phase_resources, phase_math, phase_storage, phase_knowledge
+from . import phase_database, phase_resources, phase_math, phase_storage, phase_knowledge, phase_atlas
 
 TOPICS = {
     "exact-reuse": ("CE", "Eliminate repeated exact computation", "compute", "STD-KTR-01: ATHENA, TADA"),
@@ -27,11 +28,23 @@ TOPICS = {
     "local-recovery": ("ER", "Eliminate unrelated recovery work", "touched", "SISYPHUS, PHOENIX"),
 }
 LEGACY_TOPICS = dict(TOPICS)
-EXTENSIONS = (phase_database, phase_math, phase_storage, phase_resources)
+EXTENSIONS = (phase_database, phase_math, phase_storage, phase_resources, phase_atlas)
 for module in EXTENSIONS:
     TOPICS.update(module.TOPICS)
-# DATA restart witnesses take precedence, then interleave fresh programme work.
-TOPICS = dict(phase_database.TOPICS) | TOPICS
+
+
+def _agenda():
+    # Preserve the order of pre-existing studies and insert one atlas study
+    # per other question, after the existing DATA restart witnesses.
+    old = [k for k in TOPICS if k not in phase_atlas.TOPICS and k not in phase_database.TOPICS]
+    fresh = list(phase_atlas.TOPICS)
+    if len(TOPICS) != len(LEGACY_TOPICS)+sum(len(m.TOPICS) for m in EXTENSIONS):
+        raise ValueError("Conflicting technical study IDs")
+    keys = [k for pair in zip_longest(fresh,old) for k in pair if k]
+    return dict(phase_database.TOPICS) | {k:TOPICS[k] for k in keys}
+
+
+TOPICS = _agenda()
 PROTOCOL = "next-phase-1"
 COSTS = ("Bs", "Bt", "Bio", "Tcpu", "Twall", "M", "E", "R")
 
@@ -174,10 +187,18 @@ def compare(topic, arms):
     try:
         if topic not in TOPICS or [a["arm"] for a in arms]!=list("ABBA"):
             return rejected("Incomplete matched comparison")
+        atlas = topic in phase_atlas.TOPICS
+        if atlas and not phase_atlas.consistent(topic, arms):
+            return rejected("Atlas contract or deterministic observation changed")
+        if not atlas and any(a.get("profile")==phase_atlas.PROFILE for a in arms):
+            return rejected("Mismatched atlas comparison")
+        work_keys = {"compute","touched"}
+        if TOPICS[topic][2]=="undetected":
+            work_keys.add("undetected")
         for a in arms:
             if a.get("protocol")!=PROTOCOL or a["checks"] is not True or any(not isinstance(a[k],str) or not re.fullmatch(r"[0-9a-f]{64}",a[k]) for k in ("source","output")):
                 return rejected("Integrity or applicability check failed")
-            if set(a["cost"])!=set(COSTS) or set(a["work"])!={"compute","touched"}:
+            if set(a["cost"])!=set(COSTS) or set(a["work"])!=work_keys:
                 return rejected("Invalid metrics")
             for v in list(a["cost"].values())+list(a["work"].values()):
                 if v is not None and (type(v) not in (int,float) or not math.isfinite(v) or v<0):
@@ -342,12 +363,27 @@ def dashboard(base,pin_status=None):
             "Awaiting revalidation" if lab else "Awaiting branch")
         pins[lab_id]=dict(pin=lab,status=status,verified_at=observed.get("time") if verified else None)
     for topic,(programme,title,metric,_) in TOPICS.items():
-        last=next((r for r in rows if r["topic"]==topic),{})
+        last=next((r for r in rows if r["topic"]==topic
+                   and (topic not in phase_atlas.TOPICS or r.get("revision")==w.ROOT.name)),{})
         lab_id=owner_lab(topic)
         status=pins.get(lab_id,{}).get("status","Pinned")
         disposition=("Supported pilot" if last.get("decision",{}).get("supported") else "Not supported / deferred") if last else "Queued"
         agenda.append(dict(topic=topic,programme=programme,title=title,metric=metric,
                            status=status if status!="Pinned" else disposition,latest=last.get("time"),reason=last.get("decision",{}).get("reason")))
+        if topic in phase_atlas.TOPICS:
+            # Keep the last per-topic cost visible after it ages out of the
+            # 16-study detail picker. Only display a validated matched result.
+            item = agenda[-1]
+            item["atlas"] = True
+            if last:
+                arms = last.get("arms", [])
+                checked = compare(topic,arms)
+                if "gain" in checked and checked == last["decision"]:
+                    item["values"] = [a["cost"].get(metric, a["work"].get(metric)) for a in arms[:2]]
+                    item["status"] = "Lower" if checked["gain"]>0 else "Higher" if checked["gain"]<0 else "Equal"
+                else:
+                    item["status"] = "Incomplete or inconsistent"
+                    item["reason"] = checked["reason"] if "gain" not in checked else "Recorded decision mismatch"
     progress=q.read_report(base/"next-phase-research"/"progress.json") or {}
     stamp=progress.get("time")
     if type(stamp) not in (int,float) or not 0<=time.time()-stamp<=120:
