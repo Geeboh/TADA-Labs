@@ -51,11 +51,23 @@ def connect(base):
 
 def initialize(base):
     db = connect(base)
-    db.execute("PRAGMA journal_mode=WAL")
-    db.executescript(SCHEMA + reflection.SCHEMA + improvement.SCHEMA + frontier.SCHEMA + pages.SCHEMA
-                     + exchange.SCHEMA + highlights.SCHEMA + rules.SCHEMA + extraction.SCHEMA + experiment.SCHEMA)
+    try:
+        db.execute("PRAGMA journal_mode=WAL")
+        _initialize(db)
+    except BaseException:
+        db.close()
+        raise
+    return db
+
+
+def _initialize(db):
+    # executescript commits any pending transaction before running the script.
+    # Start inside it so schema, seed rows and backfills have one durability boundary.
     slots = min(8, len(os.sched_getaffinity(0)))
     with db:
+        db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + reflection.SCHEMA + improvement.SCHEMA
+                         + frontier.SCHEMA + pages.SCHEMA + exchange.SCHEMA + highlights.SCHEMA
+                         + rules.SCHEMA + extraction.SCHEMA + experiment.SCHEMA)
         db.execute("INSERT OR IGNORE INTO director VALUES(1,'stopped',?,60,?)", (slots, r.engine()))
         for lab in ADAPTERS:
             db.execute("INSERT OR IGNORE INTO labs(lab,cap,enabled) VALUES(?,4,?)", (lab, lab in LABS))
@@ -66,7 +78,6 @@ def initialize(base):
         extraction.initialize(db)
         exchange.backfill(db)
         rules.backfill(db)
-    return db
 
 
 def settings(db):

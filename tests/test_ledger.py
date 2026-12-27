@@ -2,6 +2,7 @@
 from collections import Counter
 from contextlib import closing
 from pathlib import Path
+import sqlite3
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -24,6 +25,39 @@ class LedgerTests(unittest.TestCase):
         result = research.investigate(job["lab"], job["number"])
         research.verify(job["lab"], job["number"], result)
         ledger.finish(self.db, job, result)
+
+    def test_bootstrap_is_one_transaction_with_normal_durability(self):
+        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        db = self.enterContext(closing(ledger.connect(base)))
+        sync = db.execute("PRAGMA synchronous").fetchone()[0]
+        statements = []
+        db.set_trace_callback(lambda sql: statements.append(sql.strip().split()[0].upper()))
+        with patch.object(ledger, "connect", return_value=db):
+            self.assertIs(ledger.initialize(base), db)
+        self.assertEqual(statements.count("BEGIN"), 1)
+        self.assertEqual(statements.count("COMMIT"), 1)
+        self.assertLess(statements.index("BEGIN"), statements.index("CREATE"))
+        self.assertEqual(statements[-1], "COMMIT")
+        self.assertFalse(db.in_transaction)
+        self.assertEqual(db.execute("PRAGMA synchronous").fetchone()[0], sync)
+        self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+        self.assertEqual(db.execute("PRAGMA foreign_keys").fetchone()[0], 1)
+
+    def test_failed_setup_leaves_no_partial_schema_or_seed_changes(self):
+        for existing in (False, True):
+            base = self.base if existing else Path(self.enterContext(tempfile.TemporaryDirectory()))
+            with closing(ledger.connect(base)) as reader:
+                before = list(reader.iterdump())
+                def interrupted(db):
+                    db.execute("UPDATE trials SET review='interrupted'")
+                    raise RuntimeError("interrupted backfill")
+                with patch.object(ledger.rules, "backfill", interrupted):
+                    with self.assertRaisesRegex(RuntimeError, "interrupted backfill"):
+                        ledger.initialize(base)
+                self.assertEqual(list(reader.iterdump()), before)
+            with closing(ledger.initialize(base)) as recovered:
+                self.assertEqual(recovered.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                self.assertEqual(recovered.execute("SELECT count(*) FROM trials").fetchone()[0], 6)
 
     def test_adapters_have_distinct_branches_and_restart_preserves_unique_trials(self):
         branches = [workspace.PORTFOLIO[lab]["branch"] for lab in ledger.ADAPTERS]
