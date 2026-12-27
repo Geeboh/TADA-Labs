@@ -74,6 +74,12 @@ input[type=range]{display:block;width:100%;height:28px;margin:0;accent-color:var
 .branch{border-left:2px solid var(--line);padding:8px 0 8px 14px;margin-left:9px}
 .branch p{font-size:14px;margin:3px 0}
 .branch button{min-height:33px;margin:3px 0;padding:5px 12px}
+.dive-card{border-top:1px solid var(--line);padding:14px 0}
+.dive-card h4{margin:6px 0;font:normal 22px/1.3 Georgia,serif;overflow-wrap:anywhere}
+.dive-card .controls input,.dive-card .controls select{width:100%;min-width:0}
+.dive-card .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.dive-card button{white-space:normal}
+.dive-report{white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto}
 .kicker{font:normal 21px/1.3 Georgia,serif}
 @media(max-width:800px){.pair{grid-template-columns:minmax(0,1fr)}.panel{padding:16px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}#tabs{gap:0 16px}#tabs a{font-size:14px}.metrics>div{padding-left:10px}.controls{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))}}
 @media(max-width:450px){main{padding:0 12px 25px}.panel{padding:14px}.play{padding:14px}.legend{gap:2px 10px}#tabs{gap:0 13px}#tabs a{font-size:13px;padding:7px 0}.metrics>div{padding-left:7px}header{padding:14px 0}}
@@ -533,6 +539,94 @@ function metaView(root){
     panel("Scheduling experiments",note("Reservation policy version "+num(health.improvements?.version)),
       table("Scheduling studies",["Time","Trigger","Decision","Reason","Policy"],(health.improvements?.runs||[]).map(r=>[stamp(r.time),r.trigger,r.decision,r.reason,num(r.version)]),[1,3])));
 }
+const diveDrafts={},diveMessages={},divePending={},diveReports={};
+async function diveAction(item,action,draft){
+  if(divePending[item.id])return;
+  divePending[item.id]=true;
+  const payload={id:item.id,revision:item.revision,action};
+  if(action==="save"||action==="approve"){payload.settings=draft.settings;payload.mode=draft.mode}
+  diveMessages[item.id]="Saving…";draw();
+  try{
+    const response=await fetch("/api/deep-dives",{method:"POST",headers:{"Content-Type":"application/json","X-Athena":"__TOKEN__"},body:JSON.stringify(payload)});
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||"Control unavailable");
+    delete diveDrafts[item.id];
+    const d=data.research_department.deep_dives;
+    d.active=d.active.filter(r=>r.id!==item.id);
+    if(["Proposed","Approved","Running"].includes(result.opportunity.status))d.active.push(result.opportunity);
+    else{d.archive.unshift(result.opportunity);d.archived_total++}
+    diveMessages[item.id]=action==="approve"?"Approved · awaiting an independent research worker":"Saved";
+  }catch(error){diveMessages[item.id]=error.message||"Control failed; refresh and retry"}
+  finally{delete divePending[item.id];draw();update()}
+}
+function diveCard(item,d,archived=false){
+  const sc=item.scope||{},approved=item.approval?.settings;
+  const card=el("article","dive-card",row(el("span","tag",item.status),note(sc.labs?.join(" · ")||sc.lab||"")),
+    el("h4","",sc.question||"Science opportunity"),note(item.reason||""),
+    metrics([["Trials",num(sc.done)],["Positive",num(sc.positive)],["Negative",num(sc.negative)],["Finding families",num(sc.findings)]]),
+    el("p","sub","Evidence observed "+stamp(item.snapshot)+" UTC · Example: ",trial(sc.example)));
+  if(item.status!=="Proposed"){
+    if(approved)card.append(note("Approved model: "+approved.model+" · Ceiling: "+approved.max_model+" · USD "+num(approved.cost)+" threshold · "+duration(approved.seconds)));
+    if(item.detail)card.append(note(item.detail));
+    if(item.has_report){
+      const load=el("button","","Read deep-dive research proposal");
+      const output=el("p","dive-report",diveReports[item.id]||"");
+      load.onclick=async()=>{
+        load.disabled=true;
+        try{
+          const response=await fetch("/api/deep-dives/"+item.id,{cache:"no-store"});
+          const result=await response.json();
+          if(!response.ok)throw new Error(result.error||"Report unavailable");
+          diveReports[item.id]=result.report;output.textContent=result.report;
+        }catch(error){output.textContent=error.message||"Report unavailable"}
+        finally{load.disabled=false}
+      };
+      card.append(load,output);
+    }
+    if(item.status==="Approved"){
+      const deny=el("button","","Research denied");deny.onclick=()=>diveAction(item,"deny",null);deny.disabled=!!divePending[item.id];card.append(deny);
+    }
+    if(diveMessages[item.id])card.append(note(diveMessages[item.id]));
+    return card;
+  }
+  let draft=diveDrafts[item.id];
+  if(!draft)draft={settings:{...item.settings},mode:item.mode};
+  const mode=el("span","tag",draft.mode==="auto"?"Automatic defaults":"Manual settings");
+  const changed=()=>{draft.mode="manual";diveDrafts[item.id]=draft;mode.textContent="Manual settings"};
+  const modelInput=(key,label)=>{
+    const input=el("select");input.id="dive-"+item.id+"-"+key;
+    const choices=[...new Set([...(d.models||[]),draft.settings[key]])];
+    for(const model of choices)input.add(new Option(model.split("/").at(-1),model));
+    input.value=draft.settings[key];input.onchange=()=>{draft.settings[key]=input.value;changed()};
+    return el("label","",label,input);
+  };
+  const numberInput=(key,label,min,max,step)=>{
+    const input=el("input");input.type="number";input.min=min;input.max=max;input.step=step;input.id="dive-"+item.id+"-"+key;input.value=draft.settings[key];
+    input.oninput=()=>{draft.settings[key]=input.value===""?null:Number(input.value);changed()};
+    return el("label","",label,input);
+  };
+  const button=(label,action)=>{const n=el("button","",label);n.type="button";n.disabled=!!divePending[item.id];n.onclick=()=>diveAction(item,action,draft);return n};
+  card.append(row(mode,note("Defaults: "+item.defaults.model.split("/").at(-1)+" · USD "+num(item.defaults.cost)+" · "+duration(item.defaults.seconds))),
+    controls(modelInput("model","Model"),modelInput("max_model","Maximum model"),numberInput("cost","Spend threshold (USD)",.01,10,.01),numberInput("seconds","Maximum wall time (seconds)",15,3600,15)),
+    el("div","actions",button("Approve deep dive","approve"),button("Save settings","save"),button("Reset to auto","reset"),button("Research denied","deny")),
+    el("p","sub",diveMessages[item.id]||"No model request is made until approved."));
+  return card;
+}
+function deepDives(root,d){
+  const active=d.active||[],archive=d.archive||[];
+  const box=panel("Science deep-dive opportunities",
+    note("ATHENA identifies candidates from recorded findings, contrasting results and exhausted research sweeps. Optional higher-model investigations run only after approval."),
+    metrics([["Awaiting approval",num(active.filter(r=>r.status==="Proposed").length)],["Approved / running",num(active.filter(r=>r.status!=="Proposed").length)],["Archived",num(d.archived_total||0)]]),
+    el("aside","",el("strong","","Resource limits"),el("p","",d.cost_notice||""),el("p","",d.time_notice||"")),
+    ...active.map(r=>diveCard(r,d)));
+  if(!active.length)box.append(empty("No current deep-dive opportunities. ATHENA refreshes this list as new evidence arrives."));
+  root.append(box);
+  if(archive.length){
+    const picker=select("archiveDive","Archived opportunity",archive.map(r=>[r.id,(r.scope?.lab||"")+" · "+(r.scope?.question||"")+" · "+r.status]));
+    const item=archive.find(r=>r.id===choice.archiveDive)||archive[0];
+    root.append(panel("Deep-dive archive",controls(picker),diveCard(item,d,true),note("Denied, obsolete, expired and completed records are retained locally. The latest 100 are shown here.")));
+  }
+}
 function departmentResearchView(root){
   const d=data.research_department||{},b=d.database||{},agenda=b.agenda||[],studies=(b.studies||[]).slice().reverse();
   root.append(panel("ATHENA-RESEARCH",note("Technical and scientific methodology research. Engineering qualifies and implements source changes separately."),
@@ -555,6 +649,7 @@ function departmentResearchView(root){
         arms.map(a=>[a.arm,num(a.rows),num(a.elapsed,2),num(a.writer_seconds,2),num(a.retries),num(a.reader_p95_ms,2),
                      num(a.wal_bytes),num(a.checkpoint_frames),num(a.physical_write_bytes)]))));
   }
+  deepDives(root,d.deep_dives||{});
   root.append(panel("Research boundaries",note("All database experiments use disposable synthetic data. Claims remain limited to measured workloads. No database configuration, evidence store, research branch or production backend is changed by this department.")));
 }
 function engineeringView(root){

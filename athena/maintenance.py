@@ -58,8 +58,8 @@ class Scheduler:
     def __init__(self, base):
         self.base = base
         self.session = secrets.token_hex(16)
-        self.child = self.engineer = self.qualifier = self.storage = None
-        self.study_due = self.urgent_due = self.qualification_due = self.storage_due = 0
+        self.child = self.engineer = self.qualifier = self.storage = self.deep_diver = None
+        self.study_due = self.urgent_due = self.qualification_due = self.storage_due = self.deep_dive_due = 0
         self.due = time.monotonic() + 30
         write(base, "dashboard.session", self.session)
 
@@ -97,6 +97,17 @@ class Scheduler:
         if qualification_study.live(self.base,self.session):
             self.storage = subprocess.Popen(
                 [sys.executable,"-B","-S","-m","athena.research_department",self.session],
+                cwd=w.ROOT,stdin=subprocess.DEVNULL,start_new_session=True)
+
+    def deep_dive_tick(self):
+        now=time.monotonic()
+        if now<self.deep_dive_due or (self.deep_diver and self.deep_diver.poll() is None):
+            return
+        self.deep_dive_due=now+60
+        from . import deep_dive
+        if deep_dive.live(self.base,self.session):
+            self.deep_diver=subprocess.Popen(
+                [sys.executable,"-B","-S","-m","athena.deep_dive",self.session],
                 cwd=w.ROOT,stdin=subprocess.DEVNULL,start_new_session=True)
 
     def tick(self):
