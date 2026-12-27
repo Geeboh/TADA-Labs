@@ -551,8 +551,8 @@ function departmentResearchView(root){
       note(item.decision?.reason||"Awaiting comparison"),
       metrics([["Supported",item.decision?.supported?"Yes":"No"],["Observed gain",pct(item.decision?.gain)]]),
       bars(arms.map((a,i)=>[a.arm+" · "+(i+1),a.elapsed]),null,v=>val(v," s")),
-      table("Matched comparison",["Arm","Rows","Wall (s)","Retries","Reader p95 (ms)","WAL bytes","Checkpoint frames","Physical write bytes"],
-        arms.map(a=>[a.arm,num(a.rows),num(a.elapsed,2),num(a.retries),num(a.reader_p95_ms,2),
+      table("Matched comparison",["Arm","Rows","Wall (s)","Writer (s)","Retries","Reader p95 (ms)","WAL bytes","Checkpoint frames","Physical write bytes"],
+        arms.map(a=>[a.arm,num(a.rows),num(a.elapsed,2),num(a.writer_seconds,2),num(a.retries),num(a.reader_p95_ms,2),
                      num(a.wal_bytes),num(a.checkpoint_frames),num(a.physical_write_bytes)]))));
   }
   root.append(panel("Research boundaries",note("All database experiments use disposable synthetic data. Claims remain limited to measured workloads. No database configuration, evidence store, research branch or production backend is changed by this department.")));

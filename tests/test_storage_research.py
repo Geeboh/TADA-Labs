@@ -26,6 +26,7 @@ class StorageResearch(unittest.TestCase):
                     self.assertEqual(report["synchronous"],2)
                     self.assertEqual(report["journal_mode"],"wal")
                     self.assertGreater(report["elapsed"],0)
+                    self.assertGreater(report["writer_seconds"],0)
                     self.assertGreater(report["reader_p95_ms"],0)
                     if key=="batch":
                         self.assertEqual(report["commits"],32 if arm=="A" else 2)
@@ -37,7 +38,7 @@ class StorageResearch(unittest.TestCase):
 
     def test_compare_needs_complete_matching_and_repeatable_arms(self):
         def report(arm,value,digest="fixture"):
-            return dict(arm=arm,elapsed=value,reader_p95_ms=value,digest=digest,rows=16,
+            return dict(arm=arm,elapsed=value,writer_seconds=value,reader_p95_ms=value,digest=digest,rows=16,
                         synchronous=2,journal_mode="wal")
         arms = [report(arm,value) for arm,value in zip("ABBA",(10,5,5,10))]
         self.assertTrue(s.compare("batch",arms)["supported"])
@@ -52,6 +53,10 @@ class StorageResearch(unittest.TestCase):
         altered[2]["elapsed"]=11
         self.assertFalse(s.compare("batch",altered)["supported"])
         altered[2]["elapsed"]=13
+        altered[2]["writer_seconds"]=13
+        self.assertFalse(s.compare("index",altered)["supported"])
+        # A faster reader can mask a substantial regression in writer throughput.
+        altered = [dict(r,writer_seconds=v) for r,v in zip(arms,(1,5,5,1))]
         self.assertFalse(s.compare("index",altered)["supported"])
 
     def test_agenda_rotation_and_backend_capability_gates(self):
@@ -66,6 +71,8 @@ class StorageResearch(unittest.TestCase):
         self.assertEqual(s.due(self.base,now=11*s.DAY),"writers")
         self.assertEqual(s.dashboard(self.base)["agenda"][0]["status"],"Further research")
         self.assertNotIn("postgresql",[s.due(self.base,now=11*s.DAY)])
+        maintenance.write(folder,"progress.json",json.dumps(dict(time=time.time()-181,topic="batch")))
+        self.assertEqual(s.dashboard(self.base)["progress"],{})
 
     def test_worker_records_identical_arm_results_without_touching_live_ledger(self):
         # Deliberately private and unrelated payload: the research must not read

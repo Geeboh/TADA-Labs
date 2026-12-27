@@ -115,6 +115,7 @@ def probe(root, topic, arm, *, historical=HISTORICAL, new=NEW):
         mutex = threading.Lock()
         reading = threading.Event()
         writing = threading.Event()
+        write_start = [None]
         end = setup_end + LIMIT - 2
         physical_before = _io()
         cpu_before = time.process_time()
@@ -122,6 +123,7 @@ def probe(root, topic, arm, *, historical=HISTORICAL, new=NEW):
         def writer(offset):
             records = expected[historical+offset:historical+new:2]
             retries = commits = peak = 0
+            last_commit = None
             with closing(_connection(path, checkpoint, cache)) as db:
                 barrier.wait()
                 if not reading.wait(timeout=5):
@@ -136,6 +138,7 @@ def probe(root, topic, arm, *, historical=HISTORICAL, new=NEW):
                                     db.execute("BEGIN IMMEDIATE")
                                     db.executemany("INSERT INTO evidence VALUES(?,?,?,?)",records[start:start+batch])
                                 commits += 1
+                                last_commit = time.monotonic()
                                 writing.set()
                                 break
                             except sqlite3.OperationalError as error:
@@ -144,7 +147,7 @@ def probe(root, topic, arm, *, historical=HISTORICAL, new=NEW):
                                 retries += 1
                                 time.sleep(.002)
                     peak = max(peak,_wal_size(path))
-            return retries,commits,peak
+            return retries,commits,peak,last_commit
 
         def reader():
             latencies = []
@@ -155,6 +158,7 @@ def probe(root, topic, arm, *, historical=HISTORICAL, new=NEW):
                 db.execute("BEGIN")
                 if db.execute(query,(historical,0)).fetchone()!=references[0]:
                     raise ValueError("Initial historical query evidence changed")
+                write_start[0] = time.monotonic()
                 reading.set()
                 if not writing.wait(timeout=5):
                     raise TimeoutError("No writer committed during the reader snapshot")
@@ -181,7 +185,7 @@ def probe(root, topic, arm, *, historical=HISTORICAL, new=NEW):
         signature = _fingerprint(expected)
         if actual != signature or keeper.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise ValueError("Durable probe evidence mismatch")
-        return dict(elapsed=elapsed,setup_seconds=setup_end-setup_start,cpu_seconds=cpu,rows=new,retries=sum(r[0] for r in writes),
+        return dict(elapsed=elapsed,setup_seconds=setup_end-setup_start,cpu_seconds=cpu,writer_seconds=max(r[3] for r in writes)-write_start[0],rows=new,retries=sum(r[0] for r in writes),
                     commits=sum(r[1] for r in writes),reader_p95_ms=sorted(latencies)[math.ceil(.95*len(latencies))-1],
                     wal_bytes=wal_bytes,checkpoint_frames=frames[2],
                     physical_write_bytes=None if physical_before is None or physical_after is None else max(0,physical_after-physical_before),
@@ -236,12 +240,12 @@ def compare(topic, arms):
     except (KeyError,TypeError,ValueError):
         return dict(supported=False,reason="Invalid measured resource values")
     gains = [1-values[1]/values[0],1-values[2]/values[3]]
-    # A reader optimisation cannot materially slow concurrent science writes.
-    durations = [a.get("elapsed") for a in arms]
+    # A faster aggregate or reader result cannot conceal a slower writer.
+    durations = [a.get("writer_seconds") for a in arms]
     if any(type(v) not in (int,float) or not math.isfinite(v) or v<=0 for v in durations):
         return dict(supported=False,reason="Invalid write timing")
     write_ok = max(durations[1]/durations[0],durations[2]/durations[3])<=1.20
-    supported = min(gains)>=.10 and (metric=="elapsed" or write_ok)
+    supported = min(gains)>=.10 and write_ok
     return dict(supported=supported,reason="Repeatable synthetic improvement; qualifies for further engineering research only" if supported
                 else "No repeatable improvement without a material concurrent throughput penalty",
                 metric=metric,gain=min(gains),baseline=statistics.mean((values[0],values[3])),
@@ -261,6 +265,8 @@ def dashboard(base):
     studies = _records(base)
     parent = base/"storage-research"
     progress = qualification_study.read_report(parent/"progress.json") or {} if not parent.is_symlink() else {}
+    if (type(progress.get("time")) not in (int,float) or not 0 <= time.time()-progress["time"] < 180):
+        progress = {}
     agenda = []
     for key,title,hypothesis,metric in TOPICS:
         latest = next((r for r in studies if r.get("topic")==key),None)
@@ -273,7 +279,8 @@ def dashboard(base):
             reason = "Disposable concurrent probe"
         elif latest:
             decision = latest.get("decision",{})
-            state = "Further research" if decision.get("supported") else "Measured"
+            state = ("Further research" if decision.get("supported") else
+                     "Measured" if len(latest.get("arms",[]))==4 else "Deferred")
             reason = decision.get("reason","")
         else:
             state = "Queued"
