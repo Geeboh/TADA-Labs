@@ -1,4 +1,4 @@
-"""Exercise the dashboard's actual row ordering without a browser or third-party DOM."""
+"""Exercise the dashboard's live activity view and lab ordering without a browser or third-party DOM."""
 from pathlib import Path
 import shutil
 import subprocess

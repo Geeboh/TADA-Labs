@@ -88,7 +88,8 @@ def dashboard(base, args, shutdown):
         while not shutdown.is_set() and not (args.managed and (base / "shutdown").exists()):
             started = time.monotonic()
             try:
-                director.run(base, continuous=True, start=False, shutdown=shutdown, ready=ready)
+                director.run(base, continuous=True, start=False, shutdown=shutdown, ready=ready,
+                             session=scheduler.session if scheduler else None)
                 return
             except Exception as exc:
                 resilience.incident(base, "Director", exc)
@@ -175,7 +176,6 @@ def dashboard(base, args, shutdown):
                         try:
                             scheduler.engineering_tick()
                             scheduler.qualification_tick()
-                            scheduler.research_tick()
                             scheduler.deep_dive_tick()
                         except (OSError,ValueError,RuntimeError,sqlite3.Error) as exc:
                             resilience.incident(base,"Engineering scheduling",exc)

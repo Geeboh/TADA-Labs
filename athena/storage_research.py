@@ -347,7 +347,7 @@ def plan(base, now=None):
         status["next_at"]=daily_latest+DAY if daily_latest else now
         if burst_next is not None:
             status["next_at"]=min(status["next_at"],burst_next)
-    if records and now-latest<COOLDOWN and status["topic"]:
+    if status["mode"]=="contention" and records and now-latest<COOLDOWN and status["topic"]:
         status.update(topic=None,next_at=latest+COOLDOWN,reason=status["reason"]+" · cooldown")
     return status
 
@@ -439,7 +439,7 @@ def due(base,now=None):
     return min(times,key=times.get)
 
 
-def run(base,session,lock=None):
+def run(base,session,lock=None,*,request=None):
     if not qualification_study.live(base,session):
         return
     parent = w.private(base,"storage-research")
@@ -448,6 +448,8 @@ def run(base,session,lock=None):
         (parent/"progress.json").unlink(missing_ok=True)
     selection=plan(base)
     topic=selection["topic"]
+    if request and (topic,selection["mode"])!=(request["topic"],request["params"]["mode"]):
+        return
     accelerated=selection["mode"]!="daily"
     if accelerated and topic:
         try:
@@ -459,7 +461,7 @@ def run(base,session,lock=None):
             topic=None
             # A known smaller safe resource envelope may still permit the
             # ordinary daily comparison without consuming a sprint attempt.
-            if lock is not None and (ordinary:=due(base)):
+            if not request and lock is not None and (ordinary:=due(base)):
                 try:
                     sprint_resources(parent,smaller=True)
                     topic=ordinary
@@ -470,7 +472,7 @@ def run(base,session,lock=None):
     maintenance.write(parent,"schedule.json",json.dumps(dict(selection,time=time.time())))
     if not topic:
         return
-    started = time.time_ns()
+    started = request["stamp"] if request else time.time_ns()
     arms = []
     attempted=False
     decision = dict(supported=False,reason="Interrupted or failed probe")
@@ -498,6 +500,8 @@ def run(base,session,lock=None):
         from .deep_dive import _save_json
         row=dict(id=f"study-{started}",time=time.time(),revision=w.ROOT.name,topic=topic,
                  mode=selection["mode"],sqlite_version=sqlite3.sqlite_version,decision=decision,arms=arms)
+        if request:
+            row["claim"]=request["id"]
         if selection["mode"]=="sprint":
             row["campaign"]=CAMPAIGN
         if attempted:
@@ -505,7 +509,7 @@ def run(base,session,lock=None):
             if row.get("campaign")==CAMPAIGN:
                 _save_json(parent,"campaign.json",dict(campaign=CAMPAIGN,attempted=campaign(base,_records(base))))
         maintenance.write(parent,"schedule.json",json.dumps(dict(selection,time=time.time(),topic=None,
-                           reason=decision["reason"],next_at=row["time"]+(COOLDOWN if accelerated else DAY) if attempted else None)))
+                           reason=decision["reason"],next_at=row["time"]+{"sprint":0,"contention":COOLDOWN,"daily":DAY}[selection["mode"]] if attempted else None)))
         (parent/"progress.json").unlink(missing_ok=True)
 
 

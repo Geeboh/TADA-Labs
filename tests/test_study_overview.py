@@ -50,16 +50,16 @@ class StudyOverviewTests(unittest.TestCase):
             self.assertNotIn("/private/path", json.dumps(snap))
         self.assertEqual(list(self.base.iterdir()), [])
 
-    def test_current_revision_only_with_global_cooldown_and_daily_repeat(self):
+    def test_current_revision_only_without_global_delay_and_daily_repeat(self):
         self.record("BIT-02", 1.1, revision="other")
         self.record("data-index-recovery", 316)
         self.record("data-batch-recovery", 617)
         snap = view.overview(self.base)
         self.assertEqual(snap["next_topic"], "BIT-02")
-        self.assertEqual(snap["wait_seconds"], 299)
+        self.assertEqual(snap["wait_seconds"], 0)
         self.assertEqual(snap["latest"], {"topic":"data-index-recovery", "time":self.now-316})
         self.assertEqual(snap["atlas"][0]["status"], "Queued")
-        self.resources.assert_not_called()
+        self.resources.assert_called_once()
         # Unavailable branch work has no effect on the first daily repeat.
         for index, topic in enumerate(n.TOPICS):
             if not n.owner_lab(topic):

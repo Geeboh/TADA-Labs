@@ -338,11 +338,14 @@ def _save(folder,name,row):
     _save_json(folder,name,row)
 
 
-def run(base,session,lock):
+def run(base,session,lock,*,request=None):
     if not qualification_study.live(base,session) or not (topic:=due(base)):
         return
     parent=w.private(base,"memory-research")
-    identity=f"study-{time.time_ns()}"
+    if request and request["topic"]!=topic:
+        return
+    stamp = request["stamp"] if request else time.time_ns()
+    identity=f"study-{stamp}"
     arms=[]
     decision=dict(supported=False,reason="Probe interrupted or unavailable")
     supported=any(r["topic"]=="ram-fixtures" for r in evidence(base))
@@ -365,7 +368,8 @@ def run(base,session,lock):
             decision=compare(topic,arms)
     finally:
         _save(parent,identity+".json",dict(id=identity,time=time.time(),revision=w.ROOT.name,
-              topic=topic,arms=arms,decision=decision,standard="STD-MFE-01"))
+              topic=topic,arms=arms,decision=decision,standard="STD-MFE-01",
+              claim=request["id"] if request else None))
         (parent/"progress.json").unlink(missing_ok=True)
 
 

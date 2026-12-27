@@ -8,7 +8,7 @@ TADA Labs is an independent research, experimentation, and incubation project as
 
 [Public activity](https://geeboh.github.io/TADA-Labs/athena/) · [Reviewed trials](https://geeboh.github.io/TADA-Labs/athena/reviewed/) · [Run the director](docs/ATHENA.md) · [Try the first discoveries offline](docs/athena-library/index.html) · [Read the evidence](docs/ATHENA-IMPROVEMENT.md) · [OMP continuation](prompts/athena.md)
 
-ATHENA assigns falsifiable experiments to parallel workers in separate laboratory branches. Its Documentation Department maintains an interactive register. Evidence, user interests and historical results influence the next experiments. The live dashboard controls capacity, flags and lab activity. The [methods lab](docs/ATHENA.md#how-athena-develops-new-methods) invents and verifies new prediction rules and ways to challenge them, then sends successful pairs back to the labs. A separate improvement lab tests changes to future scheduling while research continues.
+ATHENA assigns falsifiable experiments to parallel workers in separate laboratory branches. Its Documentation Department maintains an interactive register. Evidence, user interests and historical results influence the next experiments. The [Research activity](docs/ATHENA.md#research-activity) view shows lab trials and managed studies together, with shared slot counts, follow-up questions and measured results. Idle laboratories collapse under the active controls. The [methods lab](docs/ATHENA.md#how-athena-develops-new-methods) invents and verifies new prediction rules and ways to challenge them, then sends successful pairs back to the labs. A separate improvement lab tests changes to future scheduling while research continues.
 
 The dashboard’s [Foundational Rules](docs/ATHENA.md#foundational-rules) page groups measured relationships by significance. Each entry gives the formula, practical implication, limits and supporting trials. The [relationship extraction lab](docs/ATHENA.md#relationship-extraction-lab) develops new ways to find patterns. Every admitted method revisits the entire trial history and keeps checking future measurements. Open a rule to explore the measured points, including counterexamples.
 
@@ -97,10 +97,10 @@ See [next-phase research programmes](docs/ATHENA-NEXT-PHASE.md) for computationa
 
 [Explore 20 synthetic comparisons offline](docs/representation/v1/index.html) · [Read the findings and 61 research questions](docs/ATHENA-REPRESENTATION.md) · [Reproduce the evidence](docs/ATHENA-REPRESENTATION.md#evidence-measurement-and-decision-rules)
 
-ATHENA-RESEARCH compares bit-aligned copies, signed and mixed radices, complex addressing, constant-derived dictionaries and recovery constraints. The register includes costs that increased or stayed equal. Installed studies use the managed research queue and show their own results under ATHENA Intelligence.
+ATHENA-RESEARCH compares bit-aligned copies, signed and mixed radices, complex addressing, constant-derived dictionaries and recovery constraints. The register includes costs that increased or stayed equal. The managed director uses the outcomes of the 20 original studies to [generate follow-up experiments](docs/ATHENA-RESEARCH.md#fra-01-representation-experiments). Search for a topic such as `BIT-02` in **Research activity** to follow its progress.
 
 ## Universal Representational Optimisation
 
 [Explore the 20 URO comparisons](docs/representation/uro/index.html) · [Find all 140 approved directions](docs/URO-REGISTER.md) · [Review measurements and limits](docs/ATHENA-URO.md)
 
-ATHENA tests alternative representations, including the cost of encoding one dataset as an operation on another. Open **Representation studies** for local progress or **ATHENA Intelligence → FRA-01** to compare results and filter the URO register.
+ATHENA tests alternative representations, including the cost of encoding one dataset as an operation on another. Filter **Research activity → Topics** by `URO` for local progress. Open **ATHENA Intelligence → FRA-01** to compare results and filter the URO register.

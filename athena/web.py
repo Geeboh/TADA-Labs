@@ -134,6 +134,16 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
                 try:
                     hold = _study_hold(base, study_scheduler() if study_scheduler else None)
                     summary = study_overview.overview(base)
+                    with closing(ledger.connect(base)) as db:
+                        db.execute("BEGIN")
+                        current = ledger.work_queue.summary(db)
+                    if current:
+                        # Project the same claims for clients using the original endpoint.
+                        first = next((j for j in current["upcoming"] if j["kind"]=="phase"),{})
+                        active = next((j for j in current["active"] if j["kind"]=="phase"),{})
+                        summary.update(next_topic=first.get("topic"), next_title=first.get("question",""),
+                            progress={k:active[k] for k in ("topic","step","total") if k in active},
+                            wait_seconds=0,deferred=current["hold"])
                     return self.reply(200, instance=instance, hold=hold, **summary)
                 except (OSError, ValueError, RuntimeError, sqlite3.Error, TypeError, KeyError, OverflowError):
                     return self.reply(503, error="Study status unavailable")
@@ -199,6 +209,10 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
                         else:
                             status = ledger.status(db, base)
                             status["instance"] = instance
+                            if status["research"]:
+                                hold = _study_hold(base,study_scheduler() if study_scheduler else None)
+                                if hold:
+                                    status["research"]["hold"] = hold
                     return self.reply(200, **status)
                 except (sqlite3.Error, ValueError, RuntimeError):
                     return self.reply(503, error="Director status unavailable")

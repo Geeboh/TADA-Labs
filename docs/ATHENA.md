@@ -32,9 +32,9 @@ The managed dashboard schedules its first check after 30 seconds and checks ever
 2. The updater stages a versioned runtime, runs the offline tests and checks the existing ledger and worktrees with read-only doctor. Labs keep working. Loss of connectivity, pending CI or failed checks leave the current runtime in place. A stop, pause, replacement session or opt-out during staging cancels activation.
 3. For an eligible build, ATHENA stops assigning work and lets current jobs finish. During the handover the dashboard briefly disconnects. The launcher switches versions and waits for the director to start on the same address. The new process uses the existing ledger, per-lab pauses, queue, flags and branch assignments. A failed startup triggers a restart of the previous version and holds that failed revision until a different build appears.
 
-The Activity panel and `athena updates` show the latest check. Use `athena version` for the installed commit. The local log is `.runtime/athena/dashboard.log`. Update choices are local to the host. Use `athena launch --no-auto-update` to opt out persistently or `athena launch --auto-update` to resume automatic checks. These switches work on a running managed dashboard without a restart. Explicit `--revision` pins and manual `rollback` also disable automatic checks so the selection persists.
+The **Director log** and `athena updates` show the latest check. Use `athena version` for the installed commit. The local log is `.runtime/athena/dashboard.log`. Update choices are local to the host. Use `athena launch --no-auto-update` to opt out persistently or `athena launch --auto-update` to resume automatic checks. These switches work on a running managed dashboard without a restart. Explicit `--revision` pins and manual `rollback` also disable automatic checks so the selection persists.
 
-[ATHENA-RESEARCH](ATHENA-RESEARCH.md) runs alongside the managed director and coordinates technical comparative research. Its first dedicated programme investigates database architecture and performance in disposable databases. Findings enter the local research register and can inform Engineering. [ATHENA-ENGINEERING](ATHENA-ENGINEERING.md) runs with managed automatic updates. It can use paid OMP calls and submit independently reviewed operational repairs to GitHub. Open **ATHENA Intelligence → Engineering** to follow candidates and **System health** for the latest update timings. See [host access and model costs](ATHENA-ENGINEERING.md#host-access-and-model-costs) before relying on unattended repair.
+The managed director schedules [ATHENA-RESEARCH](ATHENA-RESEARCH.md) comparisons and lab trials under the same slot limit. Findings enter the local research register and can inform Engineering. [ATHENA-ENGINEERING](ATHENA-ENGINEERING.md) runs with managed automatic updates. It can use paid OMP calls and submit independently reviewed operational repairs to GitHub. Open **ATHENA Intelligence → Engineering** to follow candidates and **System health** for the latest update timings. See [host access and model costs](ATHENA-ENGINEERING.md#host-access-and-model-costs) before relying on unattended repair.
 
 ## LAN dashboard
 
@@ -70,6 +70,23 @@ The limit counts assignments, including retries. A fresh ledger starts with two 
 
 To start the interactive director, run `python3 -m athena dashboard --start` and open the printed loopback URL. Use `--port 0` to pick a free port. Omit `--start` to inspect the ledger first. Keep the terminal open. Closing the browser leaves the process running. Ctrl+C drains work owned by that process. Keep this dashboard on a trusted local machine.
 
+## Research activity
+
+On the main dashboard, **Research activity** shows lab trials and managed studies together. The header combines overall lab counts with studies on the current build. **Peak** records the highest simultaneous slot use observed for that build. Several slots can belong to one worker.
+
+| View | What it shows |
+| --- | --- |
+| **Running** | Every active assignment, its question, elapsed time and slots. A comparison runs the control, candidate, candidate and control in sequence. |
+| **Queue** | One preview per waiting lab, upcoming comparisons and reasons for holds. |
+| **Results** | Recent outcomes, including control and candidate measurements with units. |
+| **Topics** | The initial comparison for each next-phase topic. Search `FRA-01` for the original 20 representation studies or `URO` for the 20 URO pilots. |
+
+Search by topic, lab or job ID within a view. Follow-ups show their parent ID, depth and parameters. Open **Laboratory controls → Idle labs** to adjust a quiet lab. Active and waiting labs stay visible.
+
+**To use a 48-slot host**, set **Slots** to 48 and choose **Apply limits**, or run `athena configure --slots 48`. Each managed comparison reserves one slot. Independent comparisons can fill all available slots alongside ordinary lab trials. A lab’s **Trial cap** applies to its trials. Pausing FRA-01 also holds new representation studies.
+
+**If the director is running with free slots**, check the reason above the activity list, queued work and lab pauses. A running director can exhaust a finite search. Missing pins, limited memory or disk, an update or an isolated timing study can also limit admissions. Check `athena version` and `athena updates`. Technical studies require the managed dashboard to own the director with automatic updates enabled. Use `athena launch --auto-update` to opt in. This also enables [managed Engineering](ATHENA-ENGINEERING.md#host-access-and-model-costs), which can incur model charges. A foreground or attached dashboard cannot start these studies.
+
 ## Run and steer the labs
 
 For a headless session run `python3 -m athena start --continuous`. When existing methods run out, ATHENA opens the methods lab automatically. It can also develop new methods while the remaining experiments continue. Use another terminal in the same checkout for controls.
@@ -78,8 +95,8 @@ For a headless session run `python3 -m athena start --continuous`. When existing
 | --- | --- |
 | `lab list` or `lab inspect LAB-001` | Inspect the portfolio or a worker pool. |
 | `configure --slots 8 --seconds 60` | Set the global slot cap and timeout for new workers. |
-| `lab scale FRA-01 --workers 4` | Set the lab’s slot cap. A heavy task can consume several slots. |
-| `lab pause FRA-01` or `lab resume FRA-01` | Change admission for that lab. Existing workers finish. |
+| `lab scale FRA-01 --workers 4` | Set the lab’s trial slot cap. A heavy trial can consume several slots. |
+| `lab pause FRA-01` or `lab resume FRA-01` | Hold or resume new FRA-01 trials and representation studies. Existing workers finish. |
 | `flag "row alignment" --level 3` | Prioritise a topic. Levels 1–3 increase preference. Level 0 clears it. |
 | `pause`, `resume`, `stop` | Pause admissions, resume them or drain and exit. With no active director, resume starts continuous work. |
 | `methods` | Inspect search status, recent formulas, decisions and completed recipient trials. |
@@ -89,7 +106,7 @@ For a headless session run `python3 -m athena start --continuous`. When existing
 
 Live controls use a separate, cross-process priority admission gate on the same durable ledger. A pending control stops new cooperating write contexts from entering, lets already-started writes finish, and retries the complete transaction for up to 20 seconds of lock admission. Ordinary research retry policy, WAL durability, running trial identities and read-only dashboard access are unchanged. The configure CLI uses the same control transaction without rerunning schema setup on an existing store. A write held by a noncooperating process or a damaged database cannot be preempted; the dashboard reports an unsuccessful control honestly, leaves the requested change unapplied, and records operational diagnostics for Engineering. No forceful cancellation or durability relaxation is used.
 
-Initial global capacity is the smaller of eight slots and the available CPU affinity count. Each lab starts with four slots. Worker processes have a 256 MiB address-space limit. Admissions pause below 512 MiB free disk space. Allow additional space for worktrees, evidence and library builds.
+Initial global capacity is the smaller of eight slots and the available CPU affinity count. Each lab starts with a trial cap of four slots. Trial workers and [representation study](ATHENA-RESEARCH.md#fra-01-representation-experiments) arms have a 256 MiB address-space limit. Timed benchmarks have their own resource checks. Admissions pause below 512 MiB free disk space. Allow additional space for worktrees, evidence and library builds.
 
 Stars and topic preferences influence queue order and can accelerate an investigation once evidence exists. Every fifth ordinary lab admission favours older work. **Funding** means additional scheduling turns within existing limits. The last twelve completed or failed trials inform the allocation. A lab needs at least six trials and 80% usable evidence to qualify. Completed trials count until rejected. Distinct outcomes, recipient tests and accepted findings can earn up to 25% or 50% more turns. The higher tier requires two accepted results. No money changes hands.
 

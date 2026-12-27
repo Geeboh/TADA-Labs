@@ -1,10 +1,14 @@
-"""Commission a methods lab when real work runs out and admit reproducible recipes."""
+"""Commission one methods search at a time and pipeline its recipient checks."""
 import json
 import time
 
 from . import resilience
 from . import research, methods
 from .methods import LAB, LABS, OFFSET
+
+# Every admission must install all three checks, even for a paused recipient.
+# Leave room to drain a temporarily unavailable lab without growing its queue forever.
+HELD_LIMIT = 64
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS method_rounds (
@@ -40,11 +44,11 @@ def _parents(db):
 
 def _saturated(db):
     """More parameter combinations may remain after every legacy protocol has run."""
-    # The threshold separates searches when legacy work is still in flight.
+    # Coverage opens the search. Later searches depend on new probes and the
+    # recipient backlog, not a fresh quota of unrelated parameter sweeps.
     count = db.execute("""SELECT count(*) FROM (SELECT 1 FROM trials
         WHERE state='done' AND number<? AND review!='rejected' AND lab NOT GLOB 'FIELD-*'
-        AND finished>coalesce((SELECT max(started) FROM trials WHERE lab=?),0)
-        LIMIT 96)""", (OFFSET, LAB)).fetchone()[0]
+        LIMIT 96)""", (OFFSET,)).fetchone()[0]
     if count < 96:
         return False
     for lab in LABS:
@@ -61,24 +65,36 @@ def _status(db, early=False):
     lab = db.execute("SELECT paused,blocked FROM labs WHERE lab=?", (LAB,)).fetchone()
     if lab["paused"] or lab["blocked"]:
         return "Methods lab paused" if lab["paused"] else "Methods lab blocked"
-    if db.execute("SELECT 1 FROM trials WHERE state IN ('running','queued') AND number>?", (OFFSET,)).fetchone():
-        return "Method generation or recipient tests outstanding"
-    outstanding = db.execute("SELECT 1 FROM trials WHERE state IN ('running','queued')").fetchone()
+    if db.execute("SELECT 1 FROM trials WHERE lab=? AND state IN ('running','queued')", (LAB,)).fetchone():
+        return "Method generation outstanding"
+    recipients = db.execute("""SELECT lab,cap,enabled AND NOT paused AND blocked='' ready,
+            (SELECT count(*) FROM trials t WHERE t.lab=l.lab AND number>?
+                AND state IN ('running','queued')) pending
+        FROM labs l WHERE lab IN (?,?,?)""", (OFFSET, *LABS)).fetchall()
+    if not any(r["ready"] for r in recipients):
+        return "Waiting for a recipient"
+    for recipient in recipients:
+        # An explicit early study still runs as a single complete round.
+        if early and recipient["pending"]:
+            return "Method recipient tests outstanding"
+        limit = 2 * recipient["cap"] if recipient["ready"] else HELD_LIMIT
+        if recipient["pending"] >= limit:
+            return f"Waiting for {recipient['lab']} to clear recipient checks"
+    outstanding = db.execute("""SELECT 1 FROM trials JOIN labs USING(lab)
+        WHERE number<=? AND state IN ('running','queued')
+            AND enabled AND NOT paused AND blocked='' LIMIT 1""", (OFFSET,)).fetchone()
     if not early:
         if outstanding and not _saturated(db):
             return "Existing research outstanding"
         if not db.execute("SELECT 1 FROM trials WHERE state='done' AND lab!=?", (LAB,)).fetchone():
             return "Waiting for completed research"
-    if not db.execute("""SELECT 1 FROM labs WHERE enabled AND NOT paused AND blocked=''
-                      AND lab IN (?,?,?)""", LABS).fetchone():
-        return "Waiting for a recipient"
-    # Back off unsuccessful searches, but keep exploring without operator input.
-    last = db.execute("""SELECT state,finished,started,json_extract(result,'$.decision') decision
+    # A measured decline has already added novel signatures to the replay
+    # ledger. Only a failed worker or a search with no new probes needs backoff.
+    last = db.execute("""SELECT state,finished,started,json_array_length(result,'$.measurements') tested
         FROM trials WHERE lab=? ORDER BY number DESC LIMIT 1""", (LAB,)).fetchone()
-    if last and last["decision"] != "admitted":
-        delay = 60 if last["state"] == "failed" else 5
-        if time.time() - (last["finished"] or last["started"] or 0) < delay:
-            return "Cooling down before retry"
+    if last and (last["state"] == "failed" or not last["tested"]):
+        if time.time() - (last["finished"] or last["started"] or 0) < 60:
+            return "Retry pending after failed or empty search"
     return "Methods covered" if outstanding and not early else "Ready to develop"
 
 
@@ -91,7 +107,7 @@ def check_runtime(db):
 
 @resilience.transaction
 def commission(db, early=False):
-    """Called at idle under the director lock or explicitly to seed an early study."""
+    """Freeze search inputs atomically, including any current transfer scores."""
     from . import ledger
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -109,7 +125,7 @@ def commission(db, early=False):
         prior = db.execute("SELECT coalesce(max(seq),0) FROM method_probes").fetchone()[0]
         parents = _parents(db)
         db.execute("UPDATE labs SET enabled=1 WHERE lab=?", (LAB,))
-        why = "Early methods study." if early else "All current experiments exhausted."
+        why = "Early methods study." if early else "No runnable built-in cases remain."
         if status == "Methods covered":
             why = "All built-in protocols have evidence. Continue the remaining cases in parallel."
         identity = ledger.enqueue(db, LAB, number, parents[0]["id"] if parents else None, why, 10,

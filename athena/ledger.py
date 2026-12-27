@@ -8,7 +8,7 @@ import time
 from . import research as r, interests, documentation, funding, trends, reflection, improvement, frontier, pages
 from .science import LABS
 from . import resilience, experiment, operating_policy
-from . import maintenance, exchange, fieldwork, highlights, rules, extraction
+from . import work_queue, maintenance, exchange, fieldwork, highlights, rules, extraction
 from .workspace import PORTFOLIO, active, assigned_branch, portfolio
 
 ADAPTERS = tuple(k for k, v in PORTFOLIO.items() if v["mode"] in ("active", "eligible"))
@@ -67,7 +67,7 @@ def _initialize(db):
     slots = min(8, len(os.sched_getaffinity(0)))
     with db:
         db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + reflection.SCHEMA + improvement.SCHEMA
-                         + frontier.SCHEMA + pages.SCHEMA + exchange.SCHEMA + highlights.SCHEMA
+                         + work_queue.SCHEMA + frontier.SCHEMA + pages.SCHEMA + exchange.SCHEMA + highlights.SCHEMA
                          + rules.SCHEMA + extraction.SCHEMA + experiment.SCHEMA)
         db.execute("INSERT OR IGNORE INTO director VALUES(1,'stopped',?,60,?)", (slots, r.engine()))
         for lab in ADAPTERS:
@@ -196,7 +196,7 @@ def claim(db, allowed, plan=None):
         if cfg["mode"] != "running":
             return None
         used = dict(db.execute("SELECT lab,sum(allocated) FROM trials WHERE state='running' GROUP BY lab"))
-        free = cfg["slots"] - sum(used.values())
+        free = cfg["slots"] - sum(used.values()) - work_queue.occupied(db)
         if free < 1:
             return None
         for spec in db.execute("""SELECT *, (SELECT coalesce(max(bonus),0) FROM trials
@@ -267,6 +267,7 @@ def claim(db, allowed, plan=None):
                            FROM trials WHERE id=?""", (trial["id"],))
             db.execute("""UPDATE trials SET state='running',attempts=attempts+1,allocated=?,started=?,finished=NULL,revision=?,error=''
                        WHERE id=?""", (cost, time.time(), spec["revision"], trial["id"]))
+            work_queue.record_peak(db, cfg["slots"]-free+cost)
             return dict(trial, revision=spec["revision"], seconds=cfg["seconds"], cost=cost, **payload)
 
 
@@ -371,6 +372,7 @@ def status(db, base):
         response["updates"] = maintenance.status(base)
     except (OSError, ValueError):
         response["updates"] = {"result": "Status unavailable"}
+    response["research"] = work_queue.summary(db)
     for lab, entry in portfolio(db).items():
         info = dict(entry, lab=lab, cap=0, busy=0, cost=0, queued=0, done=0, failed=0, blocked="", running=[])
         if lab in ADAPTERS or fieldwork.valid(lab):
@@ -388,7 +390,11 @@ def status(db, base):
             counts = dict(db.execute("SELECT state,count(*) FROM trials WHERE lab=? GROUP BY state", (lab,)))
             for key in ("queued", "done", "failed"):
                 info[key] = counts.get(key, 0)
-            for row in db.execute("SELECT id,reason,allocated AS weight FROM trials WHERE lab=? AND state='running'", (lab,)):
+            if info["queued"]:
+                candidate = db.execute("""SELECT id,hypothesis,reason,parent,attempts FROM trials
+                        WHERE lab=? AND state='queued' ORDER BY priority+bonus DESC,rowid LIMIT 1""",(lab,)).fetchone()
+                info["next"] = dict(candidate) if candidate else None
+            for row in db.execute("SELECT id,reason,started,hypothesis,parent,attempts,allocated AS weight FROM trials WHERE lab=? AND state='running'", (lab,)):
                 info["running"].append(dict(row))
                 info["busy"] += 1
                 info["cost"] += row["weight"]
@@ -396,7 +402,7 @@ def status(db, base):
     response.update(dict(db.execute("SELECT review,count(*) FROM trials WHERE state='done' GROUP BY review")))
     response["events"] = [dict(x) for x in db.execute("SELECT * FROM events ORDER BY rowid DESC LIMIT 14")]
     response["recent"] = [dict(row, page="") for row in db.execute("""
-        SELECT id,lab,reason,review,parent,hypothesis,json_extract(result,'$.question') AS question,json_extract(result,'$.finding') AS finding,
+        SELECT id,lab,reason,review,parent,hypothesis,started,finished,json_extract(result,'$.question') AS question,json_extract(result,'$.finding') AS finding,
         json_extract(result,'$.outcome') AS outcome FROM trials WHERE state='done'
         ORDER BY finished DESC,id DESC LIMIT 12""")]
     marker = base / "library.selection"
