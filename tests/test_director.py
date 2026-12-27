@@ -1,9 +1,10 @@
 import json
 from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from subprocess import TimeoutExpired
 from tempfile import TemporaryDirectory
-from threading import Barrier
+from threading import Barrier, Event
 import time
 import unittest
 from unittest.mock import patch
@@ -37,6 +38,46 @@ class DirectorTests(unittest.TestCase):
         director.render(self.root, check=True)
         with closing(ledger.connect(self.root)) as db:
             self.assertEqual(len(list(ledger.records(db))), 6)
+
+    def test_continuous_science_runs_while_another_lab_is_provisioning(self):
+        waiting, release, stop, worked = Event(), Event(), Event(), Event()
+
+        def prepare(base, lab):
+            if lab == "FRA-01":
+                waiting.set()
+                if not release.wait(10):
+                    raise RuntimeError("fixture deadline")
+            return base / lab, "a" * 40
+
+        def worker(tree, job, engine):
+            if job["lab"] == "LAB-001":
+                worked.set()
+            return research.investigate(job["lab"], job["number"])
+
+        with (patch.object(workspace, "prepare", prepare),
+              patch.object(director, "perform", worker),
+              patch.object(director.intelligence.Observer, "tick"),
+              patch.object(director.intelligence.Observer, "collect"),
+              patch.object(director.relationship_lab.Service, "tick"),
+              patch.object(director.pages, "due", return_value=False),
+              ThreadPoolExecutor(1) as pool):
+            running = pool.submit(director.run, self.root, continuous=True, shutdown=stop)
+            try:
+                self.assertTrue(waiting.wait(5), "peer never entered provisioning")
+                self.assertTrue(worked.wait(3), "ready lab starved by unrelated provisioning")
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    if self.db.execute("SELECT count(*) FROM trials WHERE lab='LAB-001' AND state='done'").fetchone()[0]:
+                        break
+                    time.sleep(.025)
+                else:
+                    self.fail("ready lab did not commit evidence during peer provisioning")
+                self.assertFalse(release.is_set())
+                self.assertFalse(running.done())
+            finally:
+                stop.set()
+                release.set()
+                running.result(timeout=15)
 
     def test_timeout_learns_and_checks_recovery(self):
         first = ledger.claim(self.db, {"FRA-01"})
