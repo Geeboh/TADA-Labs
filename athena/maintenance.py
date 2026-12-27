@@ -92,7 +92,7 @@ class Scheduler:
         if (now < self.storage_due or (self.storage and self.storage.poll() is None)
                 or (self.qualifier and self.qualifier.poll() is None)):
             return
-        self.storage_due = now+1800
+        self.storage_due = now+60
         from . import qualification_study
         if qualification_study.live(self.base,self.session):
             self.storage = subprocess.Popen(
