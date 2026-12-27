@@ -96,13 +96,18 @@ class RepresentationStudies(unittest.TestCase):
                     layers._decode(atlas_radix._frame(4,3,256,broken))
 
     def test_offline_guard_inherits_qualification_lock(self):
-        with tempfile.TemporaryFile() as lock, patch.object(atlas_replay.subprocess,"run") as run:
-            run.return_value.returncode = 1
+        with tempfile.TemporaryFile() as lock, patch.object(atlas_replay.subprocess,"Popen") as run:
+            guard = run.return_value.__enter__.return_value
+            guard.communicate.return_value = (b"",None)
+            guard.returncode = 1
             with self.assertRaisesRegex(RuntimeError,"BIT-11 arm A failed"):
                 atlas_replay.measure("BIT-11",lock)
             self.assertTrue(run.call_args.kwargs["start_new_session"])
             self.assertEqual(run.call_args.kwargs["pass_fds"],(lock.fileno(),))
-            self.assertNotIn("timeout",run.call_args.kwargs)
+            guard.communicate.side_effect = KeyboardInterrupt
+            with self.assertRaises(KeyboardInterrupt):
+                atlas_replay.measure("BIT-11",lock)
+            guard.kill.assert_not_called()
 
     def test_inventory_and_changed_source_fail_closed(self):
         key = ("main","docs/ATHENA-REPRESENTATION.md")

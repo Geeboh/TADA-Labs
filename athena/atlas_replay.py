@@ -27,11 +27,13 @@ def measure(topic, lock):
                str(time.monotonic()+20),sys.executable,"-B","-S","-m","athena.next_phase","--probe",topic,arm]
         # Keep qualification excluded even if the caller is interrupted.
         # The independent guardian owns the deadline and the inherited lock.
-        result = subprocess.run(cmd, cwd=w.ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                start_new_session=True, pass_fds=(lock.fileno(),))
-        if result.returncode:
+        # subprocess.run would kill the guardian on a terminal interrupt.
+        with subprocess.Popen(cmd, cwd=w.ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                              start_new_session=True, pass_fds=(lock.fileno(),)) as guard:
+            stdout, _ = guard.communicate()
+        if guard.returncode:
             raise RuntimeError(f"{topic} arm {arm} failed")
-        arms.append(json.loads(result.stdout))
+        arms.append(json.loads(stdout))
     decision = n.compare(topic,arms)
     if "gain" not in decision:
         raise ValueError(f"{topic} rejected: {decision['reason']}")
