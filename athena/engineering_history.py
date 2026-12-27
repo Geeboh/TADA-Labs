@@ -160,6 +160,13 @@ def analyze(base, records, now=None):
         problems.append(dict(kind="Performance",lab="SQLite",episodes=1,open=0,returns=0,
                              occurrences=telemetry["affected"],latest=telemetry["latest"],
                              score=55+min(20,telemetry["affected"])))
+    # Controlled database comparisons are evidence for investigation, not
+    # permission to deploy a tuning setting or change the scientific store.
+    from . import storage_research
+    technical = storage_research.dashboard(base)
+    findings = [dict(topic=r["topic"],time=r["time"],decision=r["decision"])
+                for r in technical["studies"] if r.get("decision",{}).get("supported")
+                and 0 <= now-r["time"] <= 7*86400]
     signals = {}
     for problem in problems:
         lab,kind = problem["lab"],problem["kind"]
@@ -177,7 +184,8 @@ def analyze(base, records, now=None):
             eligible = problem["occurrences"]>=3
         if kind=="Timeout" and lab in weights:
             eligible = True
-        score = problem["score"] + 20*min(5,len(failures)) + 35*recurrence
+        applicable = findings if kind in ("Database contention","Performance") else []
+        score = problem["score"] + 20*min(5,len(failures)) + 35*recurrence + min(20,5*len(applicable))
         if affected:
             score += 15*min(4,peers["groups"])
         level = 3 if (score>=135 or len(failures)>=2) else 2 if (
@@ -196,6 +204,8 @@ def analyze(base, records, now=None):
         }.get(kind,"Trace the failing operation and reproduce its symptom without live evidence.")
         if affected:
             hypothesis += " Test a shared cause across the affected departments."
+        if applicable:
+            hypothesis += " Compare recent ATHENA-RESEARCH synthetic database findings before proposing a repair."
         if key in signals and signals[key]["score"]>=score:
             signals[key]["latest"] = max(signals[key]["latest"],problem["latest"])
             continue
@@ -203,10 +213,11 @@ def analyze(base, records, now=None):
                            latest=max(problem["latest"],signals.get(key,{}).get("latest",0)),
                            returns=problem["returns"],open=problem["open"],occurrences=problem["occurrences"],
                            peers=affected,attempts=len(previous),avoided=avoided,
-                           preferred=[s["strategy"] for s in successful],hypothesis=hypothesis)
+                           preferred=[s["strategy"] for s in successful],hypothesis=hypothesis,
+                           research_evidence=applicable)
         if kind=="Timeout" and lab in weights:
             signals[key]["workload_weight"] = weights[lab]
     ordered = sorted(signals.values(),key=lambda r:(-r["score"],-r["latest"]))
     return dict(agenda=[r for r in ordered if r["eligible"]],signals=ordered,
-                telemetry=telemetry,forecast=prediction,strategies=strategies,
+                telemetry=telemetry,forecast=prediction,strategies=strategies,research_evidence=findings,
                 correlations=sorted(shared.values(),key=lambda r:(-r["groups"],r["kind"])))
