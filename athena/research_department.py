@@ -4,7 +4,7 @@ The permanent register currently coordinates database experiments and exposes
 the existing scientific methods, institutional and installer research tracks.
 Those tracks retain their independent execution and evidence stores.
 """
-from . import deep_dive, memory_research, storage_research, next_phase
+from . import deep_dive, memory_research, storage_research, next_phase, study_overview
 
 DEPARTMENT = "ATHENA-RESEARCH"
 PROGRAMMES = (
@@ -34,7 +34,7 @@ PROGRAMMES = (
 
 def dashboard(base,pin_status=None):
     return dict(department=DEPARTMENT,programmes=list(PROGRAMMES),database=storage_research.dashboard(base),
-                memory=memory_research.dashboard(base),next_phase=next_phase.dashboard(base,pin_status),deep_dives=deep_dive.dashboard(base))
+                memory=memory_research.dashboard(base),next_phase=study_overview.detailed(base,pin_status),deep_dives=deep_dive.dashboard(base))
 
 
 def main(session):

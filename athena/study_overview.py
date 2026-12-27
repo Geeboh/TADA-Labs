@@ -65,6 +65,51 @@ def _headroom(folder):
     return ""
 
 
+def _snapshot(base):
+    """Validate the same release, comparison identities and progress in both views."""
+    folder = base/"next-phase-research"
+    if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
+        raise ValueError("Invalid study directory")
+    rows = phase.history(base)
+    now = time.time()
+    current = {}
+    for row in rows:
+        if not 0 <= row["time"] <= now:
+            raise ValueError("Invalid study timestamp")
+        if row.get("revision") == phase.w.ROOT.name:
+            current.setdefault(row["topic"], row)
+    previous = rows[0]["time"] if rows else -1
+    return now, previous, current, _progress(base, folder, now, previous)
+
+
+def detailed(base, pin_status=None):
+    """Keep the department's other programmes and the historical study picker."""
+    try:
+        _, _, current, progress = _snapshot(base)
+        report = phase.dashboard(base, pin_status)
+    except _READ_ERRORS:
+        # An unreadable local study must not break other Intelligence tabs.
+        return dict(unavailable=True, agenda=[], progress={}, studies=[], transfers=[])
+    atlas = {r["topic"]: r for r in _atlas(current)}
+    report["agenda"] = [atlas.get(r["topic"], r) for r in report["agenda"]]
+    report["progress"] = progress
+    report["revision"] = phase.w.ROOT.name
+    # Never send an invalid atlas comparison to the result plot or transfer list.
+    # Keep the attempt visible, without modifying a cached or persisted report.
+    safe = []
+    for row in report["studies"]:
+        if row["topic"] in atlas:
+            check = phase.compare(row["topic"], row["arms"])
+            if ("gain" not in check or check != row["decision"] or
+                    row.get("implementation_revision", row.get("revision")) != row.get("revision")):
+                row = dict(row, arms=[], decision=dict(supported=False, reason="Incomplete or inconsistent"))
+        safe.append(row)
+    report["studies"] = safe
+    report["transfers"] = [r for r in report["transfers"] if r["topic"] not in atlas
+                           or (atlas[r["topic"]].get("values") and atlas[r["topic"]]["latest"] == r["time"])]
+    return report
+
+
 def overview(base):
     """Project current-version results and earliest eligibility, without acquiring locks."""
     revision = phase.w.ROOT.name
@@ -72,26 +117,15 @@ def overview(base):
                    next_title="", latest={}, wait_seconds=0, deferred="")
     folder = base/"next-phase-research"
     try:
-        if folder.is_symlink() or (folder.exists() and not folder.is_dir()):
-            raise ValueError("Invalid study directory")
-        rows = phase.history(base)
-        now = time.time()
-        current = {}
-        for row in rows:
-            if not 0 <= row["time"] <= now:
-                raise ValueError("Invalid study timestamp")
-            if row.get("revision") == revision:
-                current.setdefault(row["topic"], row)
+        now, previous, current, summary["progress"] = _snapshot(base)
         summary["atlas"] = _atlas(current)
         if current:
             last = next(iter(current.values()))
             summary["latest"] = dict(topic=last["topic"], time=last["time"])
 
-        previous = rows[0]["time"] if rows else -1
-        summary["progress"] = _progress(base, folder, now, previous)
         # Preserve the cross-release cooldown. Ask the real scheduler which
         # topic wins when it expires. Only look at daily repeats if none wins.
-        ready = max(now, previous + 300) if rows else now
+        ready = max(now, previous + 300) if previous >= 0 else now
         topic = phase.due(base, ready)
         if topic is None:
             pins = {lab for lab in ("LAB-004", "LAB-005") if phase.pin(base, lab)}

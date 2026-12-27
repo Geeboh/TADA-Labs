@@ -121,7 +121,10 @@ const script = fs.readFileSync(path.join(__dirname,"../athena/intelligence.html"
 new vm.Script(script);
 new vm.Script(html.split("<script>")[1].split("</script>")[0]);
 const part = script.slice(script.indexOf("function representationPanel"),script.indexOf("function departmentResearchView"));
-const details = {agenda:studies.atlas.map(r=>({...r,atlas:true})),studies:[{id:"past",topic:"BIT-02",time:90}]};
+const details = {revision:"current",agenda:studies.atlas.map(r=>({...r,atlas:true})),studies:[
+  {id:"past",topic:"BIT-02",time:103,revision:"old",arms:[{},{},{},{}]},
+  {id:"bad",topic:"NUM-01",time:105,revision:"current",arms:[null,null,null,null]}
+]};
 const panels=[];
 const renderDetails = vm.runInNewContext(part+"\nrepresentationView",{
   data:{research_department:{next_phase:details}},num:String,anchor:()=>null,note:x=>x,

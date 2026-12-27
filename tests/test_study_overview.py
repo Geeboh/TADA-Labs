@@ -18,6 +18,7 @@ class StudyOverviewTests(unittest.TestCase):
         self.now = 1800000000.5
         self.enterContext(patch.object(view.time, "time", return_value=self.now))
         self.resources = self.enterContext(patch.object(n.memory_research, "resources"))
+        self.dashboard, self.evidence = n.dashboard, n.evidence
         for obj, name in [(n.w, "git"), (n.w, "exclusive"), (n, "dashboard"), (n, "evidence")]:
             self.enterContext(patch.object(obj, name, side_effect=AssertionError(name)))
 
@@ -104,11 +105,33 @@ class StudyOverviewTests(unittest.TestCase):
         self.record("BIT-02", .5)
         self.assertFalse(view.overview(self.base)["progress"])
 
+    def test_both_dashboards_reject_invalid_comparisons_and_keep_good_rows(self):
+        from athena import research_department
+        valid = [n.probe("BIT-11", arm) for arm in "ABBA"]
+        rejected = [n.probe("CON-05", arm) for arm in "ABBA"]
+        self.record("BIT-11", 100, arms=valid)
+        self.record("BIT-02", 110, arms=[None])
+        self.save("study-0.json", dict(id="study-0", topic="CON-05", time=self.now-120,
+            arms=rejected, decision=n.compare("CON-05", rejected),
+            revision=n.w.ROOT.name, implementation_revision="wrong"))
+        snap = view.overview(self.base)
+        with patch.object(n, "dashboard", new=self.dashboard), patch.object(n, "evidence", new=self.evidence):
+            detail = research_department.dashboard(self.base)["next_phase"]
+        self.assertEqual([r for r in detail["agenda"] if r.get("atlas")], snap["atlas"])
+        rows = {r["topic"]:r for r in detail["studies"]}
+        self.assertEqual(rows["BIT-11"]["arms"], valid)
+        for topic in ("BIT-02","CON-05"):
+            self.assertEqual(rows[topic]["arms"], [])
+            self.assertNotIn("gain", rows[topic]["decision"])
+        self.assertFalse(any(t["topic"] == "CON-05" for t in detail["transfers"]))
+        self.assertEqual(n.history(self.base)[1]["arms"], [None])
+
     def test_malformed_or_linked_state_never_triggers_a_probe(self):
         self.folder.symlink_to(self.base, target_is_directory=True)
         self.assertIn("unavailable", view.overview(self.base)["deferred"])
         self.folder.unlink()
         self.record("BIT-02", -1000)
+        self.assertTrue(view.detailed(self.base)["unavailable"])
         snap = view.overview(self.base)
         self.assertEqual(snap["next_topic"], None)
         self.assertIn("unavailable", snap["deferred"])

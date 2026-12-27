@@ -649,7 +649,7 @@ function representationPanel(root,n){
 function comparisonPanel(root,ns,key){
   if(ns.length){
     const picker=select(key,"Study",ns.map(s=>[s.id,stamp(s.time)+" · "+s.topic]),ns[ns.length-1].id);
-    const item=ns.find(s=>s.id===choice[key])||ns[ns.length-1],arms=item.arms||[],decision=item.decision||{},metric=decision.metric;
+    const item=ns.find(s=>s.id===choice[key])||ns[ns.length-1],arms=(item.arms||[]).filter(a=>a && typeof a==="object"),decision=item.decision||{},metric=decision.metric;
     root.append(panel("Matched next-phase comparison",controls(picker),note(decision.reason||"Awaiting comparison"),
       metrics([["Structural saving",pct(decision.gain)],["Primary metric",metric||"—"],["Tradeoffs",(decision.tradeoffs||[]).join(", ")||"—"]]),
       bars(arms.map((a,i)=>[a.arm+" · "+(i+1),a.cost?.[metric]??a.work?.[metric]]),null,v=>num(v)),
@@ -666,9 +666,10 @@ function comparisonPanel(root,ns,key){
 function representationView(root){
   const n=data.research_department?.next_phase||{};
   const atlas=representationPanel(root,n);
-  if(!atlas.length)root.append(empty("Waiting for the representation register."));
+  if(!atlas.length)root.append(empty(n.unavailable?"Study status unavailable. Retrying automatically.":"Waiting for the representation register."));
   // Never show a previous build's detailed trial as the current comparison.
-  const recent=(n.studies||[]).filter(s=>s.id&&atlas.some(r=>r.topic===s.topic&&r.latest===s.time));
+  const recent=(n.studies||[]).filter(s=>s.id&&s.revision===n.revision&&s.arms?.length===4&&
+    atlas.some(r=>r.values&&r.topic===s.topic&&r.latest===s.time));
   comparisonPanel(root,recent.reverse(),"representationStudy");
   root.append(anchor("#athena-research","All ATHENA-RESEARCH programmes →"));
 }
