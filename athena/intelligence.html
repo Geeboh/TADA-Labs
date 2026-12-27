@@ -681,6 +681,14 @@ function departmentResearchView(root){
     n.progress?.topic?note("Current study · "+n.progress.topic+" · "+num(n.progress.step)+" / "+num(n.progress.total)):null,
     table("Research agenda",["Programme","Question","Status","Last study","Decision"],
       (n.agenda||[]).map(r=>[r.programme,r.title,r.status,stamp(r.latest),r.reason||"Awaiting evidence"]),[1,4])));
+  const atlas=(n.agenda||[]).filter(r=>r.atlas);
+  if(atlas.length){
+    root.append(panel("FRA-01 · Representation experiments",
+      note("Current version · "+atlas.filter(r=>r.values).length+" of "+atlas.length+" comparisons complete. Lower means less of the named cost on this synthetic fixture. Equal and higher costs are retained."),
+      table("Representation comparisons",["ID","Question","Metric","Control","Candidate","Outcome"],
+        atlas.map(r=>[r.topic,r.title,({Bs:"bytes",touched:"logical visits",undetected:"silent flips"})[r.metric]||r.metric,
+          num(r.values?.[0]),num(r.values?.[1]),r.status]),[1,5])));
+  }
   if(ns.length){
     const picker=select("phaseStudy","Study",ns.map((s,i)=>[String(i),stamp(s.time)+" · "+s.topic]));
     const item=ns[Number(choice.phaseStudy)]||ns[0],arms=item.arms||[],decision=item.decision||{},metric=decision.metric;
@@ -688,6 +696,9 @@ function departmentResearchView(root){
       metrics([["Structural saving",pct(decision.gain)],["Primary metric",metric||"—"],["Tradeoffs",(decision.tradeoffs||[]).join(", ")||"—"]]),
       bars(arms.map((a,i)=>[a.arm+" · "+(i+1),a.cost?.[metric]??a.work?.[metric]]),null,v=>num(v)),
       note(arms[0]?.contract?.domain||arms[0]?.scope||"Declared synthetic fixture"),
+      arms[0]?.contract?.semantics?note(arms[0].contract.semantics):null,
+      arms[0]?.details?el("details","",el("summary","","Fixture results and counterexamples"),
+        ...arms.slice(0,2).map(a=>el("pre","scroll",a.arm+" · "+JSON.stringify(a.details,null,2)))):null,
       note(arms[0]?.contract?.limits||[].concat(arms[0]?.limitations||[]).join(" · ")),
       note("Resource vector: stored bytes, transferred bytes, physical I/O bytes, CPU seconds, wall seconds, RSS bytes, energy, verified recovery fraction. Unknown values remain blank."),
       table("ABBA resources",["Arm","Stored","Transferred","Physical I/O","CPU (s)","Wall (s)","RSS","Energy","Recovery"],
@@ -701,7 +712,7 @@ function departmentResearchView(root){
     metrics([["Programmes",num((inventory.programmes||[]).length)],["Research identities",num((inventory.directions||[]).length)]]),
     table("Authoritative source snapshots",["Source","Revision","Status","SHA-256"],(inventory.source_status||[]).map(r=>[r.path,r.revision,r.status,r.sha256]),[0,3]),
     table("Laboratory and institutional register",["Identity","Programme","Disposition","Branch","Blocker"],(inventory.programmes||[]).map(r=>[r.id,r.name,r.mode,r.branch,r.blocker]),[1,4]),
-    table("Research identities",["ID","Owner","Recorded objective","Disposition"],(inventory.directions||[]).map(r=>[r.id,r.owner,r.records?.[0]?.title||r.public?.title,r.public?.status]),[2,3])),
+    table("Research identities",["ID","Owner","Recorded objective","Disposition"],(inventory.directions||[]).map(r=>[r.id,r.owner,r.records?.[0]?.title||r.public?.title,r.public?.status||(r.kind==="representation work package"?r.records?.[0]?.recorded?.[0]:null)]),[2,3])),
     panel("Scientific productivity",note("Activity is not independent qualification. Unknown resources and semantic duplication are not zero."),
       metrics([["Completed assignments",num(productivity.assignments)],["Accepted trials",num(productivity.accepted_trials)],["Pending review",num(productivity.pending_review)],["Oldest pending review (hours)",num(productivity.review_age_seconds==null?null:productivity.review_age_seconds/3600,1)],["Repeated conditions",pct(productivity.observed_repeated_condition_rate)],["Qualified discoveries / CPU-hour",num(productivity.qualified_discoveries_per_cpu_hour)],["Semantic duplication",pct(productivity.semantic_duplication_rate)]]),
       note("Recent METHOD probe sample · "+num(method.observed)+" observed · "+num(method.verified_admitted)+" verified admitted · "+num(method.fixed_probe_duplicates)+" fixed-probe duplicate signatures (not full-domain equivalence)"),

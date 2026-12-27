@@ -1,0 +1,1907 @@
+{
+  "order": "ABBA",
+  "profile": "fra-atlas-v1",
+  "scope": "Offline synthetic replay. Structural measurements only. No managed or production evidence.",
+  "software": {
+    "athena/atlas_algebra.py": {
+      "bytes": 13029,
+      "sha256": "e8ef1b8671945696a8266f55f51882393c686f65df825af724a1b7b896ce57e8"
+    },
+    "athena/atlas_bits.py": {
+      "bytes": 10572,
+      "sha256": "7d5f5fd43f785450fe3694e3545c0cc3873c6b9045b9e5f9f934c4eb5d76730c"
+    },
+    "athena/atlas_composition.py": {
+      "bytes": 2615,
+      "sha256": "3f6f402d7dbd0618511eaa7b850f58faeffffbdde5c09e03a0e2b8f724a45eb3"
+    },
+    "athena/atlas_constants.py": {
+      "bytes": 11197,
+      "sha256": "08a98e8395e86e545b779f81f5a9e809ceb6231206a47e32522a8f650ec35ee4"
+    },
+    "athena/atlas_radix.py": {
+      "bytes": 15871,
+      "sha256": "287bece022346c01f0628baff57a0b2880a806d3254d3ef815c27c1918c1c70d"
+    },
+    "athena/atlas_replay.py": {
+      "bytes": 3374,
+      "sha256": "78d6fa8cca31c4d460a5fd7ee650fe078116f50d848726b08a37d39a0621102f"
+    },
+    "athena/deep_dive_guard.py": {
+      "bytes": 2118,
+      "sha256": "7c0665f04d2b01e9ad9fb669ac6ec3eefcad4f2abb5d724d9471e76da80db782"
+    },
+    "athena/next_phase.py": {
+      "bytes": 22489,
+      "sha256": "4a39c612d685cc001f04ca5f26c40950840205f3874fc93bc709b88134588914"
+    },
+    "athena/phase_atlas.py": {
+      "bytes": 2525,
+      "sha256": "ef6b86add19fc363cc56a26334fe5eac34beaa54582da4fe823b1a62adb40fa4"
+    }
+  },
+  "studies": {
+    "BIT-02": {
+      "candidate": {
+        "aligned": {
+          "attempted_copies": 64,
+          "coded_bytes": 363,
+          "mode": "B",
+          "stored_bytes": 363
+        },
+        "noise": {
+          "attempted_copies": 0,
+          "coded_bytes": 525,
+          "mode": "R",
+          "stored_bytes": 523
+        },
+        "shift1": {
+          "attempted_copies": 63,
+          "coded_bytes": 369,
+          "mode": "B",
+          "stored_bytes": 369
+        },
+        "shift2": {
+          "attempted_copies": 63,
+          "coded_bytes": 369,
+          "mode": "B",
+          "stored_bytes": 369
+        },
+        "shift3": {
+          "attempted_copies": 63,
+          "coded_bytes": 369,
+          "mode": "B",
+          "stored_bytes": 369
+        },
+        "shift4": {
+          "attempted_copies": 63,
+          "coded_bytes": 369,
+          "mode": "B",
+          "stored_bytes": 369
+        },
+        "shift5": {
+          "attempted_copies": 63,
+          "coded_bytes": 369,
+          "mode": "B",
+          "stored_bytes": 369
+        },
+        "shift6": {
+          "attempted_copies": 63,
+          "coded_bytes": 369,
+          "mode": "B",
+          "stored_bytes": 369
+        },
+        "shift7": {
+          "attempted_copies": 63,
+          "coded_bytes": 369,
+          "mode": "B",
+          "stored_bytes": 369
+        }
+      },
+      "contract": {
+        "domain": "Nine 512-byte blocks with equal first halves, one aligned, seven shifted, one noise.",
+        "limits": "Fixed dictionary and match length. The shift mix is designed, not an archive frequency estimate.",
+        "semantics": "Greedy 32-bit copies from the priced prefix, literal runs and whole-block raw fallback."
+      },
+      "control": {
+        "aligned": {
+          "attempted_copies": 64,
+          "coded_bytes": 339,
+          "mode": "A",
+          "stored_bytes": 339
+        },
+        "noise": {
+          "attempted_copies": 0,
+          "coded_bytes": 525,
+          "mode": "R",
+          "stored_bytes": 523
+        },
+        "shift1": {
+          "attempted_copies": 0,
+          "coded_bytes": 525,
+          "mode": "R",
+          "stored_bytes": 523
+        },
+        "shift2": {
+          "attempted_copies": 0,
+          "coded_bytes": 525,
+          "mode": "R",
+          "stored_bytes": 523
+        },
+        "shift3": {
+          "attempted_copies": 0,
+          "coded_bytes": 525,
+          "mode": "R",
+          "stored_bytes": 523
+        },
+        "shift4": {
+          "attempted_copies": 0,
+          "coded_bytes": 525,
+          "mode": "R",
+          "stored_bytes": 523
+        },
+        "shift5": {
+          "attempted_copies": 0,
+          "coded_bytes": 525,
+          "mode": "R",
+          "stored_bytes": 523
+        },
+        "shift6": {
+          "attempted_copies": 0,
+          "coded_bytes": 525,
+          "mode": "R",
+          "stored_bytes": 523
+        },
+        "shift7": {
+          "attempted_copies": 0,
+          "coded_bytes": 525,
+          "mode": "R",
+          "stored_bytes": 523
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "bbdfe54881f232f316a5d434441c60b71de4402ddb21d8758fb95cbbe36b1dd0",
+      "recipients": "FRA-01, LAB-004",
+      "source_sha256": "9dd7abc3e7f0afcc48d56ee050983741039a2326afc09d02cfdf4997d0a7dc36",
+      "title": "Bit versus byte aligned dictionary copies",
+      "values": [
+        4523,
+        3469,
+        3469,
+        4523
+      ]
+    },
+    "BIT-03": {
+      "candidate": {
+        "carry": {
+          "coded_bytes": 141,
+          "mode": "R",
+          "stored_bytes": 139
+        },
+        "flat": {
+          "coded_bytes": 13,
+          "mode": "P",
+          "stored_bytes": 13
+        },
+        "narrow": {
+          "coded_bytes": 61,
+          "mode": "P",
+          "stored_bytes": 61
+        },
+        "noise": {
+          "coded_bytes": 141,
+          "mode": "R",
+          "stored_bytes": 139
+        },
+        "scattered": {
+          "coded_bytes": 45,
+          "mode": "P",
+          "stored_bytes": 45
+        }
+      },
+      "contract": {
+        "domain": "Five independent 128-byte integer blocks with varying invariant bits and ranges.",
+        "limits": "No float, mask or terrain fidelity claim. A narrow range across a carry can destroy constant planes.",
+        "semantics": "Preserve every byte using minimum-plus-offset or constant planes. Both allow raw fallback."
+      },
+      "control": {
+        "carry": {
+          "coded_bytes": 61,
+          "mode": "F",
+          "stored_bytes": 61
+        },
+        "flat": {
+          "coded_bytes": 13,
+          "mode": "F",
+          "stored_bytes": 13
+        },
+        "narrow": {
+          "coded_bytes": 61,
+          "mode": "F",
+          "stored_bytes": 61
+        },
+        "noise": {
+          "coded_bytes": 141,
+          "mode": "R",
+          "stored_bytes": 139
+        },
+        "scattered": {
+          "coded_bytes": 141,
+          "mode": "R",
+          "stored_bytes": 139
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "c215555c50d16e5da179908aa6e30b2a4dba685a82a46c3ba9515f48fb78c089",
+      "recipients": "FRA-01, LAB-001, LAB-003",
+      "source_sha256": "b99cacb3ecfcd873b74b082fe316765784eee8876ff5a3a56945a92b36006dd6",
+      "title": "Constant bit planes versus frame of reference",
+      "values": [
+        413,
+        397,
+        397,
+        413
+      ]
+    },
+    "BIT-04": {
+      "candidate": {
+        "pairs": {
+          "complement_rotation_classes": 20,
+          "escapes": 60712,
+          "full_classes": 18,
+          "mode": "T",
+          "pairs": 65536,
+          "reflection_rotation_classes": 30,
+          "rotation_classes": 36,
+          "stored_bytes": 137466,
+          "tied_hits": 2776,
+          "transform_hits": 4824
+        }
+      },
+      "contract": {
+        "domain": "All 65,536 ordered pairs, independently coded in one frame with uniform weight.",
+        "limits": "No context, entropy coder or whole-frame fallback in this forced-mode diagnostic. An orbit alone cannot identify a member.",
+        "semantics": "Send x, then a tagged five-bit action on x or a tagged literal y. Compare raw pairs."
+      },
+      "control": {
+        "pairs": {
+          "mode": "R",
+          "stored_bytes": 131083
+        }
+      },
+      "lower": false,
+      "metric": "Bs",
+      "output_sha256": "a74349329fa225808a8cf78a3ea9b7388553b4f8cb78b92ba09c218ccba292e2",
+      "recipients": "FRA-01, LAB-F01",
+      "source_sha256": "9c4376659ffa3fdb0d6c7f783ce19a70a3cefbf686543e113b5ab9cbf26f5c79",
+      "title": "Transform tags on every ordered byte pair",
+      "values": [
+        131083,
+        137466,
+        137466,
+        131083
+      ]
+    },
+    "BIT-06": {
+      "candidate": {
+        "periodic": {
+          "forced_bytes": [
+            33528,
+            2921,
+            8128,
+            3428
+          ],
+          "mode_counts": [
+            0,
+            127,
+            0,
+            0
+          ],
+          "selected_bytes": 2921
+        },
+        "shuffled": {
+          "forced_bytes": [
+            33528,
+            13112,
+            8128,
+            9491
+          ],
+          "mode_counts": [
+            0,
+            0,
+            127,
+            0
+          ],
+          "selected_bytes": 8128
+        }
+      },
+      "contract": {
+        "domain": "127 periodic, 127 shuffled 256-byte blocks. Same three-value histogram per scale.",
+        "limits": "Synthetic follow-up to RAD-14. Depth bounded to two. Both arms pay eight bytes per frame. No claim for natural data.",
+        "semantics": "Raw or zlib versus also permitting local alphabets with or without a second zlib layer."
+      },
+      "control": {
+        "periodic": {
+          "forced_bytes": [
+            33528,
+            2921
+          ],
+          "mode_counts": [
+            0,
+            127,
+            0,
+            0
+          ],
+          "selected_bytes": 2921
+        },
+        "shuffled": {
+          "forced_bytes": [
+            33528,
+            13112
+          ],
+          "mode_counts": [
+            0,
+            127,
+            0,
+            0
+          ],
+          "selected_bytes": 13112
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "43d88593149698060c469c7daea9b3fd9133c3d9e8bd8c1a134b691e1620ae89",
+      "recipients": "FRA-01, LAB-002, LAB-003",
+      "source_sha256": "b637308e7d2bb35b7bc107c53065dc4365aeb436a228961fca335ab98f771c91",
+      "title": "Does adding local alphabet options beat raw and zlib?",
+      "values": [
+        16033,
+        11049,
+        11049,
+        16033
+      ]
+    },
+    "BIT-11": {
+      "candidate": {
+        "by_weight": {
+          "1": {
+            "flagged": 104,
+            "total": 1944
+          },
+          "2": {
+            "flagged": 364,
+            "total": 6804
+          },
+          "3": {
+            "flagged": 728,
+            "total": 13608
+          },
+          "4": {
+            "flagged": 766,
+            "total": 17010
+          }
+        },
+        "silent_single_flips": 1840,
+        "unused": [
+          0,
+          15,
+          51,
+          60,
+          85,
+          90,
+          102,
+          153,
+          165,
+          170,
+          204,
+          240,
+          255
+        ]
+      },
+      "contract": {
+        "domain": "All 243 five-trit words in a byte, every single-bit substitution",
+        "limits": "Uniform rank and bit, known profile, all 13 unused states invalid. Detection only. No payload correction.",
+        "semantics": "Recover clean ranks exactly. Count silent substitutions. Count flips of weights two to four separately."
+      },
+      "control": {
+        "by_weight": {
+          "1": {
+            "flagged": 60,
+            "total": 1944
+          },
+          "2": {
+            "flagged": 302,
+            "total": 6804
+          },
+          "3": {
+            "flagged": 688,
+            "total": 13608
+          },
+          "4": {
+            "flagged": 900,
+            "total": 17010
+          }
+        },
+        "silent_single_flips": 1884,
+        "unused": [
+          243,
+          244,
+          245,
+          246,
+          247,
+          248,
+          249,
+          250,
+          251,
+          252,
+          253,
+          254,
+          255
+        ]
+      },
+      "lower": true,
+      "metric": "undetected",
+      "output_sha256": "c0bcdd16361994c7488cca054785b824a5af070ed558635553c3a23ca7c72834",
+      "recipients": "FRA-01, PHOENIX, SISYPHUS",
+      "source_sha256": "0eb4dd6729a892475362ee8b2098ffa5b944083c398b1adeda763771323c68ef",
+      "title": "Can five trits flag more bit flips at the same width?",
+      "values": [
+        1884,
+        1840,
+        1840,
+        1884
+      ]
+    },
+    "BIT-13": {
+      "candidate": {
+        "bank": [
+          0,
+          1,
+          3,
+          2
+        ],
+        "modes": {
+          "arithmetic": 3,
+          "changed_step": 3,
+          "quadratic": 2,
+          "runs": 1
+        },
+        "sizes": {
+          "arithmetic": 19,
+          "changed_step": 19,
+          "quadratic": 20,
+          "runs": 20
+        },
+        "train_bytes": {
+          "13": 1072,
+          "2": 160,
+          "5": 1072,
+          "9": 1072,
+          "initial": 1072
+        },
+        "validation_bytes": 80
+      },
+      "contract": {
+        "domain": "Deterministic 128-byte quadratic walks for fitting and validation, then four frozen blocks",
+        "limits": "This is a predeclared menu. Replays are regressions. No online changes, decoder installation or corpus claim.",
+        "semantics": "Greedy train-only predictor addition with validation veto. Six framing bytes per block, raw, zlib and differential controls."
+      },
+      "control": {
+        "bank": [
+          0,
+          1,
+          3
+        ],
+        "modes": {
+          "arithmetic": 3,
+          "changed_step": 3,
+          "quadratic": 0,
+          "runs": 1
+        },
+        "sizes": {
+          "arithmetic": 19,
+          "changed_step": 19,
+          "quadratic": 134,
+          "runs": 20
+        },
+        "train_bytes": {
+          "initial": 1072
+        },
+        "validation_bytes": 536
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "edbdfc055078ccf94b94bf35c8cc080ab9abbbdb5caf871130e7d7266bce13eb",
+      "recipients": "FRA-01, METHODS",
+      "source_sha256": "62b694755ad15d2967592d1f65669723ae3cab0ce45fa7b93b15bc5440109d06",
+      "title": "Do trained byte predictors transfer across generators?",
+      "values": [
+        192,
+        78,
+        78,
+        192
+      ]
+    },
+    "CON-02": {
+      "candidate": {
+        "e": {
+          "bytes": 360,
+          "last": 1010,
+          "median_lower": 200,
+          "misses": 5,
+          "mode": 2
+        },
+        "phi": {
+          "bytes": 360,
+          "last": 915,
+          "median_lower": 179,
+          "misses": 4,
+          "mode": 4
+        },
+        "pi": {
+          "bytes": 361,
+          "last": 998,
+          "median_lower": 171,
+          "misses": 2,
+          "mode": 1
+        },
+        "sqrt2": {
+          "bytes": 360,
+          "last": 1001,
+          "median_lower": 147,
+          "misses": 6,
+          "mode": 3
+        }
+      },
+      "contract": {
+        "domain": "All 256 values once per 1,024-bit fractional prefix",
+        "limits": "Independent fixed-width references with explicit misses, deliberately no block fallback. Shared decoder code excluded. No normality or real-corpus claim.",
+        "semantics": "C1 lossless byte streams with mode, count and CRC32"
+      },
+      "control": {
+        "e": {
+          "bytes": 265,
+          "last": 1010,
+          "median_lower": 200,
+          "misses": 5,
+          "mode": 0
+        },
+        "phi": {
+          "bytes": 265,
+          "last": 915,
+          "median_lower": 179,
+          "misses": 4,
+          "mode": 0
+        },
+        "pi": {
+          "bytes": 265,
+          "last": 998,
+          "median_lower": 171,
+          "misses": 2,
+          "mode": 0
+        },
+        "sqrt2": {
+          "bytes": 265,
+          "last": 1001,
+          "median_lower": 147,
+          "misses": 6,
+          "mode": 0
+        }
+      },
+      "lower": false,
+      "metric": "Bs",
+      "output_sha256": "dd303e981e09b4ec02c4fbea76534073b7bcb5f25f8e326d69d32f222ebe6ec7",
+      "recipients": "FRA-01, LAB-F01",
+      "source_sha256": "d57451f5699df294cb550fa83115892b88ae7c7c30fa0660371e99e8c6153efe",
+      "title": "First binary offsets versus literal bytes",
+      "values": [
+        1060,
+        1441,
+        1441,
+        1060
+      ]
+    },
+    "CON-05": {
+      "candidate": {
+        "e": {
+          "bytes": 11,
+          "mode": 6
+        },
+        "modular": {
+          "bytes": 73,
+          "mode": 0
+        },
+        "near": {
+          "bytes": 73,
+          "mode": 0
+        },
+        "phi": {
+          "bytes": 11,
+          "mode": 8
+        },
+        "pi": {
+          "bytes": 11,
+          "mode": 5
+        },
+        "ramp": {
+          "bytes": 73,
+          "mode": 0
+        },
+        "sqrt2": {
+          "bytes": 11,
+          "mode": 7
+        }
+      },
+      "contract": {
+        "domain": "Four planted constant strides, a near miss, a ramp and a modular progression",
+        "limits": "Exact strides 1..8 only, otherwise raw. Positive controls deliberately use the dictionary. Shared decoder code excluded. No normality or real-corpus claim.",
+        "semantics": "C1 lossless byte streams with mode, count and CRC32"
+      },
+      "control": {
+        "e": {
+          "bytes": 73,
+          "mode": 0
+        },
+        "modular": {
+          "bytes": 73,
+          "mode": 0
+        },
+        "near": {
+          "bytes": 73,
+          "mode": 0
+        },
+        "phi": {
+          "bytes": 73,
+          "mode": 0
+        },
+        "pi": {
+          "bytes": 73,
+          "mode": 0
+        },
+        "ramp": {
+          "bytes": 73,
+          "mode": 0
+        },
+        "sqrt2": {
+          "bytes": 73,
+          "mode": 0
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "28803564ff711a6b14b844eeb2c8581896153651fdd851b40d54d3421a9c14b7",
+      "recipients": "FRA-01, PHOENIX",
+      "source_sha256": "371f2d491a51cfa277f7d7fcfb9d9012fcb0a86f18457560483d1da62402db59",
+      "title": "One shared constant stride versus literals",
+      "values": [
+        511,
+        263,
+        263,
+        511
+      ]
+    },
+    "CON-08": {
+      "candidate": {
+        "e": {
+          "bytes": 172,
+          "mode": 10
+        },
+        "phi": {
+          "bytes": 178,
+          "mode": 10
+        },
+        "pi": {
+          "bytes": 165,
+          "mode": 10
+        },
+        "ramp": {
+          "bytes": 265,
+          "mode": 0
+        },
+        "sqrt2": {
+          "bytes": 174,
+          "mode": 10
+        }
+      },
+      "contract": {
+        "domain": "Four sliding-window streams of 256 bytes plus an ascending byte ramp",
+        "limits": "One prefer-one cycle versus +1 modulo 256, each with raw fallback. Shared decoder code excluded. No normality or real-corpus claim.",
+        "semantics": "C1 lossless byte streams with mode, count and CRC32"
+      },
+      "control": {
+        "e": {
+          "bytes": 265,
+          "mode": 0
+        },
+        "phi": {
+          "bytes": 265,
+          "mode": 0
+        },
+        "pi": {
+          "bytes": 265,
+          "mode": 0
+        },
+        "ramp": {
+          "bytes": 42,
+          "mode": 9
+        },
+        "sqrt2": {
+          "bytes": 265,
+          "mode": 0
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "d0e69d83fd50837e25c52ac0e3c318c6de6e1a0c7459e839d51e87618219a8f7",
+      "recipients": "FRA-01, LAB-004",
+      "source_sha256": "d658f6259f229c5286664bfb5c590e368cb927a9bc6a6eec181ae1c45b208f3f",
+      "title": "Cyclic byte successor versus increment",
+      "values": [
+        1102,
+        954,
+        954,
+        1102
+      ]
+    },
+    "CON-09": {
+      "candidate": {
+        "e": {
+          "bytes": 172,
+          "mode": 10
+        },
+        "phi": {
+          "bytes": 178,
+          "mode": 10
+        },
+        "pi": {
+          "bytes": 165,
+          "mode": 10
+        },
+        "ramp": {
+          "bytes": 265,
+          "mode": 0
+        },
+        "sqrt2": {
+          "bytes": 174,
+          "mode": 10
+        }
+      },
+      "contract": {
+        "domain": "Four sliding-window streams of 256 bytes plus an ascending byte ramp",
+        "limits": "Same cycle challenged by one-bit overlap coding with raw fallback. Shared decoder code excluded. No normality or real-corpus claim.",
+        "semantics": "C1 lossless byte streams with mode, count and CRC32"
+      },
+      "control": {
+        "e": {
+          "bytes": 42,
+          "mode": 11
+        },
+        "phi": {
+          "bytes": 42,
+          "mode": 11
+        },
+        "pi": {
+          "bytes": 42,
+          "mode": 11
+        },
+        "ramp": {
+          "bytes": 265,
+          "mode": 0
+        },
+        "sqrt2": {
+          "bytes": 42,
+          "mode": 11
+        }
+      },
+      "lower": false,
+      "metric": "Bs",
+      "output_sha256": "d0e69d83fd50837e25c52ac0e3c318c6de6e1a0c7459e839d51e87618219a8f7",
+      "recipients": "FRA-01, LAB-004",
+      "source_sha256": "d42d30d1dd04c1c7a128e6e195c043382c4d316741ccbfe9d7dcc797cc97b1e9",
+      "title": "Cyclic byte successor versus exact overlap",
+      "values": [
+        433,
+        954,
+        954,
+        433
+      ]
+    },
+    "CON-12": {
+      "candidate": {
+        "e": {
+          "bytes": 11,
+          "mode": 6
+        },
+        "modular": {
+          "bytes": 73,
+          "mode": 0
+        },
+        "near": {
+          "bytes": 13,
+          "mode": 12
+        },
+        "phi": {
+          "bytes": 11,
+          "mode": 8
+        },
+        "pi": {
+          "bytes": 11,
+          "mode": 5
+        },
+        "ramp": {
+          "bytes": 73,
+          "mode": 0
+        },
+        "sqrt2": {
+          "bytes": 11,
+          "mode": 7
+        },
+        "two": {
+          "bytes": 73,
+          "mode": 0
+        }
+      },
+      "contract": {
+        "domain": "CON-05 plus one two-byte substitution control",
+        "limits": "One byte position and replacement allowed on a planted stride. Raw fallback on misses. Shared decoder code excluded. No normality or real-corpus claim.",
+        "semantics": "C1 lossless byte streams with mode, count and CRC32"
+      },
+      "control": {
+        "e": {
+          "bytes": 11,
+          "mode": 6
+        },
+        "modular": {
+          "bytes": 73,
+          "mode": 0
+        },
+        "near": {
+          "bytes": 73,
+          "mode": 0
+        },
+        "phi": {
+          "bytes": 11,
+          "mode": 8
+        },
+        "pi": {
+          "bytes": 11,
+          "mode": 5
+        },
+        "ramp": {
+          "bytes": 73,
+          "mode": 0
+        },
+        "sqrt2": {
+          "bytes": 11,
+          "mode": 7
+        },
+        "two": {
+          "bytes": 73,
+          "mode": 0
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "0a5fa3593f6b274da90b3a3dd0687ee0c36baaa8458b2869e770fa16368a86e6",
+      "recipients": "FRA-01, PHOENIX",
+      "source_sha256": "688ce14720d706252222fbf96b7d2920eaee178c94c983729fef290e1eb115f1",
+      "title": "One patched constant stride versus exact matches",
+      "values": [
+        336,
+        276,
+        276,
+        336
+      ]
+    },
+    "NUM-01": {
+      "candidate": {
+        "bits_per_point": 10,
+        "odd_imaginary": 128
+      },
+      "contract": {
+        "domain": "All 256 lattice points with both coordinates in -12..3",
+        "limits": "Fixed-width base-four fields including the fractional slot. The shared grid is known. No entropy code.",
+        "semantics": "Packed Cartesian ranks versus four base-2i integer digits and one fractional digit."
+      },
+      "control": {
+        "bits_per_point": 8,
+        "odd_imaginary": 128
+      },
+      "lower": false,
+      "metric": "Bs",
+      "output_sha256": "fe137b9028d175065b8e5836dd0994023f2d2969acb5f24fe1f448ce9c8a3437",
+      "recipients": "LAB-F01, FRA-01",
+      "source_sha256": "3c6f8f4a1650ca0772e260810bc5ba2de8fe4614a3713455674b30eef703438e",
+      "title": "Can integer powers of 2i address every lattice point?",
+      "values": [
+        256,
+        320,
+        320,
+        256
+      ]
+    },
+    "NUM-02": {
+      "candidate": {
+        "prefix": 1248,
+        "residue": 288
+      },
+      "contract": {
+        "domain": "256 dense byte keys in 16-key pages, every residue and prefix query of widths 1..7",
+        "limits": "Equal weight for the two families. Dense known key set, no index. No physical I/O claim.",
+        "semantics": "Count distinct logical page reads per query assuming a cold cache and computed addresses."
+      },
+      "control": {
+        "prefix": 288,
+        "residue": 1248
+      },
+      "lower": false,
+      "metric": "touched",
+      "output_sha256": "313dc547cb28456f0c7d8a82c8f6292358ce92fd359103ad56b76d1eda91691f",
+      "recipients": "F01-AH, LAB-004",
+      "source_sha256": "f02c713bf36d2fb91ecc98dd3958bf7a36a111e10bfbdc47b6bb398801e142ad",
+      "title": "Does low-digit order help modular lookups?",
+      "values": [
+        1536,
+        1536,
+        1536,
+        1536
+      ]
+    },
+    "NUM-03": {
+      "candidate": {
+        "distinct_residuals": [
+          1
+        ],
+        "nonzero": 256
+      },
+      "contract": {
+        "domain": "Exact integer f(x)=x²+3x+5, consecutive sample pairs from x=0..255",
+        "limits": "Synthetic, known polynomial and unit stride. The finite difference is the stronger control. No independent gradient data.",
+        "semantics": "Both predict the next sample from a known x and value. Compare exact signed residuals after zlib."
+      },
+      "control": {
+        "distinct_residuals": [
+          0
+        ],
+        "nonzero": 0
+      },
+      "lower": false,
+      "metric": "Bs",
+      "output_sha256": "7434b67af593f0393e9aac1b6d860df9aac3ce4b18724f00334832c8b9e19981",
+      "recipients": "F01-J, LAB-001, LAB-003",
+      "source_sha256": "269c7c44c7becbb4958bf68570ae556f8cb5d15bab691282516f1857ae5fb491",
+      "title": "Can a tangent predict the next integer sample?",
+      "values": [
+        12,
+        12,
+        12,
+        12
+      ]
+    },
+    "RAD-01": {
+      "candidate": {
+        "header_crc_bytes": 2040,
+        "packets_by_size": {
+          "264": 4,
+          "296": 2,
+          "328": 16,
+          "392": 42,
+          "456": 64,
+          "520": 127
+        },
+        "pairs": 65280
+      },
+      "contract": {
+        "domain": "Every byte in each base 2 through 256, one 256-item packet per base.",
+        "limits": "Charges one selector in both arms. No entropy coding or joint stream model.",
+        "semantics": "Raw bytes versus fixed-width digit slots, zero-padded to the width of 255."
+      },
+      "control": {
+        "header_crc_bytes": 2040,
+        "packets_by_size": {
+          "264": 255
+        },
+        "pairs": 65280
+      },
+      "lower": false,
+      "metric": "Bs",
+      "output_sha256": "44a872021431eae29e0ec705952de54eb57bdde0915bc9e30d826c3990b99bd8",
+      "recipients": "FRA-01, LAB-F01",
+      "source_sha256": "7d37bcbbb70490dfcb0eb21fde447bf8b9db4ad3c8daaa9d63956df2519a5be0",
+      "title": "Fixed digit fields across 255 bases",
+      "values": [
+        67320,
+        118584,
+        118584,
+        67320
+      ]
+    },
+    "RAD-02": {
+      "candidate": {
+        "alphabet_trial_bytes": {},
+        "bytes_by_scale": [
+          61,
+          74,
+          61,
+          74,
+          138,
+          113,
+          138,
+          74,
+          61,
+          113,
+          165,
+          113,
+          165,
+          138,
+          138,
+          74,
+          138,
+          113,
+          165,
+          138,
+          165,
+          202,
+          165,
+          113,
+          165,
+          113,
+          61,
+          113,
+          165,
+          113,
+          138,
+          74,
+          138,
+          138,
+          165,
+          113,
+          165,
+          202,
+          165,
+          138,
+          202,
+          202,
+          264,
+          202,
+          165,
+          202,
+          202,
+          138,
+          202,
+          202,
+          165,
+          202,
+          165,
+          113,
+          165,
+          138,
+          165,
+          202,
+          202,
+          138,
+          202,
+          138,
+          138,
+          74,
+          138,
+          138,
+          202,
+          138,
+          165,
+          202,
+          165,
+          113,
+          165,
+          202,
+          165,
+          202,
+          165,
+          113,
+          165,
+          113,
+          61,
+          113,
+          165,
+          113,
+          165,
+          217,
+          165,
+          202,
+          165,
+          113,
+          165,
+          202,
+          165,
+          202,
+          202,
+          138,
+          202,
+          202,
+          165,
+          202,
+          264,
+          217,
+          264,
+          202,
+          165,
+          217,
+          165,
+          113,
+          165,
+          202,
+          165,
+          138,
+          202,
+          202,
+          264,
+          202,
+          165,
+          202,
+          202,
+          138,
+          202,
+          202,
+          202,
+          138,
+          202,
+          138,
+          138
+        ],
+        "mode_counts": {
+          "balanced": 58,
+          "negabinary": 66,
+          "raw": 5
+        },
+        "witnesses": {
+          "1": [
+            "balanced",
+            61
+          ],
+          "2": [
+            "negabinary",
+            74
+          ],
+          "27": [
+            "balanced",
+            61
+          ],
+          "3": [
+            "balanced",
+            61
+          ],
+          "64": [
+            "negabinary",
+            74
+          ],
+          "81": [
+            "balanced",
+            61
+          ],
+          "full": [
+            "raw",
+            264
+          ],
+          "negative": [
+            "negabinary",
+            42
+          ]
+        }
+      },
+      "contract": {
+        "domain": "Signed bytes, all 127 symmetric sparse scales and two 256-sample controls.",
+        "limits": "Designed alphabets reveal scale sensitivity. No terrain or learned predictor claim.",
+        "semantics": "Zero-plane omission in binary versus signed radices, both with raw fallback."
+      },
+      "control": {
+        "alphabet_trial_bytes": {},
+        "bytes_by_scale": [
+          73,
+          74,
+          105,
+          74,
+          105,
+          106,
+          137,
+          74,
+          105,
+          106,
+          137,
+          106,
+          137,
+          138,
+          169,
+          74,
+          105,
+          106,
+          137,
+          106,
+          137,
+          138,
+          169,
+          106,
+          137,
+          138,
+          169,
+          138,
+          169,
+          170,
+          201,
+          74,
+          105,
+          106,
+          137,
+          106,
+          137,
+          138,
+          169,
+          106,
+          137,
+          138,
+          169,
+          138,
+          169,
+          170,
+          201,
+          106,
+          137,
+          138,
+          169,
+          138,
+          169,
+          170,
+          201,
+          138,
+          169,
+          170,
+          201,
+          170,
+          201,
+          202,
+          233,
+          73,
+          105,
+          106,
+          137,
+          106,
+          137,
+          138,
+          169,
+          106,
+          137,
+          138,
+          169,
+          138,
+          169,
+          170,
+          201,
+          106,
+          137,
+          138,
+          169,
+          138,
+          169,
+          170,
+          201,
+          138,
+          169,
+          170,
+          201,
+          170,
+          201,
+          202,
+          233,
+          105,
+          137,
+          138,
+          169,
+          138,
+          169,
+          170,
+          201,
+          138,
+          169,
+          170,
+          201,
+          170,
+          201,
+          202,
+          233,
+          137,
+          169,
+          170,
+          201,
+          170,
+          201,
+          202,
+          233,
+          169,
+          201,
+          202,
+          233,
+          201,
+          233,
+          233,
+          264
+        ],
+        "mode_counts": {
+          "raw": 2,
+          "sign-magnitude": 57,
+          "signed": 7,
+          "zigzag": 63
+        },
+        "witnesses": {
+          "1": [
+            "zigzag",
+            73
+          ],
+          "2": [
+            "sign-magnitude",
+            74
+          ],
+          "27": [
+            "zigzag",
+            169
+          ],
+          "3": [
+            "zigzag",
+            105
+          ],
+          "64": [
+            "signed",
+            73
+          ],
+          "81": [
+            "zigzag",
+            137
+          ],
+          "full": [
+            "raw",
+            264
+          ],
+          "negative": [
+            "signed",
+            41
+          ]
+        }
+      },
+      "lower": false,
+      "metric": "Bs",
+      "output_sha256": "66e81724db1dd91fb7cb35d5e124e1a2e9edb1f190880790fefe7bf7979e5ed8",
+      "recipients": "FRA-01, LAB-001",
+      "source_sha256": "daf150d89d239611660798128ccbff4aa06c3077a06315d4e13ab2a711838fac",
+      "title": "Balanced and negative signed digit planes",
+      "values": [
+        19904,
+        20510,
+        20510,
+        19904
+      ]
+    },
+    "RAD-03": {
+      "candidate": {
+        "binary": {
+          "selected": 120,
+          "tried": [
+            120,
+            120
+          ]
+        },
+        "isolated": {
+          "selected": 10,
+          "tried": [
+            10,
+            18
+          ]
+        },
+        "mixed": {
+          "selected": 749,
+          "tried": [
+            796,
+            749
+          ]
+        }
+      },
+      "contract": {
+        "domain": "All records of two specified schemas, and one isolated record.",
+        "limits": "Schema identifiers refer to fixed public profiles. Group decoding costs extra work.",
+        "semantics": "Bit-packed fields versus one or eight records per mixed-radix rank."
+      },
+      "control": {
+        "binary": {
+          "selected": 120,
+          "tried": [
+            120
+          ]
+        },
+        "isolated": {
+          "selected": 10,
+          "tried": [
+            10
+          ]
+        },
+        "mixed": {
+          "selected": 875,
+          "tried": [
+            875
+          ]
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "9a904b9e4ef4bd8b6f00916164f2bbd58df0b4f1064fe6992ced2aef0f06b471",
+      "recipients": "FRA-01, LAB-004",
+      "source_sha256": "91bae9d32c102e66d61fe6dcd47300401ca7737dd8a6b0c318b2168a96b3c4ae",
+      "title": "Mixed-radix record packing",
+      "values": [
+        1005,
+        879,
+        879,
+        1005
+      ]
+    },
+    "RAD-08": {
+      "candidate": {
+        "bits": 2514,
+        "bits_per_weight": [
+          4,
+          7,
+          9,
+          10,
+          11,
+          10,
+          9,
+          7,
+          4
+        ],
+        "pad": 6
+      },
+      "contract": {
+        "domain": "All 256 single-byte masks in numeric order with varying weights",
+        "limits": "Known count 256, shared profile. Length rounded once for each complete arm. No indexing, checksum or entropy backend.",
+        "semantics": "Raw versus per-mask four-bit weight and exact combinatorial rank in a packed stream."
+      },
+      "control": {
+        "bits": 2048,
+        "bits_per_weight": [
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8,
+          8
+        ],
+        "pad": 0
+      },
+      "lower": false,
+      "metric": "Bs",
+      "output_sha256": "be66c2867e103fa00c88539675e5cd95f52ec5e38d9038e6d3710539f6c0aec1",
+      "recipients": "FRA-01, TESSERA",
+      "source_sha256": "43a79418a46acec92999e17557e383e38fa8fdf19bd90de55e293d38f7f81236",
+      "title": "When is a mask weight worth transmitting?",
+      "values": [
+        256,
+        315,
+        315,
+        256
+      ]
+    },
+    "RAD-09": {
+      "candidate": {
+        "block_visits": {
+          "16": 410,
+          "4": 572,
+          "64": 314
+        },
+        "directed_edges": 778,
+        "points": 256
+      },
+      "contract": {
+        "domain": "256 eight-digit base -1+i points, centre and valid four-neighbours at every point.",
+        "limits": "Support chosen by Gaussian words. Prebuilt maps, one-byte cells. No index or I/O claim.",
+        "semantics": "Dense Morton ranks versus Gaussian addresses, cold 16-byte blocks per query."
+      },
+      "control": {
+        "block_visits": {
+          "16": 443,
+          "4": 656,
+          "64": 295
+        },
+        "directed_edges": 778,
+        "points": 256
+      },
+      "lower": true,
+      "metric": "touched",
+      "output_sha256": "c88e661a01fe4feda6403801cad74f8d781d4214170638e07415e7bf2746cf17",
+      "recipients": "FRA-01, LAB-003",
+      "source_sha256": "d58f5fe4d26d1c5cf576a4a94035c824bb88a75b59fd7eecbe987b3718d92fc4",
+      "title": "Gaussian integer stencil locality",
+      "values": [
+        443,
+        410,
+        410,
+        443
+      ]
+    },
+    "RAD-14": {
+      "candidate": {
+        "alphabet_trial_bytes": {
+          "1": 64,
+          "2": 64,
+          "27": 64,
+          "3": 64,
+          "64": 64,
+          "81": 64,
+          "full": 521,
+          "negative": 43
+        },
+        "bytes_by_scale": [
+          61,
+          64,
+          61,
+          64,
+          64,
+          64,
+          64,
+          64,
+          61,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          61,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          61,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64,
+          64
+        ],
+        "mode_counts": {
+          "alphabet": 122,
+          "balanced": 5,
+          "raw": 1,
+          "signed": 1
+        },
+        "witnesses": {
+          "1": [
+            "balanced",
+            61
+          ],
+          "2": [
+            "alphabet",
+            64
+          ],
+          "27": [
+            "balanced",
+            61
+          ],
+          "3": [
+            "balanced",
+            61
+          ],
+          "64": [
+            "alphabet",
+            64
+          ],
+          "81": [
+            "balanced",
+            61
+          ],
+          "full": [
+            "raw",
+            264
+          ],
+          "negative": [
+            "signed",
+            41
+          ]
+        }
+      },
+      "contract": {
+        "domain": "RAD-02 signed fixtures, all 127 symmetric scales and two 256-sample controls.",
+        "limits": "Same synthetic development suite. Selector fits the existing byte. No held-out corpus claim.",
+        "semantics": "Best of all RAD-02 modes versus adding a paid block-local alphabet and grouped ranks."
+      },
+      "control": {
+        "alphabet_trial_bytes": {},
+        "bytes_by_scale": [
+          61,
+          74,
+          61,
+          74,
+          105,
+          106,
+          137,
+          74,
+          61,
+          106,
+          137,
+          106,
+          137,
+          138,
+          138,
+          74,
+          105,
+          106,
+          137,
+          106,
+          137,
+          138,
+          165,
+          106,
+          137,
+          113,
+          61,
+          113,
+          165,
+          113,
+          138,
+          74,
+          105,
+          106,
+          137,
+          106,
+          137,
+          138,
+          165,
+          106,
+          137,
+          138,
+          169,
+          138,
+          165,
+          170,
+          201,
+          106,
+          137,
+          138,
+          165,
+          138,
+          165,
+          113,
+          165,
+          138,
+          165,
+          170,
+          201,
+          138,
+          201,
+          138,
+          138,
+          73,
+          105,
+          106,
+          137,
+          106,
+          137,
+          138,
+          165,
+          106,
+          137,
+          138,
+          165,
+          138,
+          165,
+          113,
+          165,
+          106,
+          61,
+          113,
+          165,
+          113,
+          165,
+          170,
+          165,
+          138,
+          165,
+          113,
+          165,
+          170,
+          165,
+          202,
+          202,
+          105,
+          137,
+          138,
+          165,
+          138,
+          169,
+          170,
+          201,
+          138,
+          165,
+          170,
+          165,
+          113,
+          165,
+          202,
+          165,
+          137,
+          169,
+          170,
+          201,
+          170,
+          165,
+          202,
+          202,
+          138,
+          201,
+          202,
+          202,
+          138,
+          202,
+          138,
+          138
+        ],
+        "mode_counts": {
+          "balanced": 38,
+          "negabinary": 24,
+          "raw": 1,
+          "sign-magnitude": 35,
+          "signed": 4,
+          "zigzag": 27
+        },
+        "witnesses": {
+          "1": [
+            "balanced",
+            61
+          ],
+          "2": [
+            "negabinary",
+            74
+          ],
+          "27": [
+            "balanced",
+            61
+          ],
+          "3": [
+            "balanced",
+            61
+          ],
+          "64": [
+            "signed",
+            73
+          ],
+          "81": [
+            "balanced",
+            61
+          ],
+          "full": [
+            "raw",
+            264
+          ],
+          "negative": [
+            "signed",
+            41
+          ]
+        }
+      },
+      "lower": true,
+      "metric": "Bs",
+      "output_sha256": "66e81724db1dd91fb7cb35d5e124e1a2e9edb1f190880790fefe7bf7979e5ed8",
+      "recipients": "FRA-01, LAB-001",
+      "source_sha256": "601f5a6d5fa9164bf5a42cdf3a15f4af2aece9de0ff214774f97a292cae6e3bf",
+      "title": "Signed digit planes versus explicit local alphabets",
+      "values": [
+        18095,
+        8418,
+        8418,
+        18095
+      ]
+    }
+  },
+  "zlib": "1.4"
+}
