@@ -18,26 +18,26 @@ A is the control, B the alternative. Each result compares **one** primary cost w
 
 | Topic | Control → alternative | A | B | What changed and where it fails |
 | --- | --- | ---: | ---: | --- |
-| BIT-02 | Byte → arbitrary bit copies | 4,523 | 3,469 | Seven shifted copies saved 154 each. Already aligned cost 24 more. Noise tied. |
-| BIT-03 | Frame of reference → invariant planes | 413 | 397 | Scattered values saved 94. Crossing the carry lost 78. |
-| BIT-04 | Raw → transform or literal tags | 131,083 | 137,466 | Only 4,824 of 65,536 ordered pairs hit. There were 2,776 tied hits. |
-| BIT-06 | Raw or zlib → also local alphabet and its zlib composition | 16,033 | 11,049 | All savings came from shuffled blocks. The second layer was never selected. |
-| BIT-13 | Frozen starter bank → one trained addition | 192 | 78 | Second differences won on one quadratic test block. Three other blocks tied. |
-| RAD-01 | Raw → fixed digit slots | 67,320 | 118,584 | Four bases tied, 251 expanded. The 255 packets encode the same byte census once each. |
-| RAD-02 | Binary options → signed radix options | 19,904 | 20,510 | Across 127 scales, 51 lowered cost, 65 raised it, 11 tied. Totals also include two controls. |
-| RAD-03 | Independent fields → mixed ranks | 1,005 | 879 | One mixed schema saved 126. Binary cardinalities and a singleton tied. |
-| RAD-08 | Raw masks → weight plus rank | 256 | 315 | Four weight bits per mask erased the advantage of many small ranks. |
-| RAD-14 | Best of six modes → also explicit local alphabet | 18,095 | 8,418 | The table beat the bank at 122 of 127 scales. A 256-symbol table would cost 521 instead of 264. |
-| NUM-01 | Cartesian → fixed quater-imaginary slots | 256 | 320 | Half the grid needs a fractional slot. Fixed formatting charges every point. |
-| NUM-03 | Discrete step → tangent and exact residual | 12 | 12 | Raw zlib residual streams only. All errors changed from zero to one, still constant. |
-| CON-02 | Literals → independent constant addresses | 1,060 | 1,441 | A hit takes 11 bits and a miss 9. Neither beats 8 here. |
-| CON-05 | Literal → shared stride or literal | 511 | 263 | Four planted generators won. A near miss and two unrelated controls tied. |
-| CON-08 | Increment → cyclic successor | 1,102 | 954 | Cycle helped overlapping windows, hurt a ramp. |
-| CON-09 | Direct overlap → same cyclic successor | 433 | 954 | One new bit suffices on a one-bit slide. |
-| CON-12 | Exact stride → allow one correction | 336 | 276 | The single planted near miss went from 73 to 13. Two changed endpoints triggered fallback. |
-| BIT-11 | Contiguous → separated invalid byte codes | 1,884 | 1,840 | Undetected single flips of 1,944. Four-bit detection regressed. |
-| NUM-02 | Numeric → low-bit-first order | 1,536 | 1,536 | Logical page visits. Residue queries and prefix queries exchanged costs. |
-| RAD-09 | Dense Morton → Gaussian radix order | 443 | 410 | Cold 16-byte block visits. At 64 bytes, 295 → 314. |
+| [BIT-02](representation/v1/BIT-02.html) | Byte → arbitrary bit copies | 4,523 | 3,469 | Seven shifted copies saved 154 each. Already aligned cost 24 more. Noise tied. |
+| [BIT-03](representation/v1/BIT-03.html) | Frame of reference → invariant planes | 413 | 397 | Scattered values saved 94. Crossing the carry lost 78. |
+| [BIT-04](representation/v1/BIT-04.html) | Raw → transform or literal tags | 131,083 | 137,466 | Only 4,824 of 65,536 ordered pairs hit. There were 2,776 tied hits. |
+| [BIT-06](representation/v1/BIT-06.html) | Raw or zlib → also local alphabet and its zlib composition | 16,033 | 11,049 | All savings came from shuffled blocks. The second layer was never selected. |
+| [BIT-13](representation/v1/BIT-13.html) | Frozen starter bank → one trained addition | 192 | 78 | Second differences won on one quadratic test block. Three other blocks tied. |
+| [RAD-01](representation/v1/RAD-01.html) | Raw → fixed digit slots | 67,320 | 118,584 | Four bases tied, 251 expanded. The 255 packets encode the same byte census once each. |
+| [RAD-02](representation/v1/RAD-02.html) | Binary options → signed radix options | 19,904 | 20,510 | Across 127 scales, 51 lowered cost, 65 raised it, 11 tied. Totals also include two controls. |
+| [RAD-03](representation/v1/RAD-03.html) | Independent fields → mixed ranks | 1,005 | 879 | One mixed schema saved 126. Binary cardinalities and a singleton tied. |
+| [RAD-08](representation/v1/RAD-08.html) | Raw masks → weight plus rank | 256 | 315 | Four weight bits per mask erased the advantage of many small ranks. |
+| [RAD-14](representation/v1/RAD-14.html) | Best of six modes → also explicit local alphabet | 18,095 | 8,418 | The table beat the bank at 122 of 127 scales. A 256-symbol table would cost 521 instead of 264. |
+| [NUM-01](representation/v1/NUM-01.html) | Cartesian → fixed quater-imaginary slots | 256 | 320 | Half the grid needs a fractional slot. Fixed formatting charges every point. |
+| [NUM-03](representation/v1/NUM-03.html) | Discrete step → tangent and exact residual | 12 | 12 | Raw zlib residual streams only. All errors changed from zero to one, still constant. |
+| [CON-02](representation/v1/CON-02.html) | Literals → independent constant addresses | 1,060 | 1,441 | A hit takes 11 bits and a miss 9. Neither beats 8 here. |
+| [CON-05](representation/v1/CON-05.html) | Literal → shared stride or literal | 511 | 263 | Four planted generators won. A near miss and two unrelated controls tied. |
+| [CON-08](representation/v1/CON-08.html) | Increment → cyclic successor | 1,102 | 954 | Cycle helped overlapping windows, hurt a ramp. |
+| [CON-09](representation/v1/CON-09.html) | Direct overlap → same cyclic successor | 433 | 954 | One new bit suffices on a one-bit slide. |
+| [CON-12](representation/v1/CON-12.html) | Exact stride → allow one correction | 336 | 276 | The single planted near miss went from 73 to 13. Two changed endpoints triggered fallback. |
+| [BIT-11](representation/v1/BIT-11.html) | Contiguous → separated invalid byte codes | 1,884 | 1,840 | Undetected single flips of 1,944. Four-bit detection regressed. |
+| [NUM-02](representation/v1/NUM-02.html) | Numeric → low-bit-first order | 1,536 | 1,536 | Logical page visits. Residue queries and prefix queries exchanged costs. |
+| [RAD-09](representation/v1/RAD-09.html) | Dense Morton → Gaussian radix order | 443 | 410 | Cold 16-byte block visits. At 64 bytes, 295 → 314. |
 
 ## Four calculations worth carrying forward
 
@@ -109,7 +109,7 @@ Read the final column as a falsification test. Any wider scope needs a new fixtu
 | NUM-11 | Can surreal-style cuts share a graph? | Open | F01-B/E. Use finite dyadic cuts only, references to prior nodes and a bounded decoder. Compare sorted gaps and a plain DAG. Reject cycles, nonordered bounds or underspecified selections. |
 | NUM-12 | Can infinitesimal reasoning simplify ties? | Open | F01-AG. Represent priority and tie-breaking as finite lexicographic pairs, compared with a stable sort. Test reordered ties and exact winner identity. No assumption that an arbitrary hyperreal fits in memory. |
 | NUM-13 | Can ordinal constructions simplify addresses? | Open | F01-AH. Try bounded trees with deterministic traversal and mixed-radix ranks. Insert nodes and measure address churn. Transfinite language supplies no extra finite states. |
-| NUM-14 | Can a small custom algebra earn its table? | Open | F01-Y, METHODS. Enumerate only the 256 binary operations on a two-element set, group relabellings, test required identities exhaustively and price inverse witnesses. Require a cross-block use before growing the domain. |
+| NUM-14 | Can a small custom algebra earn its table? | Open | F01-Y, METHODS. Enumerate the 16 binary operations on a two-element set and, separately, its 256 ternary operations, group relabellings, test required identities exhaustively and price inverse witnesses. Require a cross-block use before growing the domain. |
 | NUM-15 | Do exact fractional-base rules expose hidden structure? | Open | F01-E/N. Try golden-ratio digit rewriting with a canonical finite subset and integer coefficient pairs. Compare Zeckendorf and ordinary integer ranks. Reject nonterminating or ambiguous encodings. |
 
 ### Constant-derived references

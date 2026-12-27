@@ -504,12 +504,31 @@ def build(raw):
     return {name: body.encode("utf-8") for name, body in files.items()}
 
 
+def check_register():
+    # The institutional inventory reads every table. Only the four work
+    # package lists should have bare keys. Results tables use linked IDs.
+    import re
+    source = FOLDER.parents[1] / "ATHENA-REPRESENTATION.md"
+    rows = [line.split("|") for line in source.read_text(encoding="utf-8").splitlines()
+            if re.match(r"^\| (?:BIT|RAD|NUM|CON)-[0-9]{2} \|", line)]
+    keys = [row[1].strip() for row in rows]
+    expected = {f"{group}-{i:02}" for group in GROUP
+                for i in range(1, 17 if group=="CON" else 16)}
+    if len(keys)!=len(expected) or set(keys)!=expected:
+        raise ValueError("Expected one authoritative register row per work package")
+    if any(len(row)!=6 or row[3].strip() not in {"Pilot","Open","Related"} for row in rows):
+        raise ValueError("Missing or invalid register stage")
+    if {row[1].strip() for row in rows if row[3].strip()=="Pilot"} != set(NOTES):
+        raise ValueError("Pilot list differs from the discovery edition")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="Check the edition in memory without writing")
     args = parser.parse_args()
     if FOLDER.is_symlink() or any(p.is_symlink() for p in FOLDER.iterdir()):
         raise SystemExit("Refusing symlinks in the edition")
+    check_register()
     files = build((FOLDER/"evidence.json").read_bytes())
     extra = {p.name for p in FOLDER.iterdir()} - files.keys() - {"evidence.json"}
     if extra:
