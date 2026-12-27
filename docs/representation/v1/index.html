@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en-AU"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>When does a representation pay? · FRA-01</title><style>
+:root{--ink:#102f32;--quiet:#425f61;--line:#bfcfc8;--sea:#00675d;--rust:#943e05;--paper:#f6f5ef;--wash:#d5efe2;--mono:ui-monospace,"Cascadia Mono",Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{margin:auto;max-width:1030px;padding:0 30px 38px;overflow-wrap:anywhere}
+header,footer,.pair,.row,.bar,.tools{display:flex;justify-content:space-between;gap:16px;align-items:center}
+header,footer{padding:18px 0;border-bottom:1px solid var(--ink)}
+header a{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink)}
+header a:hover{text-decoration:underline}
+footer{margin-top:32px;border-top:1px solid var(--ink);border-bottom:0}
+small,header,footer,.tag,label{font:600 12px/1.45 var(--mono);letter-spacing:.05em;text-transform:uppercase}
+small,.tag,a,summary{color:var(--sea)}
+.tag{margin:24px 0 0}
+mark{color:var(--sea);background:var(--wash);padding:4px 8px;border-radius:4px}
+mark.higher{color:var(--rust);background:#ffebd6}
+mark.tied{background:#dfe6e2;color:var(--quiet)}
+h1,h2,h3,.number{font:normal clamp(38px,5.3vw,62px)/1.06 Georgia,serif;letter-spacing:-.035em;margin:12px 0}
+h1{max-width:29ch}
+h2,.number{font-size:clamp(28px,3.9vw,38px)}
+h3{font-size:26px;margin:5px 0}
+p{max-width:76ch;margin:8px 0}
+.intro{font-size:18px;margin-bottom:22px}
+.sheet{background:#fffefa;border:1px solid var(--line);border-radius:13px;overflow:hidden}
+.tools{background:var(--ink);color:white;padding:16px 22px;align-items:end;flex-wrap:wrap}
+.tools label{display:block;flex:1;min-width:160px}
+input,button,select{font:500 15px/1.5 system-ui,sans-serif;padding:9px 12px;border-radius:6px;border:1px solid #759491;background:#21494b;color:white;cursor:pointer;min-height:43px}
+input,select{margin-top:5px;width:100%;display:block}
+input{cursor:text}
+input::placeholder{color:#d1e7e2}
+button:hover,button:focus-visible{background:var(--wash);color:var(--ink)}
+:focus-visible{outline:3px solid #de8434;outline-offset:3px}
+#limit{background:var(--wash);color:var(--ink)}
+#limit:hover{background:white}
+.comparison{display:grid;grid-template-columns:1.25fr 1fr;gap:28px;padding:22px}
+.comparison>div+div{border-left:1px solid var(--line);padding-left:24px}
+.track{height:14px;background:#e6ebe6;border-radius:3px;overflow:hidden;margin:5px 0 15px}
+.track div{height:100%;background:#627d80}
+#bbar{background:var(--sea)}
+.bar{font-size:15px}
+.bar b,.values{font:600 16px var(--mono)}
+.number{margin:7px 0;color:var(--sea)}
+.number.higher{color:var(--rust)}
+.sub{color:var(--quiet);font-size:14px}
+aside{margin:20px 0;background:#e6eee7;padding:15px 20px;border-radius:8px}
+section{border-top:1px solid var(--line);margin-top:25px;padding-top:15px}
+details{padding:12px 0;border-bottom:1px solid var(--line)}
+summary{font-weight:650;cursor:pointer}
+code,pre{font:13px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+code{display:block;margin:5px 0 14px}
+pre{background:#e9eee8;padding:15px;max-height:390px;overflow:auto}
+.row{border-top:1px solid var(--line);padding:16px 0;text-decoration:none;color:inherit}
+.row:hover h3,.row:focus-visible h3{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.row:hover{background:#fffefa}
+.row>div:last-child{min-width:172px;text-align:right}
+.values{white-space:nowrap}
+[hidden]{display:none!important}
+@media(max-width:670px){
+main{padding:0 16px 26px}
+header,footer{font-size:10px;gap:8px}
+.intro{font-size:16px}
+.comparison{grid-template-columns:1fr;gap:6px;padding:16px}
+.comparison>div+div{padding:11px 0 0;border-left:0;border-top:1px solid var(--line)}
+.tools{padding:14px;gap:10px}
+.tools label{flex-basis:100%}
+.row{display:block}
+.row>div:last-child{display:flex;align-items:center;gap:8px;text-align:left;flex-wrap:wrap;margin-top:10px}
+h3{font-size:24px}
+.values{font-size:14px}
+}
+@media print{.tools{display:none}body{background:white}.sheet,details,.row{break-inside:avoid}}
+</style></head>
+<body><main>
+<header><a href="index.html"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+<path fill="#00675d" d="M0 0H8V8H0Z M10 0H18V8H10Z M20 0H28V8H20Z M0 10H8V18H0Z M10 10H18V18H10Z M0 20H8V28H0Z"/>
+<path fill="#86bba6" d="M20 10H28V18H20Z M10 20H18V28H10Z M20 20H28V28H20Z"/></svg>
+TADA Labs · Atlas</a><span>LAB-F01 / FRA-01 · v1</span></header>
+
+<div class="tag">20 questions &nbsp; / &nbsp; Offline edition 01</div>
+<h1>When does a representation pay?</h1>
+<p class="intro">Change a bit, a base or an address. See when a saving disappears as the control gets stronger. Each question compares an alternative B with a control A on synthetic inputs.</p>
+<div class="sheet tools">
+<label for="search">Search questions and recipients<input type="search" id="search" placeholder="Try overlap, RAD-09 or PHOENIX"></label>
+<label for="outcome">Primary cost<select id="outcome"><option value="">All outcomes</option>
+<option value="lower">B lower (11)</option><option value="higher">B higher (7)</option>
+<option value="tied">Tied (2)</option></select></label><button id="reset">Reset</button></div>
+<p class="sub"><strong id="count" aria-live="polite">20 questions shown</strong> · A → B in each study’s units. Compare within a row only.</p>
+<noscript><p>All questions remain available. Enable JavaScript to filter them.</p></noscript>
+<a class="row" href="BIT-02.html" data-terms="FRA-01, LAB-004 Byte offsets Bit offsets Fixed dictionary and match length. The shift mix is designed, not an archive frequency estimate. Vary the frequency of slips within a block and compare with a single paid phase per block." data-outcome="lower">
+<div><small>BIT-02 &nbsp; / &nbsp; Bit patterns</small>
+<h3>What is one bit of misalignment worth?</h3><div class="sub">Each shifted block saved 154 bytes. Already aligned copies cost 24 more with bit addresses.</div></div>
+<div><small><mark class="lower">B lower</mark></small>
+<div class="values">4,523 → 3,469</div><div class="sub">bytes</div></div></a><a class="row" href="BIT-03.html" data-terms="FRA-01, LAB-001, LAB-003 Minimum plus offset Constant planes No float, mask or terrain fidelity claim. A narrow range across a carry can destroy constant planes. Repeat with masked samples and price a per-block selector, including exceptional values." data-outcome="lower">
+<div><small>BIT-03 &nbsp; / &nbsp; Bit patterns</small>
+<h3>When is a wide range cheap?</h3><div class="sub">Only two bit positions vary across 3, 7, 131 and 135. Storing those planes saved 94 bytes. A narrow range across 128 reversed the result.</div></div>
+<div><small><mark class="lower">B lower</mark></small>
+<div class="values">413 → 397</div><div class="sub">bytes</div></div></a><a class="row" href="BIT-04.html" data-terms="FRA-01, LAB-F01 Raw pair Transform or literal No context, entropy coder or whole-frame fallback in this forced-mode diagnostic. An orbit alone cannot identify a member. Measure hit clustering and whether the 2,776 tied hits make action sequences cheaper to describe." data-outcome="higher">
+<div><small>BIT-04 &nbsp; / &nbsp; Bit patterns</small>
+<h3>Does a shared symmetry buy space?</h3><div class="sub">Only 4,824 of 65,536 pairs admitted a transform. The extra tag on the other pairs outweighed every hit.</div></div>
+<div><small><mark class="higher">B higher</mark></small>
+<div class="values">131,083 → 137,466</div><div class="sub">bytes</div></div></a><a class="row" href="BIT-06.html" data-terms="FRA-01, LAB-002, LAB-003 Raw or zlib Add alphabet options Synthetic follow-up to RAD-14. Depth bounded to two. Both arms pay eight bytes per frame. No claim for natural data. Retain the depth limit and add clustered runs and a context coder at the same framing cost." data-outcome="lower">
+<div><small>BIT-06 &nbsp; / &nbsp; Bit patterns</small>
+<h3>Does a second compression pass help?</h3><div class="sub">The extra options saved 4,984 bytes on shuffled blocks. No block selected zlib after alphabet packing.</div></div>
+<div><small><mark class="lower">B lower</mark></small>
+<div class="values">16,033 → 11,049</div><div class="sub">bytes</div></div></a><a class="row" href="BIT-11.html" data-terms="FRA-01, PHOENIX, SISYPHUS Consecutive holes Separated holes Uniform rank and bit, known profile, all 13 unused states invalid. Detection only. No payload correction. Test biased ranks and burst faults against explicit redundancy at the same total cost." data-outcome="lower">
+<div><small>BIT-11 &nbsp; / &nbsp; Bit patterns</small>
+<h3>Can 13 unused codes reveal damage?</h3><div class="sub">Separating the invalid bytes exposed 104 of 1,944 single flips, up from 60. It caught fewer four-bit changes.</div></div>
+<div><small><mark class="lower">B lower</mark></small>
+<div class="values">1,884 → 1,840</div><div class="sub">silent flips</div></div></a><a class="row" href="BIT-13.html" data-terms="FRA-01, METHODS Starter bank One learned addition This is a predeclared menu. Replays are regressions. No online changes, decoder installation or corpus claim. Compare a fixed second-difference control on a fresh, non-polynomial family. Keep these blocks for regression." data-outcome="lower">
+<div><small>BIT-13 &nbsp; / &nbsp; Bit patterns</small>
+<h3>Where did the learned predictor help?</h3><div class="sub">One synthetic quadratic test block produced the entire saving. The arithmetic, changed-step and repeated-run blocks tied.</div></div>
+<div><small><mark class="lower">B lower</mark></small>
+<div class="values">192 → 78</div><div class="sub">bytes</div></div></a><a class="row" href="RAD-01.html" data-terms="FRA-01, LAB-F01 Raw bytes Fixed digit slots Charges one selector in both arms. No entropy coding or joint stream model. Try packing groups of values before rounding to whole bits. Include the grouping and tail costs." data-outcome="higher">
+<div><small>RAD-01 &nbsp; / &nbsp; Radices</small>
+<h3>Do shorter digit strings take fewer bits?</h3><div class="sub">Of 255 bases, only 2, 4, 16 and 256 tied raw storage. Every other fixed-width packet expanded.</div></div>
+<div><small><mark class="higher">B higher</mark></small>
+<div class="values">67,320 → 118,584</div><div class="sub">bytes</div></div></a><a class="row" href="RAD-02.html" data-terms="FRA-01, LAB-001 Binary choices Balanced or negative base Designed alphabets reveal scale sensitivity. No terrain or learned predictor claim. Add negative base three and hold back scales between powers of three." data-outcome="higher">
+<div><small>RAD-02 &nbsp; / &nbsp; Radices</small>
+<h3>Which scale favours signed digits?</h3><div class="sub">Changing the radix cut size at 51 of 127 sparse scales, increased it at 65 and tied at 11. The total includes two other controls.</div></div>
+<div><small><mark class="higher">B higher</mark></small>
+<div class="values">19,904 → 20,510</div><div class="sub">bytes</div></div></a><a class="row" href="RAD-03.html" data-terms="FRA-01, LAB-004 Separate fields Mixed ranks Schema identifiers refer to fixed public profiles. Group decoding costs extra work. Measure the cost of reading and updating just one record in an eight-record group." data-outcome="lower">
+<div><small>RAD-03 &nbsp; / &nbsp; Radices</small>
+<h3>Can five fields share their spare bits?</h3><div class="sub">The 630-record schema saved 126 bytes. Fields with binary cardinalities tied, as did one isolated record.</div></div>
+<div><small><mark class="lower">B lower</mark></small>
+<div class="values">1,005 → 879</div><div class="sub">bytes</div></div></a><a class="row" href="RAD-08.html" data-terms="FRA-01, TESSERA Raw mask Weight plus rank Known count 256, shared profile. Length rounded once for each complete arm. No indexing, checksum or entropy backend. Share one verified weight across a tile, charge exceptions and compare with a sparse position list." data-outcome="higher">
+<div><small>RAD-08 &nbsp; / &nbsp; Radices</small>
+<h3>Who pays for the number of set bits?</h3><div class="sub">Sending the weight for every mask expanded the complete census by 59 bytes. Very sparse masks still saved bits.</div></div>
+<div><small><mark class="higher">B higher</mark></small>
+<div class="values">256 → 315</div><div class="sub">bytes</div></div></a><a class="row" href="RAD-09.html" data-terms="FRA-01, LAB-003 Dense Morton ranks Base −1+i Support chosen by Gaussian words. Prebuilt maps, one-byte cells. No index or I/O claim. Compare the same layouts on rectangles with holes and charge the address maps." data-outcome="lower">
+<div><small>RAD-09 &nbsp; / &nbsp; Radices</small>
+<h3>Can a complex address keep neighbours close?</h3><div class="sub">The complex ordering needed 33 fewer visits with 16-byte blocks. At 64 bytes it needed 19 more.</div></div>
+<div><small><mark class="lower">B lower</mark></small>
+<div class="values">443 → 410</div><div class="sub">block visits</div></div></a><a class="row" href="RAD-14.html" data-terms="FRA-01, LAB-001 Six existing modes Also allow a local table Same synthetic development suite. Selector fits the existing byte. No held-out corpus claim. Sweep alphabet size and repetition order on untouched blocks. Compare the best existing mode at every step." data-outcome="lower">
+<div><small>RAD-14 &nbsp; / &nbsp; Radices</small>
+<h3>Is a local alphabet worth its table?</h3><div class="sub">The paid alphabet won on 122 of 127 three-value scales. The selector kept the previous mode on the full alphabet.</div></div>
+<div><small><mark class="lower">B lower</mark></small>
+<div class="values">18,095 → 8,418</div><div class="sub">bytes</div></div></a><a class="row" href="NUM-01.html" data-terms="LAB-F01, FRA-01 Cartesian ranks Fixed base 2i Fixed-width base-four fields including the fractional slot. The shared grid is known. No entropy code. Try a conditional slot with a paid indicator and compare with compact Cartesian ranks on another grid." data-outcome="higher">
+<div><small>NUM-01 &nbsp; / &nbsp; Number systems</small>
+<h3>Can powers of 2i reach every point?</h3><div class="sub">Half the points have odd imaginary coordinates. They need a fractional slot in this representation, which charges two extra bits to every point.</div></div>
+<div><small><mark class="higher">B higher</mark></small>
+<div class="values">256 → 320</div><div class="sub">bytes</div></div></a><a class="row" href="NUM-02.html" data-terms="F01-AH, LAB-004 Numeric order Low bits first Equal weight for the two families. Dense known key set, no index. No physical I/O claim. Measure an independently chosen query mix with cold and warm caches. Price any extra index." data-outcome="tied">
+<div><small>NUM-02 &nbsp; / &nbsp; Number systems</small>
+<h3>Which end of a byte should come first?</h3><div class="sub">Grouping keys by their low bits saved 960 page visits for residue queries and cost exactly 960 for prefix queries.</div></div>
+<div><small><mark class="tied">B tied</mark></small>
+<div class="values">1,536 → 1,536</div><div class="sub">page visits</div></div></a><a class="row" href="NUM-03.html" data-terms="F01-J, LAB-001, LAB-003 Discrete increment Tangent Synthetic, known polynomial and unit stride. The finite difference is the stronger control. No independent gradient data. Vary the step and polynomial, then include the cost of sending any coefficients and initial values." data-outcome="tied">
+<div><small>NUM-03 &nbsp; / &nbsp; Number systems</small>
+<h3>Does a perfect prediction always save bytes?</h3><div class="sub">The discrete predictor made no errors. The tangent missed every sample by one. Both constant residual streams compressed to 12 bytes.</div></div>
+<div><small><mark class="tied">B tied</mark></small>
+<div class="values">12 → 12</div><div class="sub">bytes</div></div></a><a class="row" href="CON-02.html" data-terms="FRA-01, LAB-F01 Literal bytes First addresses Independent fixed-width references with explicit misses, deliberately no block fallback. Shared decoder code excluded. No normality or real-corpus claim. Compare variable-length addresses and reuse one offset across several values. Charge every miss." data-outcome="higher">
+<div><small>CON-02 &nbsp; / &nbsp; Constants</small>
+<h3>How much does an address in π cost?</h3><div class="sub">All four dictionaries expanded the byte census. Even an address that finds its target needs 11 bits in this profile.</div></div>
+<div><small><mark class="higher">B higher</mark></small>
+<div class="values">1,060 → 1,441</div><div class="sub">bytes</div></div></a><a class="row" href="CON-05.html" data-terms="FRA-01, PHOENIX Literals Exact stride or raw Exact strides 1..8 only, otherwise raw. Positive controls deliberately use the dictionary. Shared decoder code excluded. No normality or real-corpus claim. Allow a paid exception and then test two independent substitutions." data-outcome="lower">
+<div><small>CON-05 &nbsp; / &nbsp; Constants</small>
+<h3>When does one address explain 64 bytes?</h3><div class="sub">Each of four planted sequences shrank from 73 to 11 bytes. A one-bit change removed the entire gain on that block.</div></div>
+<div><small><mark class="lower">B lower</mark></small>
+<div class="values">511 → 263</div><div class="sub">bytes</div></div></a><a class="row" href="CON-08.html" data-terms="FRA-01, LAB-004 Increment De Bruijn successor One prefer-one cycle versus +1 modulo 256, each with raw fallback. Shared decoder code excluded. No normality or real-corpus claim. Replace increment with a direct overlap control on the same streams." data-outcome="lower">
+<div><small>CON-08 &nbsp; / &nbsp; Constants</small>
+<h3>Can a cyclic dictionary predict the next byte?</h3><div class="sub">The cyclic predictor saved 148 bytes overall. On the ascending ramp it cost 223 more.</div></div>
+<div><small><mark class="lower">B lower</mark></small>
+<div class="values">1,102 → 954</div><div class="sub">bytes</div></div></a><a class="row" href="CON-09.html" data-terms="FRA-01, LAB-004 Direct overlap De Bruijn successor Same cycle challenged by one-bit overlap coding with raw fallback. Shared decoder code excluded. No normality or real-corpus claim. Break the overlap at controlled intervals. Price explicit restarts and local access." data-outcome="higher">
+<div><small>CON-09 &nbsp; / &nbsp; Constants</small>
+<h3>What happens when the control knows the overlap?</h3><div class="sub">Coding the shared seven bits implicitly beat the cycle by 521 bytes on the same streams used in CON-08.</div></div>
+<div><small><mark class="higher">B higher</mark></small>
+<div class="values">433 → 954</div><div class="sub">bytes</div></div></a><a class="row" href="CON-12.html" data-terms="FRA-01, PHOENIX Exact stride Allow one correction One byte position and replacement allowed on a planted stride. Raw fallback on misses. Shared decoder code excluded. No normality or real-corpus claim. Compare multiple paid corrections with a fresh block. Keep a nonmatching control and charge the search." data-outcome="lower">
+<div><small>CON-12 &nbsp; / &nbsp; Constants</small>
+<h3>Can one correction rescue a near match?</h3><div class="sub">One planted near miss accounted for all 60 bytes saved. Two changed endpoints triggered raw fallback.</div></div>
+<div><small><mark class="lower">B lower</mark></small>
+<div class="values">336 → 276</div><div class="sub">bytes</div></div></a>
+<p><a href="register.json">Machine-readable catalogue</a> · <a href="evidence.json">Evidence file</a></p>
+<p class="sub">Keep the folder together for navigation. Each study also works on its own, offline. These pilots do not qualify a codec for release.</p>
+<footer><span>28 Dec 2026 · Synthetic evidence</span><a href="index.html">All questions</a></footer>
+</main><script>"use strict";
+
+const box = document.querySelector('#search'), filter = document.querySelector('#outcome');
+function search(){
+  let n = 0;
+  const words = box.value.toLowerCase().trim().split(/\s+/);
+  for(const row of document.querySelectorAll('.row')){
+    const text = (row.textContent+' '+row.dataset.terms).toLowerCase();
+    row.hidden = !(words.every(word => text.includes(word)) && (!filter.value || row.dataset.outcome===filter.value));
+    if(!row.hidden) n++;
+  }
+  document.querySelector('#count').textContent = n+' questions shown';
+}
+box.oninput = filter.onchange = search;
+document.querySelector('#reset').onclick = () => {box.value='';filter.value='';search();box.focus();};
+search();
+</script></body></html>

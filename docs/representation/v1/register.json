@@ -1,0 +1,551 @@
+{
+  "evidence_sha256": "eaffd077edc6bf69b983d6073637fa236856355fda0435310fbff0e727588755",
+  "order": "ABBA",
+  "parent": "LAB-F01",
+  "profile": "fra-atlas-v1",
+  "project": "FRA-01",
+  "scope": "Offline synthetic replay. Structural measurements only. No managed or production evidence.",
+  "studies": [
+    {
+      "alternative": "Bit offsets",
+      "answer": "Each shifted block saved 154 bytes. Already aligned copies cost 24 more with bit addresses.",
+      "control": "Byte offsets",
+      "file": "BIT-02.html",
+      "group": "Bit patterns",
+      "id": "BIT-02",
+      "limits": "Fixed dictionary and match length. The shift mix is designed, not an archive frequency estimate.",
+      "next_test": "Vary the frequency of slips within a block and compare with a single paid phase per block.",
+      "outcome": "lower",
+      "output_sha256": "bbdfe54881f232f316a5d434441c60b71de4402ddb21d8758fb95cbbe36b1dd0",
+      "question": "What is one bit of misalignment worth?",
+      "recipients": "FRA-01, LAB-004",
+      "related": [
+        "BIT-03"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic BIT-02 --check",
+      "source_sha256": "9dd7abc3e7f0afcc48d56ee050983741039a2326afc09d02cfdf4997d0a7dc36",
+      "study_sha256": "0b93243580b2d4bf13c1a8348b702335d598c2da1ab92e6b37de22f34778dd9e",
+      "units": "bytes",
+      "values": [
+        4523,
+        3469,
+        3469,
+        4523
+      ]
+    },
+    {
+      "alternative": "Constant planes",
+      "answer": "Only two bit positions vary across 3, 7, 131 and 135. Storing those planes saved 94 bytes. A narrow range across 128 reversed the result.",
+      "control": "Minimum plus offset",
+      "file": "BIT-03.html",
+      "group": "Bit patterns",
+      "id": "BIT-03",
+      "limits": "No float, mask or terrain fidelity claim. A narrow range across a carry can destroy constant planes.",
+      "next_test": "Repeat with masked samples and price a per-block selector, including exceptional values.",
+      "outcome": "lower",
+      "output_sha256": "c215555c50d16e5da179908aa6e30b2a4dba685a82a46c3ba9515f48fb78c089",
+      "question": "When is a wide range cheap?",
+      "recipients": "FRA-01, LAB-001, LAB-003",
+      "related": [
+        "RAD-14"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic BIT-03 --check",
+      "source_sha256": "b99cacb3ecfcd873b74b082fe316765784eee8876ff5a3a56945a92b36006dd6",
+      "study_sha256": "af15113500f93492b34ea169162472bc5567ea8b63aec3901ccbee4d0557f6b7",
+      "units": "bytes",
+      "values": [
+        413,
+        397,
+        397,
+        413
+      ]
+    },
+    {
+      "alternative": "Transform or literal",
+      "answer": "Only 4,824 of 65,536 pairs admitted a transform. The extra tag on the other pairs outweighed every hit.",
+      "control": "Raw pair",
+      "file": "BIT-04.html",
+      "group": "Bit patterns",
+      "id": "BIT-04",
+      "limits": "No context, entropy coder or whole-frame fallback in this forced-mode diagnostic. An orbit alone cannot identify a member.",
+      "next_test": "Measure hit clustering and whether the 2,776 tied hits make action sequences cheaper to describe.",
+      "outcome": "higher",
+      "output_sha256": "a74349329fa225808a8cf78a3ea9b7388553b4f8cb78b92ba09c218ccba292e2",
+      "question": "Does a shared symmetry buy space?",
+      "recipients": "FRA-01, LAB-F01",
+      "related": [
+        "CON-02"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic BIT-04 --check",
+      "source_sha256": "9c4376659ffa3fdb0d6c7f783ce19a70a3cefbf686543e113b5ab9cbf26f5c79",
+      "study_sha256": "753db3631610b55d2f761e60c52e170c39e7413c3946125e5c01894c352575a8",
+      "units": "bytes",
+      "values": [
+        131083,
+        137466,
+        137466,
+        131083
+      ]
+    },
+    {
+      "alternative": "Add alphabet options",
+      "answer": "The extra options saved 4,984 bytes on shuffled blocks. No block selected zlib after alphabet packing.",
+      "control": "Raw or zlib",
+      "file": "BIT-06.html",
+      "group": "Bit patterns",
+      "id": "BIT-06",
+      "limits": "Synthetic follow-up to RAD-14. Depth bounded to two. Both arms pay eight bytes per frame. No claim for natural data.",
+      "next_test": "Retain the depth limit and add clustered runs and a context coder at the same framing cost.",
+      "outcome": "lower",
+      "output_sha256": "43d88593149698060c469c7daea9b3fd9133c3d9e8bd8c1a134b691e1620ae89",
+      "question": "Does a second compression pass help?",
+      "recipients": "FRA-01, LAB-002, LAB-003",
+      "related": [
+        "RAD-14"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic BIT-06 --check",
+      "source_sha256": "b637308e7d2bb35b7bc107c53065dc4365aeb436a228961fca335ab98f771c91",
+      "study_sha256": "aa28be946b3b7418672d14a1b043ba9f698fa49b896dac3c4dd452999ab00ecb",
+      "units": "bytes",
+      "values": [
+        16033,
+        11049,
+        11049,
+        16033
+      ]
+    },
+    {
+      "alternative": "Separated holes",
+      "answer": "Separating the invalid bytes exposed 104 of 1,944 single flips, up from 60. It caught fewer four-bit changes.",
+      "control": "Consecutive holes",
+      "file": "BIT-11.html",
+      "group": "Bit patterns",
+      "id": "BIT-11",
+      "limits": "Uniform rank and bit, known profile, all 13 unused states invalid. Detection only. No payload correction.",
+      "next_test": "Test biased ranks and burst faults against explicit redundancy at the same total cost.",
+      "outcome": "lower",
+      "output_sha256": "c0bcdd16361994c7488cca054785b824a5af070ed558635553c3a23ca7c72834",
+      "question": "Can 13 unused codes reveal damage?",
+      "recipients": "FRA-01, PHOENIX, SISYPHUS",
+      "related": [
+        "RAD-08"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic BIT-11 --check",
+      "source_sha256": "0eb4dd6729a892475362ee8b2098ffa5b944083c398b1adeda763771323c68ef",
+      "study_sha256": "fd97a4e464eea0ce80bc79b60102bd3655d2e8ec3b4bce0287efb435140374cf",
+      "units": "silent flips",
+      "values": [
+        1884,
+        1840,
+        1840,
+        1884
+      ]
+    },
+    {
+      "alternative": "One learned addition",
+      "answer": "One synthetic quadratic test block produced the entire saving. The arithmetic, changed-step and repeated-run blocks tied.",
+      "control": "Starter bank",
+      "file": "BIT-13.html",
+      "group": "Bit patterns",
+      "id": "BIT-13",
+      "limits": "This is a predeclared menu. Replays are regressions. No online changes, decoder installation or corpus claim.",
+      "next_test": "Compare a fixed second-difference control on a fresh, non-polynomial family. Keep these blocks for regression.",
+      "outcome": "lower",
+      "output_sha256": "edbdfc055078ccf94b94bf35c8cc080ab9abbbdb5caf871130e7d7266bce13eb",
+      "question": "Where did the learned predictor help?",
+      "recipients": "FRA-01, METHODS",
+      "related": [
+        "NUM-03"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic BIT-13 --check",
+      "source_sha256": "62b694755ad15d2967592d1f65669723ae3cab0ce45fa7b93b15bc5440109d06",
+      "study_sha256": "784e4faf0d64fbcac1b5da0482b2cafd5359c878cc3b89d04978958dc0b950ae",
+      "units": "bytes",
+      "values": [
+        192,
+        78,
+        78,
+        192
+      ]
+    },
+    {
+      "alternative": "Fixed digit slots",
+      "answer": "Of 255 bases, only 2, 4, 16 and 256 tied raw storage. Every other fixed-width packet expanded.",
+      "control": "Raw bytes",
+      "file": "RAD-01.html",
+      "group": "Radices",
+      "id": "RAD-01",
+      "limits": "Charges one selector in both arms. No entropy coding or joint stream model.",
+      "next_test": "Try packing groups of values before rounding to whole bits. Include the grouping and tail costs.",
+      "outcome": "higher",
+      "output_sha256": "44a872021431eae29e0ec705952de54eb57bdde0915bc9e30d826c3990b99bd8",
+      "question": "Do shorter digit strings take fewer bits?",
+      "recipients": "FRA-01, LAB-F01",
+      "related": [
+        "RAD-03"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic RAD-01 --check",
+      "source_sha256": "7d37bcbbb70490dfcb0eb21fde447bf8b9db4ad3c8daaa9d63956df2519a5be0",
+      "study_sha256": "dcbd7a95605709473e70de8c4b560ad6929d0280ae5baf92858b65eac3fab478",
+      "units": "bytes",
+      "values": [
+        67320,
+        118584,
+        118584,
+        67320
+      ]
+    },
+    {
+      "alternative": "Balanced or negative base",
+      "answer": "Changing the radix cut size at 51 of 127 sparse scales, increased it at 65 and tied at 11. The total includes two other controls.",
+      "control": "Binary choices",
+      "file": "RAD-02.html",
+      "group": "Radices",
+      "id": "RAD-02",
+      "limits": "Designed alphabets reveal scale sensitivity. No terrain or learned predictor claim.",
+      "next_test": "Add negative base three and hold back scales between powers of three.",
+      "outcome": "higher",
+      "output_sha256": "66e81724db1dd91fb7cb35d5e124e1a2e9edb1f190880790fefe7bf7979e5ed8",
+      "question": "Which scale favours signed digits?",
+      "recipients": "FRA-01, LAB-001",
+      "related": [
+        "RAD-14"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic RAD-02 --check",
+      "source_sha256": "daf150d89d239611660798128ccbff4aa06c3077a06315d4e13ab2a711838fac",
+      "study_sha256": "df0da2de2dfa54dc87cbd3730ee2f9f2ee7dbaad584ce1dac7d956444332ff61",
+      "units": "bytes",
+      "values": [
+        19904,
+        20510,
+        20510,
+        19904
+      ]
+    },
+    {
+      "alternative": "Mixed ranks",
+      "answer": "The 630-record schema saved 126 bytes. Fields with binary cardinalities tied, as did one isolated record.",
+      "control": "Separate fields",
+      "file": "RAD-03.html",
+      "group": "Radices",
+      "id": "RAD-03",
+      "limits": "Schema identifiers refer to fixed public profiles. Group decoding costs extra work.",
+      "next_test": "Measure the cost of reading and updating just one record in an eight-record group.",
+      "outcome": "lower",
+      "output_sha256": "9a904b9e4ef4bd8b6f00916164f2bbd58df0b4f1064fe6992ced2aef0f06b471",
+      "question": "Can five fields share their spare bits?",
+      "recipients": "FRA-01, LAB-004",
+      "related": [
+        "RAD-01"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic RAD-03 --check",
+      "source_sha256": "91bae9d32c102e66d61fe6dcd47300401ca7737dd8a6b0c318b2168a96b3c4ae",
+      "study_sha256": "1b5801d0248d08655d16882e682132f7837651a0c1f92cbb3bad4fcfd8ebcff4",
+      "units": "bytes",
+      "values": [
+        1005,
+        879,
+        879,
+        1005
+      ]
+    },
+    {
+      "alternative": "Weight plus rank",
+      "answer": "Sending the weight for every mask expanded the complete census by 59 bytes. Very sparse masks still saved bits.",
+      "control": "Raw mask",
+      "file": "RAD-08.html",
+      "group": "Radices",
+      "id": "RAD-08",
+      "limits": "Known count 256, shared profile. Length rounded once for each complete arm. No indexing, checksum or entropy backend.",
+      "next_test": "Share one verified weight across a tile, charge exceptions and compare with a sparse position list.",
+      "outcome": "higher",
+      "output_sha256": "be66c2867e103fa00c88539675e5cd95f52ec5e38d9038e6d3710539f6c0aec1",
+      "question": "Who pays for the number of set bits?",
+      "recipients": "FRA-01, TESSERA",
+      "related": [
+        "BIT-11"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic RAD-08 --check",
+      "source_sha256": "43a79418a46acec92999e17557e383e38fa8fdf19bd90de55e293d38f7f81236",
+      "study_sha256": "56108b0c37d64f3a49b52558758f76fb7017fe483ad635720e060cebe3729941",
+      "units": "bytes",
+      "values": [
+        256,
+        315,
+        315,
+        256
+      ]
+    },
+    {
+      "alternative": "Base −1+i",
+      "answer": "The complex ordering needed 33 fewer visits with 16-byte blocks. At 64 bytes it needed 19 more.",
+      "control": "Dense Morton ranks",
+      "file": "RAD-09.html",
+      "group": "Radices",
+      "id": "RAD-09",
+      "limits": "Support chosen by Gaussian words. Prebuilt maps, one-byte cells. No index or I/O claim.",
+      "next_test": "Compare the same layouts on rectangles with holes and charge the address maps.",
+      "outcome": "lower",
+      "output_sha256": "c88e661a01fe4feda6403801cad74f8d781d4214170638e07415e7bf2746cf17",
+      "question": "Can a complex address keep neighbours close?",
+      "recipients": "FRA-01, LAB-003",
+      "related": [
+        "NUM-02"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic RAD-09 --check",
+      "source_sha256": "d58f5fe4d26d1c5cf576a4a94035c824bb88a75b59fd7eecbe987b3718d92fc4",
+      "study_sha256": "bd2c353271828ed3b8610c1438f0ec779c8807f41fcb3e2db97f062e1d87535a",
+      "units": "block visits",
+      "values": [
+        443,
+        410,
+        410,
+        443
+      ]
+    },
+    {
+      "alternative": "Also allow a local table",
+      "answer": "The paid alphabet won on 122 of 127 three-value scales. The selector kept the previous mode on the full alphabet.",
+      "control": "Six existing modes",
+      "file": "RAD-14.html",
+      "group": "Radices",
+      "id": "RAD-14",
+      "limits": "Same synthetic development suite. Selector fits the existing byte. No held-out corpus claim.",
+      "next_test": "Sweep alphabet size and repetition order on untouched blocks. Compare the best existing mode at every step.",
+      "outcome": "lower",
+      "output_sha256": "66e81724db1dd91fb7cb35d5e124e1a2e9edb1f190880790fefe7bf7979e5ed8",
+      "question": "Is a local alphabet worth its table?",
+      "recipients": "FRA-01, LAB-001",
+      "related": [
+        "BIT-06"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic RAD-14 --check",
+      "source_sha256": "601f5a6d5fa9164bf5a42cdf3a15f4af2aece9de0ff214774f97a292cae6e3bf",
+      "study_sha256": "6e30d4f93585e183d9b1a0fbe225161c28cd3c3db0f5201fbdf89f826ab5dd93",
+      "units": "bytes",
+      "values": [
+        18095,
+        8418,
+        8418,
+        18095
+      ]
+    },
+    {
+      "alternative": "Fixed base 2i",
+      "answer": "Half the points have odd imaginary coordinates. They need a fractional slot in this representation, which charges two extra bits to every point.",
+      "control": "Cartesian ranks",
+      "file": "NUM-01.html",
+      "group": "Number systems",
+      "id": "NUM-01",
+      "limits": "Fixed-width base-four fields including the fractional slot. The shared grid is known. No entropy code.",
+      "next_test": "Try a conditional slot with a paid indicator and compare with compact Cartesian ranks on another grid.",
+      "outcome": "higher",
+      "output_sha256": "fe137b9028d175065b8e5836dd0994023f2d2969acb5f24fe1f448ce9c8a3437",
+      "question": "Can powers of 2i reach every point?",
+      "recipients": "LAB-F01, FRA-01",
+      "related": [
+        "RAD-09"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic NUM-01 --check",
+      "source_sha256": "3c6f8f4a1650ca0772e260810bc5ba2de8fe4614a3713455674b30eef703438e",
+      "study_sha256": "ee02376996a465efb1d9d5ca3c34fa4621963e5d6abad1dc96c8220bf44386fc",
+      "units": "bytes",
+      "values": [
+        256,
+        320,
+        320,
+        256
+      ]
+    },
+    {
+      "alternative": "Low bits first",
+      "answer": "Grouping keys by their low bits saved 960 page visits for residue queries and cost exactly 960 for prefix queries.",
+      "control": "Numeric order",
+      "file": "NUM-02.html",
+      "group": "Number systems",
+      "id": "NUM-02",
+      "limits": "Equal weight for the two families. Dense known key set, no index. No physical I/O claim.",
+      "next_test": "Measure an independently chosen query mix with cold and warm caches. Price any extra index.",
+      "outcome": "tied",
+      "output_sha256": "313dc547cb28456f0c7d8a82c8f6292358ce92fd359103ad56b76d1eda91691f",
+      "question": "Which end of a byte should come first?",
+      "recipients": "F01-AH, LAB-004",
+      "related": [
+        "RAD-09"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic NUM-02 --check",
+      "source_sha256": "f02c713bf36d2fb91ecc98dd3958bf7a36a111e10bfbdc47b6bb398801e142ad",
+      "study_sha256": "43b4659fe570728af1041c4895988b5a12bd80ff58fd296947e4baf11e9c2503",
+      "units": "page visits",
+      "values": [
+        1536,
+        1536,
+        1536,
+        1536
+      ]
+    },
+    {
+      "alternative": "Tangent",
+      "answer": "The discrete predictor made no errors. The tangent missed every sample by one. Both constant residual streams compressed to 12 bytes.",
+      "control": "Discrete increment",
+      "file": "NUM-03.html",
+      "group": "Number systems",
+      "id": "NUM-03",
+      "limits": "Synthetic, known polynomial and unit stride. The finite difference is the stronger control. No independent gradient data.",
+      "next_test": "Vary the step and polynomial, then include the cost of sending any coefficients and initial values.",
+      "outcome": "tied",
+      "output_sha256": "7434b67af593f0393e9aac1b6d860df9aac3ce4b18724f00334832c8b9e19981",
+      "question": "Does a perfect prediction always save bytes?",
+      "recipients": "F01-J, LAB-001, LAB-003",
+      "related": [
+        "BIT-13"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic NUM-03 --check",
+      "source_sha256": "269c7c44c7becbb4958bf68570ae556f8cb5d15bab691282516f1857ae5fb491",
+      "study_sha256": "567c09cde483ba36322ee6d76829085b487dd8863c1ba8b229beaa06875f7996",
+      "units": "bytes",
+      "values": [
+        12,
+        12,
+        12,
+        12
+      ]
+    },
+    {
+      "alternative": "First addresses",
+      "answer": "All four dictionaries expanded the byte census. Even an address that finds its target needs 11 bits in this profile.",
+      "control": "Literal bytes",
+      "file": "CON-02.html",
+      "group": "Constants",
+      "id": "CON-02",
+      "limits": "Independent fixed-width references with explicit misses, deliberately no block fallback. Shared decoder code excluded. No normality or real-corpus claim.",
+      "next_test": "Compare variable-length addresses and reuse one offset across several values. Charge every miss.",
+      "outcome": "higher",
+      "output_sha256": "dd303e981e09b4ec02c4fbea76534073b7bcb5f25f8e326d69d32f222ebe6ec7",
+      "question": "How much does an address in π cost?",
+      "recipients": "FRA-01, LAB-F01",
+      "related": [
+        "CON-05"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic CON-02 --check",
+      "source_sha256": "d57451f5699df294cb550fa83115892b88ae7c7c30fa0660371e99e8c6153efe",
+      "study_sha256": "e1f976b03575b5fbb78166e8d319afb4492dfd40eaadea70659e51500a4b6246",
+      "units": "bytes",
+      "values": [
+        1060,
+        1441,
+        1441,
+        1060
+      ]
+    },
+    {
+      "alternative": "Exact stride or raw",
+      "answer": "Each of four planted sequences shrank from 73 to 11 bytes. A one-bit change removed the entire gain on that block.",
+      "control": "Literals",
+      "file": "CON-05.html",
+      "group": "Constants",
+      "id": "CON-05",
+      "limits": "Exact strides 1..8 only, otherwise raw. Positive controls deliberately use the dictionary. Shared decoder code excluded. No normality or real-corpus claim.",
+      "next_test": "Allow a paid exception and then test two independent substitutions.",
+      "outcome": "lower",
+      "output_sha256": "28803564ff711a6b14b844eeb2c8581896153651fdd851b40d54d3421a9c14b7",
+      "question": "When does one address explain 64 bytes?",
+      "recipients": "FRA-01, PHOENIX",
+      "related": [
+        "CON-12"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic CON-05 --check",
+      "source_sha256": "371f2d491a51cfa277f7d7fcfb9d9012fcb0a86f18457560483d1da62402db59",
+      "study_sha256": "9c37436d2d22b4390ca4a7a7b5aab005c826436e9c657da7e1b1724431ae2d49",
+      "units": "bytes",
+      "values": [
+        511,
+        263,
+        263,
+        511
+      ]
+    },
+    {
+      "alternative": "De Bruijn successor",
+      "answer": "The cyclic predictor saved 148 bytes overall. On the ascending ramp it cost 223 more.",
+      "control": "Increment",
+      "file": "CON-08.html",
+      "group": "Constants",
+      "id": "CON-08",
+      "limits": "One prefer-one cycle versus +1 modulo 256, each with raw fallback. Shared decoder code excluded. No normality or real-corpus claim.",
+      "next_test": "Replace increment with a direct overlap control on the same streams.",
+      "outcome": "lower",
+      "output_sha256": "d0e69d83fd50837e25c52ac0e3c318c6de6e1a0c7459e839d51e87618219a8f7",
+      "question": "Can a cyclic dictionary predict the next byte?",
+      "recipients": "FRA-01, LAB-004",
+      "related": [
+        "CON-09"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic CON-08 --check",
+      "source_sha256": "d658f6259f229c5286664bfb5c590e368cb927a9bc6a6eec181ae1c45b208f3f",
+      "study_sha256": "34199bb7b89c84f4c6120b6dd1202caec91126ccd65a365ebea53d3c62924368",
+      "units": "bytes",
+      "values": [
+        1102,
+        954,
+        954,
+        1102
+      ]
+    },
+    {
+      "alternative": "De Bruijn successor",
+      "answer": "Coding the shared seven bits implicitly beat the cycle by 521 bytes on the same streams used in CON-08.",
+      "control": "Direct overlap",
+      "file": "CON-09.html",
+      "group": "Constants",
+      "id": "CON-09",
+      "limits": "Same cycle challenged by one-bit overlap coding with raw fallback. Shared decoder code excluded. No normality or real-corpus claim.",
+      "next_test": "Break the overlap at controlled intervals. Price explicit restarts and local access.",
+      "outcome": "higher",
+      "output_sha256": "d0e69d83fd50837e25c52ac0e3c318c6de6e1a0c7459e839d51e87618219a8f7",
+      "question": "What happens when the control knows the overlap?",
+      "recipients": "FRA-01, LAB-004",
+      "related": [
+        "CON-08"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic CON-09 --check",
+      "source_sha256": "d42d30d1dd04c1c7a128e6e195c043382c4d316741ccbfe9d7dcc797cc97b1e9",
+      "study_sha256": "18f0feede1630cb1cda6d5973a782b59bdf48cfa98df8943b67d35390eff216e",
+      "units": "bytes",
+      "values": [
+        433,
+        954,
+        954,
+        433
+      ]
+    },
+    {
+      "alternative": "Allow one correction",
+      "answer": "One planted near miss accounted for all 60 bytes saved. Two changed endpoints triggered raw fallback.",
+      "control": "Exact stride",
+      "file": "CON-12.html",
+      "group": "Constants",
+      "id": "CON-12",
+      "limits": "One byte position and replacement allowed on a planted stride. Raw fallback on misses. Shared decoder code excluded. No normality or real-corpus claim.",
+      "next_test": "Compare multiple paid corrections with a fresh block. Keep a nonmatching control and charge the search.",
+      "outcome": "lower",
+      "output_sha256": "0a5fa3593f6b274da90b3a3dd0687ee0c36baaa8458b2869e770fa16368a86e6",
+      "question": "Can one correction rescue a near match?",
+      "recipients": "FRA-01, PHOENIX",
+      "related": [
+        "CON-05"
+      ],
+      "replay": "python3 -B -S -m athena.atlas_replay --topic CON-12 --check",
+      "source_sha256": "688ce14720d706252222fbf96b7d2920eaee178c94c983729fef290e1eb115f1",
+      "study_sha256": "b025f9c4789cc8573d90d163ed8a659d0fd79d0bd996b62635f2ce660a0122af",
+      "units": "bytes",
+      "values": [
+        336,
+        276,
+        276,
+        336
+      ]
+    }
+  ],
+  "version": 1
+}
