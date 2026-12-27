@@ -8,6 +8,10 @@ import multiprocessing
 import os
 from pathlib import Path
 import sqlite3
+import resource
+import re
+import shutil
+import subprocess
 import statistics
 import sys
 import tempfile
@@ -20,6 +24,16 @@ DAY = 86400
 LIMIT = 40
 HISTORICAL = 4096
 NEW = 128
+SPRINT = ("writers", "batch", "wal", "index", "cache", "derived")
+CAMPAIGN = "sqlite-contention-v1"
+COOLDOWN = 300
+BURST_WINDOW = 6*3600
+BURST_LIMIT = 3
+SPRINT_HISTORICAL = 25000
+SPRINT_NEW = 256
+SPRINT_WRITERS = 4
+PROCESS_CAP = 384 << 20
+FIXTURE_BUDGET = 128 << 20
 TOPICS = (
     ("batch", "Durable write batching", "Amortize commit cost without losing evidence", "elapsed"),
     ("writers", "Writer admission", "Serialize write admission while retaining concurrent research and readers", "elapsed"),
@@ -71,8 +85,8 @@ def _wal_size(path):
         return 0
 
 
-def probe(root, topic, arm, *, historical=HISTORICAL, new=NEW):
-    """Two competing writers and a concurrent historical reader, deterministic inputs.
+def probe(root, topic, arm, *, historical=HISTORICAL, new=NEW, writer_count=2):
+    """Competing writers and a concurrent historical reader, deterministic inputs.
 
     Each arm owns a fresh directory. WAL and FULL sync are retained across
     settings. Every inserted row and every historical query result must match
@@ -80,7 +94,7 @@ def probe(root, topic, arm, *, historical=HISTORICAL, new=NEW):
     """
     if topic not in NAMES or NAMES[topic][3] is None or arm not in ("A", "B"):
         raise ValueError("Unknown storage research arm")
-    if historical < 16 or new < 2 or new % 2:
+    if writer_count not in (2,4) or historical < 16 or new < writer_count or new % writer_count:
         raise ValueError("Invalid synthetic corpus")
     setup_start = time.monotonic()
     root.mkdir(mode=0o700)
@@ -111,7 +125,7 @@ def probe(root, topic, arm, *, historical=HISTORICAL, new=NEW):
         # Snapshot creation/setup is deliberately reported separately from the
         # repeated operational query and append window.
         setup_end = time.monotonic()
-        barrier = threading.Barrier(3, timeout=5)
+        barrier = threading.Barrier(writer_count+1, timeout=5)
         mutex = threading.Lock()
         reading = threading.Event()
         writing = threading.Event()
@@ -121,7 +135,7 @@ def probe(root, topic, arm, *, historical=HISTORICAL, new=NEW):
         cpu_before = time.process_time()
 
         def writer(offset):
-            records = expected[historical+offset:historical+new:2]
+            records = expected[historical+offset:historical+new:writer_count]
             retries = commits = peak = 0
             last_commit = None
             with closing(_connection(path, checkpoint, cache)) as db:
@@ -172,9 +186,10 @@ def probe(root, topic, arm, *, historical=HISTORICAL, new=NEW):
                         raise ValueError("Historical query evidence changed")
             return latencies,plan
 
-        with ThreadPoolExecutor(3) as pool:
-            first,second,reads = pool.submit(writer,0),pool.submit(writer,1),pool.submit(reader)
-            writes = [job.result() for job in (first,second)]
+        with ThreadPoolExecutor(writer_count+1) as pool:
+            jobs = [pool.submit(writer,offset) for offset in range(writer_count)]
+            reads = pool.submit(reader)
+            writes = [job.result() for job in jobs]
             latencies,plan = reads.result()
         elapsed = time.monotonic()-setup_end
         cpu = time.process_time()-cpu_before
@@ -185,7 +200,7 @@ def probe(root, topic, arm, *, historical=HISTORICAL, new=NEW):
         signature = _fingerprint(expected)
         if actual != signature or keeper.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
             raise ValueError("Durable probe evidence mismatch")
-        return dict(elapsed=elapsed,setup_seconds=setup_end-setup_start,cpu_seconds=cpu,writer_seconds=max(r[3] for r in writes)-write_start[0],rows=new,retries=sum(r[0] for r in writes),
+        return dict(elapsed=elapsed,setup_seconds=setup_end-setup_start,cpu_seconds=cpu,writer_seconds=max(r[3] for r in writes)-write_start[0],rows=new,historical=historical,writer_count=writer_count,retries=sum(r[0] for r in writes),
                     commits=sum(r[1] for r in writes),reader_p95_ms=sorted(latencies)[math.ceil(.95*len(latencies))-1],
                     wal_bytes=wal_bytes,checkpoint_frames=frames[2],
                     physical_write_bytes=None if physical_before is None or physical_after is None else max(0,physical_after-physical_before),
@@ -229,8 +244,10 @@ def bounded_probe(root, topic, arm):
 
 def compare(topic, arms):
     metric = NAMES[topic][3]
-    if ([a.get("arm") for a in arms] != ["A","B","B","A"] or not arms[0].get("digest")
+    if (not isinstance(arms,list) or not all(isinstance(a,dict) for a in arms)
+            or [a.get("arm") for a in arms] != ["A","B","B","A"] or not arms[0].get("digest")
             or any(a.get("digest")!=arms[0]["digest"] or a.get("rows")!=arms[0].get("rows")
+                   or a.get("historical")!=arms[0].get("historical") or a.get("writer_count")!=arms[0].get("writer_count")
                    or a.get("synchronous")!=2 or a.get("journal_mode")!="wal" for a in arms)):
         return dict(supported=False,reason="Incomplete comparison, unequal evidence or changed durability")
     try:
@@ -258,7 +275,127 @@ def _records(base):
         return []
     return [r for path in sorted(parent.glob("study-*.json"),reverse=True)[:64]
             if (r:=qualification_study.read_report(path)) and r.get("topic") in NAMES
-            and type(r.get("time")) in (int,float) and math.isfinite(r["time"])]
+            and type(r.get("time")) in (int,float) and math.isfinite(r["time"])
+            and isinstance(r.get("decision",{}),dict) and isinstance(r.get("arms",[]),list)
+            and all(isinstance(a,dict) for a in r.get("arms",[]))]
+
+
+def campaign(base, records):
+    parent = base/"storage-research"
+    saved = qualification_study.read_report(parent/"campaign.json") if not parent.is_symlink() else None
+    attempted = set()
+    if saved and saved.get("campaign")==CAMPAIGN and isinstance(saved.get("attempted"),list):
+        attempted.update(t for t in saved["attempted"] if t in SPRINT)
+    attempted.update(r["topic"] for r in records if r.get("campaign")==CAMPAIGN)
+    return [t for t in SPRINT if t in attempted]
+
+
+def pressure(base, now):
+    """Bounded read-only signals. Unknown is distinct from no contention."""
+    result = dict(samples=None,episodes=None)
+    for name in ("instrument.db","director.db"):
+        path = base/name
+        try:
+            with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=.05)) as db:
+                db.execute("PRAGMA query_only=ON")
+                if name=="instrument.db":
+                    rows = db.execute("SELECT time,sample FROM measurements ORDER BY rowid DESC LIMIT 120")
+                    result["samples"] = sum(1 for stamp,sample in rows
+                        if now-900<=stamp<=now and
+                        (data:=json.loads(sample)).get("contention",0)>0 and data.get("retries",0)>0)
+                else:
+                    rows = db.execute("SELECT time,lab,kind FROM lessons ORDER BY rowid DESC LIMIT 256")
+                    last = {}
+                    count = 0
+                    for stamp,lab,kind in sorted(rows):
+                        if kind=="Database contention" and now-3600<=stamp<=now:
+                            if stamp-last.get(lab,-1e20)>60:
+                                count+=1
+                            last[lab]=stamp
+                    result["episodes"]=count
+        except (sqlite3.Error,OSError,ValueError,TypeError,AttributeError):
+            pass
+    return result
+
+
+def plan(base, now=None):
+    now=time.time() if now is None else now
+    records=_records(base)
+    attempted=campaign(base,records)
+    latest=max((r["time"] for r in records),default=0)
+    status=dict(attempted=attempted,total=len(SPRINT),mode="daily",topic=None,
+                reason="Ordinary daily research",next_at=None,pressure=None)
+    burst_next=None
+    remaining=[t for t in SPRINT if t not in attempted]
+    if remaining:
+        status.update(mode="sprint",topic=remaining[0],reason="Initial accelerated contention investigation")
+    else:
+        signals=pressure(base,now)
+        status["pressure"]=signals
+        recent=[r for r in records if r.get("mode")=="contention" and 0<=now-r["time"]<BURST_WINDOW]
+        if not due(base,now) and ((signals["samples"] or 0)>=3 or (signals["episodes"] or 0)>=2):
+            if len(recent)<BURST_LIMIT:
+                priority=SPRINT[:3]
+                topic=min(priority,key=lambda t:max((r["time"] for r in records if r["topic"]==t),default=0))
+                status.update(mode="contention",topic=topic,reason="Recurring operational contention")
+            else:
+                status["reason"]="Accelerated research budget reached; ordinary rotation continues"
+                burst_next=min(r["time"] for r in recent)+BURST_WINDOW
+    if status["mode"]=="daily":
+        status["topic"]=due(base,now)
+        daily_latest=max((r["time"] for r in records if r.get("mode","daily")=="daily"),default=0)
+        status["next_at"]=daily_latest+DAY if daily_latest else now
+        if burst_next is not None:
+            status["next_at"]=min(status["next_at"],burst_next)
+    if records and now-latest<COOLDOWN and status["topic"]:
+        status.update(topic=None,next_at=latest+COOLDOWN,reason=status["reason"]+" · cooldown")
+    return status
+
+
+class ResourceDeferred(RuntimeError):
+    pass
+
+
+def sprint_resources(folder, *, smaller=False):
+    from . import memory_research as memory
+    available=memory.memory_headroom()
+    reserve=memory.RESERVE+(256<<20)+(64<<20) if smaller else memory.RESERVE+PROCESS_CAP+FIXTURE_BUDGET
+    if available is None or available<reserve:
+        raise ResourceDeferred("Insufficient known memory headroom")
+    if shutil.disk_usage(folder).free < ((512<<20)+(64<<20) if smaller else (1<<30)+FIXTURE_BUDGET):
+        raise ResourceDeferred("Insufficient disposable disk headroom")
+    if memory.filesystem(folder) in (None,"tmpfs","ramfs"):
+        raise ResourceDeferred("Durable disk-backed comparison unavailable")
+
+
+def cleanup_sprint_fixtures(parent):
+    # Only under both research locks: a guardian retains the shared lock
+    # until the independently supervised process group has been reaped.
+    for path in parent.glob("sprint-probe-*"):
+        if (re.fullmatch(r"sprint-probe-[a-z0-9_]{8}",path.name) and not path.is_symlink()
+                and path.is_dir() and path.stat().st_uid==os.getuid()):
+            shutil.rmtree(path)
+
+
+def sprint_probe(root,topic,arm,lock):
+    result=subprocess.run([sys.executable,"-B","-S",str(Path(__file__).with_name("deep_dive_guard.py")),
+            str(time.monotonic()+LIMIT),sys.executable,"-B","-S","-m","athena.storage_research",
+            "--sprint-probe",str(root),topic,arm],cwd=w.ROOT,stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,start_new_session=True,pass_fds=(lock.fileno(),))
+    if result.returncode:
+        raise RuntimeError("Bounded storage arm interrupted or timed out")
+    answer=json.loads(result.stdout)
+    if isinstance(answer,dict) and answer.get("deferred") is True:
+        raise ResourceDeferred(str(answer.get("reason","Insufficient resources"))[:160])
+    if not isinstance(answer,dict) or answer.get("ok") is not True:
+        raise RuntimeError(str(answer.get("reason","Invalid probe response"))[:160] if isinstance(answer,dict)
+                           else "Invalid probe response")
+    report=answer.get("report")
+    if not isinstance(report,dict):
+        raise ValueError("Malformed sprint workload response")
+    if (report.get("historical"),report.get("rows"),report.get("writer_count"))!=(SPRINT_HISTORICAL,SPRINT_NEW,SPRINT_WRITERS):
+        raise ValueError("Unexpected sprint workload")
+    return report
 
 
 def dashboard(base):
@@ -287,56 +424,117 @@ def dashboard(base):
             reason = "Awaiting controlled synthetic comparison"
         agenda.append(dict(id=key,title=title,hypothesis=hypothesis,status=state,
                            latest=latest.get("time") if latest else None,reason=reason))
-    return dict(agenda=agenda,studies=list(reversed(studies[:24])),progress=progress)
+    schedule = qualification_study.read_report(parent/"schedule.json") or {} if not parent.is_symlink() else {}
+    schedule = dict(schedule,attempted=campaign(base,studies),total=len(SPRINT))
+    return dict(agenda=agenda,studies=list(reversed(studies[:24])),progress=progress,sprint=schedule)
 
 
 def due(base,now=None):
     now = time.time() if now is None else now
     records = _records(base)
-    if records and now-records[0]["time"]<DAY:
+    if any(r.get("mode","daily")=="daily" and now-r["time"]<DAY for r in records):
         return None
     times = {topic[0]:max((r["time"] for r in records if r["topic"]==topic[0]),default=0)
              for topic in TOPICS if topic[3] is not None}
     return min(times,key=times.get)
 
 
-def run(base,session):
-    if not qualification_study.live(base,session) or not (topic:=due(base)):
+def run(base,session,lock=None):
+    if not qualification_study.live(base,session):
         return
     parent = w.private(base,"storage-research")
+    if lock is not None:
+        cleanup_sprint_fixtures(parent)
+        (parent/"progress.json").unlink(missing_ok=True)
+    selection=plan(base)
+    topic=selection["topic"]
+    accelerated=selection["mode"]!="daily"
+    if accelerated and topic:
+        try:
+            if lock is None:
+                raise RuntimeError("Shared qualification guard required")
+            sprint_resources(parent)
+        except (OSError,RuntimeError,ValueError) as exc:
+            selection.update(reason="Deferred: "+str(exc)[:160],topic=None)
+            topic=None
+            # A known smaller safe resource envelope may still permit the
+            # ordinary daily comparison without consuming a sprint attempt.
+            if lock is not None and (ordinary:=due(base)):
+                try:
+                    sprint_resources(parent,smaller=True)
+                    topic=ordinary
+                    accelerated=False
+                    selection.update(topic=topic,mode="daily",reason=selection["reason"]+"; smaller daily comparison")
+                except (OSError,RuntimeError,ValueError):
+                    pass
+    maintenance.write(parent,"schedule.json",json.dumps(dict(selection,time=time.time())))
+    if not topic:
+        return
     started = time.time_ns()
     arms = []
+    attempted=False
     decision = dict(supported=False,reason="Interrupted or failed probe")
     try:
-        with tempfile.TemporaryDirectory(dir=parent,prefix="probe-") as temp:
+        with tempfile.TemporaryDirectory(dir=parent,prefix="sprint-probe-" if accelerated else "probe-") as temp:
             for step,arm in enumerate("ABBA",1):
                 if not qualification_study.live(base,session):
                     break
                 maintenance.write(parent,"progress.json",json.dumps(dict(topic=topic,time=time.time(),step=step,total=4)))
                 try:
-                    arms.append(dict(arm=arm,**bounded_probe(Path(temp)/str(step),topic,arm)))
+                    root=Path(temp)/str(step)
+                    attempted=True
+                    report=sprint_probe(root,topic,arm,lock) if accelerated else bounded_probe(root,topic,arm)
+                    arms.append(dict(arm=arm,**report))
+                except ResourceDeferred as exc:
+                    attempted=bool(arms)
+                    decision=dict(supported=False,reason="Deferred: "+str(exc)[:160])
+                    break
                 except (OSError,ValueError,TimeoutError,EOFError,RuntimeError) as exc:
                     decision = dict(supported=False,reason="Probe deferred: "+type(exc).__name__)
                     break
             if len(arms)==4:
                 decision = compare(topic,arms)
     finally:
-        maintenance.write(parent,f"study-{started}.json",json.dumps(dict(time=time.time(),revision=w.ROOT.name,
-                          topic=topic,sqlite_version=sqlite3.sqlite_version,decision=decision,arms=arms),allow_nan=False))
+        from .deep_dive import _save_json
+        row=dict(id=f"study-{started}",time=time.time(),revision=w.ROOT.name,topic=topic,
+                 mode=selection["mode"],sqlite_version=sqlite3.sqlite_version,decision=decision,arms=arms)
+        if selection["mode"]=="sprint":
+            row["campaign"]=CAMPAIGN
+        if attempted:
+            _save_json(parent,row["id"]+".json",row)
+            if row.get("campaign")==CAMPAIGN:
+                _save_json(parent,"campaign.json",dict(campaign=CAMPAIGN,attempted=campaign(base,_records(base))))
+        maintenance.write(parent,"schedule.json",json.dumps(dict(selection,time=time.time(),topic=None,
+                           reason=decision["reason"],next_at=row["time"]+(COOLDOWN if accelerated else DAY) if attempted else None)))
         (parent/"progress.json").unlink(missing_ok=True)
 
 
 def main(session):
     base = w.home()
-    os.nice(10)
+    os.nice(max(0,10-os.nice(0)))
     # Do not overlap the separate installer research study, without blocking
     # either the director or updater.
     try:
-        with w.exclusive(base,"storage-research"),w.exclusive(base,"qualification-study"):
-            run(base,session)
+        with w.exclusive(base,"storage-research"),w.exclusive(base,"qualification-study") as lock:
+            run(base,session,lock)
     except (OSError,RuntimeError,ValueError) as exc:
         print("Storage research deferred",type(exc).__name__,flush=True)
 
 
 if __name__=="__main__":
-    main(sys.argv[1])
+    if len(sys.argv)==5 and sys.argv[1]=="--sprint-probe":
+        try:
+            soft,hard=resource.getrlimit(resource.RLIMIT_AS)
+            cap=PROCESS_CAP if soft==resource.RLIM_INFINITY else min(PROCESS_CAP,soft)
+            resource.setrlimit(resource.RLIMIT_AS,(cap,hard))
+            root=Path(sys.argv[2])
+            sprint_resources(root.parent)
+            data=dict(ok=True,report=probe(root,sys.argv[3],sys.argv[4],
+                    historical=SPRINT_HISTORICAL,new=SPRINT_NEW,writer_count=SPRINT_WRITERS))
+        except ResourceDeferred as exc:
+            data=dict(ok=False,deferred=True,reason=str(exc)[:160])
+        except Exception as exc:
+            data=dict(ok=False,reason=type(exc).__name__+": "+str(exc)[:160])
+        print(json.dumps(data,allow_nan=False),flush=True)
+    else:
+        main(sys.argv[1])

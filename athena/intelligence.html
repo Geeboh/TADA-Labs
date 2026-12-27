@@ -631,10 +631,14 @@ function departmentResearchView(root){
   const d=data.research_department||{},b=d.database||{},agenda=b.agenda||[],studies=(b.studies||[]).slice().reverse();
   root.append(panel("ATHENA-RESEARCH",note("Technical and scientific methodology research. Engineering qualifies and implements source changes separately."),
     metrics([["Programmes",num((d.programmes||[]).length)],["Database research questions",num(agenda.length)],
-      ["Recorded studies",num(studies.length)],["Supported comparisons",num(studies.filter(s=>s.decision?.supported).length)]]),
+      ["Recent studies",num(studies.length)],["Recent supported comparisons",num(studies.filter(s=>s.decision?.supported).length)]]),
     table("Research programme register",["Programme","Responsible department","Purpose"],
       (d.programmes||[]).map(r=>[anchor(r.link,r.title),r.owner,r.purpose]),[0,2])),
     panel("Database research agenda",
+      b.sprint?note("Contention campaign · "+num((b.sprint.attempted||[]).length)+" / "+num(b.sprint.total)+" attempted"
+        +(b.sprint.mode?" · "+b.sprint.mode:"")+(b.sprint.reason?" · "+b.sprint.reason:"")
+        +(b.sprint.next_at?" · Next eligible "+stamp(b.sprint.next_at):"")):null,
+      b.sprint?.pressure?note("Recent contention · "+num(b.sprint.pressure.samples)+" affected samples · "+num(b.sprint.pressure.episodes)+" episodes (unknown if unavailable)"):null,
       b.progress?.topic?note("Current study · "+b.progress.topic+" · "+num(b.progress.step)+" / "+num(b.progress.total)+" · "+stamp(b.progress.time)+" UTC"):null,
       table("Technical research questions",["Question","Status","Hypothesis","Latest","Decision"],
         agenda.map(r=>[r.title,r.status,r.hypothesis,stamp(r.latest),r.reason||"Awaiting evidence"]),[0,2,4])));
@@ -643,6 +647,7 @@ function departmentResearchView(root){
     const item=studies[Number(choice.databaseStudy)]||studies[0],arms=item.arms||[];
     root.append(panel("Experimental results",controls(picker),
       note(item.decision?.reason||"Awaiting comparison"),
+      note((item.mode||"daily")+" · "+num(arms[0]?.historical)+" historical rows · "+num(arms[0]?.writer_count)+" competing writers"),
       metrics([["Supported",item.decision?.supported?"Yes":"No"],["Observed gain",pct(item.decision?.gain)]]),
       bars(arms.map((a,i)=>[a.arm+" · "+(i+1),a.elapsed]),null,v=>val(v," s")),
       table("Matched comparison",["Arm","Rows","Wall (s)","Writer (s)","Retries","Reader p95 (ms)","WAL bytes","Checkpoint frames","Physical write bytes"],

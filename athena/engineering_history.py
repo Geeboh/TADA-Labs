@@ -164,9 +164,17 @@ def analyze(base, records, now=None):
     # permission to deploy a tuning setting or change the scientific store.
     from . import memory_research, storage_research
     technical = storage_research.dashboard(base)
-    findings = [dict(topic=r["topic"],time=r["time"],decision=r["decision"])
-                for r in technical["studies"] if r.get("decision",{}).get("supported")
-                and 0 <= now-r["time"] <= 7*86400]
+    findings = []
+    seen_topics = set()
+    for r in reversed(technical["studies"]):
+        topic=r["topic"]
+        if topic in seen_topics or not 0<=now-r["time"]<=7*86400 or len(r.get("arms",[]))!=4:
+            continue
+        seen_topics.add(topic)
+        decision=storage_research.compare(topic,r["arms"])
+        if decision.get("supported") and r.get("decision",{}).get("supported"):
+            findings.append(dict(topic=topic,time=r["time"],decision=decision,mode=r.get("mode","daily"),
+                                 evidence_id=r.get("id"),historical=r["arms"][0].get("historical")))
     memory_findings = memory_research.evidence(base,now)
     signals = {}
     for problem in problems:
