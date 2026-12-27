@@ -251,12 +251,16 @@ class Service:
             # advancing the scan or recording an unsuccessful test as evidence.
             self.prepared = None
             self.next = time.monotonic() + 60
+            resilience.diagnostic(base,"Extraction",error)
             try:
                 with db:
-                    message = "Deferred · " + type(error).__name__
+                    kind = "Database contention" if resilience.busy(error) else "Department error"
+                    code = resilience.sqlite_code(error)
+                    detail = kind if kind=="Database contention" else type(error).__name__
+                    message = "Deferred · " + detail + (" · "+code if code else "")
                     db.execute("UPDATE extraction_lab SET status=?", (message,))
                     ledger.event(db, "Extraction lab · " + message)
                     reflection.operational(db,"Extraction","Verify the pinned detector and resume the unfinished scan.",
-                                           "Database contention" if resilience.busy(error) else "Department error")
+                                           kind)
             except sqlite3.Error:
                 pass

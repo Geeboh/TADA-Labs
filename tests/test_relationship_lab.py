@@ -1,8 +1,10 @@
 """A new detector has its own complete scan, independent of the original rules."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, redirect_stderr
 from functools import lru_cache
+from io import StringIO
 import json
+import sqlite3
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -256,12 +258,53 @@ class RelationshipTests(unittest.TestCase):
                 tick()
             self.assertIn("Deferred", self.status()["status"])
             self.assertTrue(x.running(self.db))
+            # An actual SQLite error includes its standard code and full private
+            # diagnostics; the dashboard never needs the raw exception string.
+            with closing(sqlite3.connect(":memory:")) as failing:
+                try:
+                    failing.execute("SELECT * FROM nonexistent")
+                except sqlite3.OperationalError as error:
+                    failure = error
+            log = StringIO()
+            with (patch.object(workspace,"prepare",side_effect=failure),
+                  redirect_stderr(log)):
+                tick()
+                tick()
+            self.assertIn("SQLITE_ERROR",self.status()["status"])
+            self.assertNotIn("nonexistent",self.status()["status"])
+            self.assertIn("no such table",log.getvalue())
+            from athena import engineering_diagnosis
+            trace = engineering_diagnosis.report(self.base,{"lab":"Extraction"})
+            self.assertEqual(trace["sqlite_code"],"SQLITE_ERROR")
+            self.assertEqual(trace["error"],"OperationalError")
+            self.assertEqual(self.db.execute("SELECT count(*) FROM lessons WHERE lab='Extraction'").fetchone()[0],2)
             with patch.object(workspace,"prepare",return_value=(self.base,self.pin)) as prepare:
                 tick()
                 tick()
                 tick()
                 prepare.assert_called_once_with(self.base, x.LAB)
             self.assertEqual(self.status()["methods"][0]["scanned"],16)
+            self.record(step=17)
+            # Reproduce genuine lock contention in a separate disposable DB.
+            probe = self.base/"lock-probe.db"
+            with closing(sqlite3.connect(probe,timeout=0)) as writer, closing(sqlite3.connect(probe,timeout=0)) as peer:
+                writer.execute("BEGIN IMMEDIATE")
+                try:
+                    peer.execute("BEGIN IMMEDIATE")
+                except sqlite3.OperationalError as error:
+                    busy = error
+                writer.rollback()
+            with patch.object(lab,"work",side_effect=busy),redirect_stderr(StringIO()):
+                tick()
+                tick()
+            self.assertIn("Database contention",self.status()["status"])
+            self.assertIn("SQLITE_BUSY",self.status()["status"])
+            self.assertEqual(self.status()["methods"][0]["scanned"],16)
+            with patch.object(workspace,"prepare",return_value=(self.base,self.pin)):
+                tick()
+                tick()
+                tick()
+            self.assertEqual(self.status()["methods"][0]["scanned"],17)
             with patch.object(workspace,"prepare",return_value=(self.base,"b"*40)):
                 with self.assertRaisesRegex(ValueError,"branch changed"):
                     lab.prepare(self.base)
