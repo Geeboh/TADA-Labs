@@ -15,6 +15,12 @@ Use `athena intelligence` for the same JSON report. The page reads `GET /api/ath
 | System health | Check slot occupancy, throughput, CPU, memory, storage, lock conflicts, retries, latency, heartbeat, repair priorities and update status. |
 | ATHENA-META | Inspect what followed each outcome, trends, follow-up ideas, forecasts, validation results and scheduling studies. |
 | A/B study | Compare live assignments, reversals, failures and reserved slot time. Inspect earlier decisions and recent trial outcomes. |
+| FRA-01 | Open `/athena#representations` to see all representation comparisons on this build. The question table retains the latest costs even when a study has left the recent detail picker. |
+| ATHENA-RESEARCH | Follow the wider technical queue, including database recovery, memory, representation, storage and resilience studies. |
+
+On the main dashboard, **Representation studies** sits above **Laboratories**. Expand **All 20 studies and outcomes** for the individual questions or use **Compare results** to open the FRA-01 tab. The four progress bars count complete comparisons. A lower, equal or higher cost counts as a result. An incomplete run stays visible without adding to the total.
+
+Laboratories with workers come first, followed by runnable queues, held queues and empty laboratories. Labs in the same group keep their register order. Moving focus out of the list allows it to reorder on the next refresh. Sorting changes the display only.
 
 ### Reading the history
 
