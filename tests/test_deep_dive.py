@@ -4,6 +4,9 @@ from http.client import HTTPConnection
 import json
 from pathlib import Path
 import re
+import os
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
 import time
@@ -78,7 +81,8 @@ class DeepDive(unittest.TestCase):
         with patch.object(d,"conduct",return_value="Proposed falsification test") as call,patch.object(d,"live",return_value=True):
             d.work(self.base,"session",self.now)
             d.work(self.base,"session",self.now)
-            call.assert_called_once_with(self.base,approved["approval"])
+            call.assert_called_once()
+            self.assertEqual(call.call_args.args[:3],(self.base,approved["approval"],"session"))
         archived=d.dashboard(self.base)["archive"][0]
         self.assertEqual(archived["status"],"Completed")
         self.assertTrue(archived["has_report"])
@@ -107,19 +111,71 @@ class DeepDive(unittest.TestCase):
         model=self.item["settings"]["model"]
         provider,identity=model.split("/",1)
         catalog=json.dumps({"models":[{"provider":provider,"id":identity}]})
-        with patch.object(d.advisory,"_run",side_effect=[catalog,"Bounded hypothesis"]) as run,patch.object(d,"_summaries",return_value=[]):
-            self.assertEqual(d.conduct(self.base,approved["approval"]),"Bounded hypothesis")
-            args,_,seconds,_=run.call_args.args
+        policies=[]
+        def fake(argv,cwd,seconds,prompt,lock):
+            policies.append(json.loads(Path(argv[argv.index("--config")+1]).read_text()))
+            return catalog if argv[1]=="models" else "Bounded hypothesis"
+        with patch.object(d,"_guarded_run",side_effect=fake) as run,patch.object(d,"_summaries",return_value=[]),patch.object(d,"live",return_value=True):
+            with workspace.exclusive(self.base,"test-guard") as lock:
+                self.assertEqual(d.conduct(self.base,approved["approval"],"test",lock),"Bounded hypothesis")
+            args,_,seconds,_,_=run.call_args.args
             self.assertIn("--no-tools",args)
             self.assertIn("--no-session",args)
-            self.assertIn("--no-advisor",args)
+            self.assertIn("--no-prewalk",args)
             self.assertEqual(args[args.index("--model")+1],model)
             self.assertEqual(args[args.index("--max-cost")+1],str(self.item["settings"]["cost"]))
             self.assertLessEqual(seconds,self.item["settings"]["seconds"])
-        with patch.object(d.advisory,"_run",return_value='{"models":[]}') as run:
-            with self.assertRaises(ValueError):
-                d.conduct(self.base,approved["approval"])
+        self.assertFalse(policies[-1]["advisor"]["enabled"])
+        self.assertFalse(policies[-1]["retry"]["enabled"])
+        self.assertFalse(policies[-1]["retry"]["modelFallback"])
+        with patch.object(d,"_guarded_run",return_value='{"models":[]}') as run:
+            with workspace.exclusive(self.base,"test-guard") as lock, self.assertRaises(ValueError):
+                d.conduct(self.base,approved["approval"],"test",lock)
             run.assert_called_once()
+        with self.assertRaises(ValueError):
+            d._catalog(json.dumps({"models":[{"provider":"gateway","id":model}]}),model)
+        with patch.object(d,"_guarded_run",return_value=catalog) as run,patch.object(d,"_summaries",return_value=[]),patch.object(d,"live",return_value=False):
+            with workspace.exclusive(self.base,"test-guard") as lock, self.assertRaises(RuntimeError):
+                d.conduct(self.base,approved["approval"],"test",lock)
+            run.assert_called_once()
+
+    def test_guard_survives_worker_kill_and_owns_lock_until_child_reaped(self):
+        marker=self.base/"pid"
+        code="import os,time,pathlib,sys;pathlib.Path(sys.argv[1]).write_text(str(os.getpid()));time.sleep(60)"
+        worker="""import sys
+from pathlib import Path
+from athena import deep_dive as d, workspace as w
+base=Path(sys.argv[1])
+with w.exclusive(base,"deep-dive-worker") as lock:
+    d._guarded_run([sys.executable,"-c",sys.argv[2],str(base/"pid")],base,1.5,"",lock)
+"""
+        child=subprocess.Popen([sys.executable,"-B","-S","-c",worker,str(self.base),code],
+                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        try:
+            deadline=time.monotonic()+3
+            while not marker.exists() and time.monotonic()<deadline:
+                time.sleep(.01)
+            self.assertTrue(marker.exists())
+            pid=int(marker.read_text())
+            child.kill()
+            child.wait(2)
+            with self.assertRaises(RuntimeError):
+                with workspace.exclusive(self.base,"deep-dive-worker"):
+                    pass
+            until=time.monotonic()+4
+            while True:
+                try:
+                    with workspace.exclusive(self.base,"deep-dive-worker"):
+                        break
+                except RuntimeError:
+                    if time.monotonic()>until:raise
+                    time.sleep(.025)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(pid,0)
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait()
 
     def test_http_approval_same_origin_no_change_to_scientific_ledger(self):
         with closing(ledger.initialize(self.base)) as db:

@@ -14,11 +14,12 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import subprocess
 import sys
 import tempfile
 import time
 
-from . import advisory, maintenance, qualification_study, workspace as w
+from . import maintenance, qualification_study, workspace as w
 
 DEFAULT_MODELS = ("openai-codex/gpt-6-luna", "openai-codex/gpt-6-astra")
 MODELS = tuple(os.environ.get("ATHENA_DEEP_DIVE_MODELS",",".join(DEFAULT_MODELS)).split(","))
@@ -240,7 +241,8 @@ def _catalog(answer,model):
             continue
         identity=item.get("id")
         provider=item.get("provider")
-        if identity==model or (isinstance(provider,str) and isinstance(identity,str) and provider+"/"+identity==model):
+        if (isinstance(provider,str) and isinstance(identity,str) and provider+"/"+identity==model
+                and item.get("selector",model)==model):
             return
     raise ValueError("Approved exact model is unavailable in OMP; no fallback allowed")
 
@@ -268,18 +270,46 @@ def _summaries(base,scope):
     return [{"id":r[0],**{k:str(v or "")[:500] for k,v in zip(("outcome","finding","boundary","transfer"),r[1:])}} for r in rows]
 
 
-def conduct(base,approval):
+OMP_POLICY = {
+    "advisor":{"enabled":False},
+    "retry":{"enabled":False,"modelFallback":False,"usageAwareFallback":False,"maxRetries":0,
+             "fallbackChains":{},"rateLimitWalksChain":False},
+    "providers":{"anthropic":{"serverSideFallback":False}},
+    "compaction":{"enabled":False,"asyncEnabled":False,"midTurnEnabled":False,"idleEnabled":False},
+    "spotlight":{"experiment":{"enabled":False}},
+    "models":{"noJudge":True},
+    "memory":{"backend":"off"},
+}
+
+
+def _guarded_run(argv,cwd,seconds,prompt,lock):
+    # The separate guardian inherits the lock; an abruptly killed worker
+    # cannot create a second paid session while an orphan is still running.
+    deadline=time.monotonic()+seconds
+    with tempfile.TemporaryFile(dir=cwd) as source:
+        source.write(prompt.encode())
+        source.seek(0)
+        result=subprocess.run([sys.executable,"-B","-S",str(Path(__file__).with_name("deep_dive_guard.py")),
+                               str(deadline),*argv],cwd=cwd,stdin=source,stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL,start_new_session=True,pass_fds=(lock.fileno(),),
+                              env=dict(os.environ,NO_COLOR="1"))
+    if result.returncode!=0 or not result.stdout.strip():
+        raise RuntimeError("OMP request failed, exceeded time/output limit or cost threshold; no retry")
+    return result.stdout.decode("utf-8").strip()
+
+
+def conduct(base,approval,session,lock):
     settings=limits(approval["settings"])
     scope=approval["scope"]
     deadline=time.monotonic()+settings["seconds"]
     with tempfile.TemporaryDirectory(dir=_folder(base),prefix="session-") as cwd:
         path=Path(cwd)
-        catalog=advisory._run(["omp","models","find",settings["model"].split("/",1)[1],"--json","--no-extensions"],path,min(20,settings["seconds"]))
+        overlay=path/"policy.yml"
+        overlay.write_text(json.dumps(OMP_POLICY),encoding="ascii")
+        catalog=_guarded_run(["omp","models","find",settings["model"].split("/",1)[1],"--json","--no-extensions",
+                              "--config",str(overlay)],path,min(20,settings["seconds"]),"",lock)
         _catalog(catalog,settings["model"])
         examples=_summaries(base,scope)
-        left=deadline-time.monotonic()
-        if left<=0:
-            raise TimeoutError("Approved time elapsed before request")
         prompt=("Conduct a bounded scientific deep dive on this approved research question. Distinguish observed evidence from "
                 "hypotheses and mathematical conjectures. Seek underlying relationships, counterexamples, alternative transforms, "
                 "generalizations and links to other fields. Give a prioritized set of testable ideas, controls, independent validation "
@@ -288,9 +318,14 @@ def conduct(base,approval):
                 +json.dumps(dict(scope=scope,accepted_examples=examples),ensure_ascii=True))
         argv=["omp","--print","--no-session","--no-tools","--no-extensions","--no-context-files",
               "--no-skills","--no-rules","--no-lsp","--no-title","--no-judge","--no-spotlight",
-              "--offline","--no-advisor","--model",settings["model"],"--models",settings["model"],"--thinking","high",
+              "--offline","--no-prewalk","--config",str(overlay),"--model",settings["model"],"--models",settings["model"],"--thinking","high",
               "--max-cost",str(settings["cost"])]
-        answer=advisory._run(argv,path,left,prompt)
+        if not live(base,session):
+            raise RuntimeError("Managed session stopped before model request")
+        left=deadline-time.monotonic()
+        if left<=0:
+            raise TimeoutError("Approved time elapsed before request")
+        answer=_guarded_run(argv,path,left,prompt,lock)
         return "".join(c for c in answer if c.isprintable() or c=="\n")
 
 
@@ -301,7 +336,7 @@ def work(base,session,now=None):
     folder=_folder(base)
     # Only one approved deep dive at a time; normal labs and storage studies
     # are independent. A crashed request is never reissued automatically.
-    with w.exclusive(base,"deep-dive-worker"):
+    with w.exclusive(base,"deep-dive-worker") as lock:
         with w.exclusive(base,"deep-dive-state",wait=True):
             for row in _rows(base):
                 if row["status"]=="Running":
@@ -320,7 +355,7 @@ def work(base,session,now=None):
         try:
             if not live(base,session):
                 raise RuntimeError("Managed session stopped before model request")
-            answer=conduct(base,row["approval"])
+            answer=conduct(base,row["approval"],session,lock)
             result=dict(status="Completed",has_report=True,detail="Unverified scientific research proposal; no trial admitted.")
         except (OSError,ValueError,RuntimeError,TimeoutError,sqlite3.Error) as exc:
             result=dict(status="Deferred",detail=str(exc)[:300])

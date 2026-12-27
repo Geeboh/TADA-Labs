@@ -596,7 +596,7 @@ function diveCard(item,d,archived=false){
   const modelInput=(key,label)=>{
     const input=el("select");input.id="dive-"+item.id+"-"+key;
     const choices=[...new Set([...(d.models||[]),draft.settings[key]])];
-    for(const model of choices)input.add(new Option(model.split("/").at(-1),model));
+    for(const model of choices)input.add(new Option(model,model));
     input.value=draft.settings[key];input.onchange=()=>{draft.settings[key]=input.value;changed()};
     return el("label","",label,input);
   };
@@ -606,7 +606,7 @@ function diveCard(item,d,archived=false){
     return el("label","",label,input);
   };
   const button=(label,action)=>{const n=el("button","",label);n.type="button";n.disabled=!!divePending[item.id];n.onclick=()=>diveAction(item,action,draft);return n};
-  card.append(row(mode,note("Defaults: "+item.defaults.model.split("/").at(-1)+" · USD "+num(item.defaults.cost)+" · "+duration(item.defaults.seconds))),
+  card.append(row(mode,note("Defaults: "+item.defaults.model+" · USD "+num(item.defaults.cost)+" · "+duration(item.defaults.seconds))),
     controls(modelInput("model","Model"),modelInput("max_model","Maximum model"),numberInput("cost","Spend threshold (USD)",.01,10,.01),numberInput("seconds","Maximum wall time (seconds)",15,3600,15)),
     el("div","actions",button("Approve deep dive","approve"),button("Save settings","save"),button("Reset to auto","reset"),button("Research denied","deny")),
     el("p","sub",diveMessages[item.id]||"No model request is made until approved."));
