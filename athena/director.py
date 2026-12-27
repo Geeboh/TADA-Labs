@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from . import ledger as l, research, workspace as w, editions, reflection, improvement, frontier, pages, exchange, fieldwork, highlights, discoveries, extraction, relationship_lab, resilience
+from . import ledger as l, research, workspace as w, editions, reflection, improvement, frontier, pages, exchange, fieldwork, highlights, discoveries, extraction, relationship_lab, resilience, intelligence, instrument, experiment
 
 WORKER = Path(__file__).with_name("worker.py")
 
@@ -25,6 +25,7 @@ def ensure_revision(tree, lab, expected):
         raise ValueError(f"{lab} inaccessible worktree: {exc}") from exc
 
 
+@instrument.measured("Research worker")
 def perform(tree, job, engine):
     """Only a pinned, local adapter executes. The lab branch never supplies code."""
     lab = job["lab"]
@@ -53,6 +54,7 @@ def _selection(db):
                           WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id""", (json.dumps(ids),))))
 
 
+@instrument.measured("Documentation")
 def render(base, reviewed=False, check=False, *, curated=True):
     """Write self-contained pages first. Replace the register and index last."""
     curated = curated and not reviewed
@@ -198,6 +200,19 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         with db:
             pages.record_session(db, continuous)
             l.event(db, "Director started")
+        successes = {}
+        def observed(name, operation, *args):
+            try:
+                result = operation(*args)
+            except Exception as exc:
+                resilience.incident(base, name, exc)
+            else:
+                successes[name] = time.time()
+                return result
+
+        stable = time.monotonic()+60
+        next_recovery = 0
+        last_reopen = None
         count = 0
         prepared, running = {}, {}
         pending = edition = study = publication = None
@@ -206,22 +221,34 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         rendered, next_edition, previous_selection = -1, 0, None
         # Provisioning, experiments and documentation have independent lifetimes.
         with (ThreadPoolExecutor(1) as setup, ThreadPoolExecutor(64) as workers,
-              ThreadPoolExecutor(1) as editor, ThreadPoolExecutor(1) as analyst):
+              ThreadPoolExecutor(1) as editor, ThreadPoolExecutor(1) as analyst,
+              intelligence.Observer(base, continuous) as observer):
             if ready is not None:
                 ready.set()
             while True:
                 if shutdown and shutdown.is_set() and l.settings(db)["mode"] != "stopped":
                     l.control(db, {"mode": "stopped"})
                 mode = l.settings(db)["mode"]
+                if continuous:
+                    observed("META scheduling", observer.tick, setup, mode)
+                    now = time.monotonic()
+                    if now >= next_recovery:
+                        if now >= stable:
+                            successes["Director"] = successes["Director restart"] = time.time()
+                        successes.update(observer.recovered)
+                        department(base, "Recovery tracking", reflection.resolve, db, successes)
+                        next_recovery = now+10
                 full = limit is not None and count >= limit
                 if edition and edition.done():
                     if edition.exception() is not None:
                         resilience.incident(base, "Documentation", edition.exception())
                         previous_selection = None
+                    else:
+                        successes["Documentation"] = time.time()
                     edition = None
                 generation = db.execute("SELECT generation FROM editorial").fetchone()[0]
                 if (continuous or rendered != generation) and not edition and time.monotonic() >= next_edition:
-                    selection = department(base, "Documentation selection", _selection, db) if continuous else generation
+                    selection = observed("Documentation selection", _selection, db) if continuous else generation
                     if selection != previous_selection:
                         edition = editor.submit(render, base)
                         previous_selection = selection
@@ -229,27 +256,31 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     next_edition = time.monotonic() + (15 if continuous else max(3, generation / 100))
                 if mode == "running" and not full:
                     if continuous and time.monotonic() >= next_frontier:
-                        department(base, "Knowledge exchange", exchange.advance, db)
-                        department(base, "Methods", frontier.commission, db)
+                        observed("Knowledge exchange", exchange.advance, db)
+                        observed("Methods", frontier.commission, db)
+                        plan = observer.plan
+                        if plan and plan.get("reopen") and plan is not last_reopen:
+                            observed("META reconsideration", experiment.resume, db, plan)
+                            last_reopen = plan
                         next_frontier = time.monotonic() + 5
-                    pending = department(base, "Provisioning", prepare_ready, base, db, prepared, pending, setup)
+                    pending = observed("Provisioning", prepare_ready, base, db, prepared, pending, setup)
                     if continuous:
                         department(base, "Extraction", side.tick, base, db, setup, analyst)
                     if (pending is None and (study is None or study.done())
                             and time.monotonic() >= next_check):
                         if study and study.exception() is not None:
                             resilience.incident(base, "Improvement", study.exception())
-                            department(base, "Improvement recovery", interrupted_improvement, db)
+                            observed("Improvement recovery", interrupted_improvement, db)
                         study = None
                         if publication and publication.done():
                             if publication.exception() is not None:
                                 resilience.incident(base, "Publication", publication.exception())
                             publication = None
-                        ticket = department(base, "Improvement planning", improvement.due, db)
+                        ticket = observed("Improvement planning", improvement.due, db)
                         if ticket is not None:
                             study = setup.submit(improvement.study, base, ticket)
                         elif (continuous and (publication is None or publication.done())
-                              and department(base, "Publication planning", pages.due, db) and shutil.disk_usage(base).free >= 512 << 20):
+                              and observed("Publication planning", pages.due, db) and shutil.disk_usage(base).free >= 512 << 20):
                             publication = setup.submit(pages.refresh, base)
                         next_check = time.monotonic() + 1
                     ready = {k for k, v in prepared.items() if v}
@@ -266,7 +297,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                                 l.event(db, "Paused at the 512 MiB free-space reserve")
                             break
                         try:
-                            job = l.claim(db, ready)
+                            job = l.claim(db, ready, observer.plan)
+                            successes["Assignment"] = time.time()
                         except sqlite3.OperationalError as exc:
                             if not resilience.busy(exc) or not continuous:
                                 raise
@@ -282,6 +314,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         job = running[future]
                         try:
                             l.finish(db, job, future.result())
+                            successes["Result commit"] = time.time()
                         except sqlite3.OperationalError as exc:
                             if not resilience.busy(exc):
                                 raise
@@ -306,15 +339,15 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 if pending and mode == "running":
                     time.sleep(0.05)
                     continue
-                if mode == "running" and department(base, "Methods", frontier.commission, db):
+                if mode == "running" and observed("Methods", frontier.commission, db):
                     continue
                 if not continuous:
                     break
                 time.sleep(1)
             if edition:
-                department(base, "Documentation", edition.result)
+                observed("Documentation", edition.result)
             if rendered != db.execute("SELECT generation FROM editorial").fetchone()[0]:
-                department(base, "Documentation", render, base)
+                observed("Documentation", render, base)
         with db:
             if l.settings(db)["mode"] == "running":
                 db.execute("UPDATE director SET mode='stopped'")

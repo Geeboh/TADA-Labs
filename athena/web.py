@@ -12,7 +12,7 @@ import stat
 import sys
 from threading import Lock
 
-from . import ledger, network, workspace
+from . import ledger, network, workspace, intelligence, instrument
 
 LIBRARY = re.compile(r"/library/(index\.html|register\.json|q-[0-9a-f]{20}\.html)")
 TRIAL = re.compile(r"/trial/([A-Z][A-Z0-9-]{0,63}-[0-9]{5,19})")
@@ -53,6 +53,8 @@ def server(base: Path, port: int, start_callback, *, lan=None):
     rules_html = rules_html.replace("/*REPORT_STYLE*/", css).replace("<!-- NETWORK -->", banner).encode()
     archive_html = (ASSETS / "archive.html").read_text(encoding="utf8")
     archive_html = archive_html.replace("/*REPORT_STYLE*/", css).replace("<!-- NETWORK -->", banner).encode()
+    intelligence_html = (ASSETS / "intelligence.html").read_text(encoding="utf8")
+    intelligence_html = intelligence_html.replace("/*REPORT_STYLE*/", css).replace("<!-- NETWORK -->", banner).encode()
     controls = Lock()
 
     class Dashboard(BaseHTTPRequestHandler):
@@ -93,6 +95,7 @@ def server(base: Path, port: int, start_callback, *, lan=None):
             return (self.headers.get_all("Host") == [origin.removeprefix("http://")] and
                     (origins == [origin] or (self.command == "GET" and not origins)))
 
+        @instrument.measured("Dashboard GET", http=True)
         def do_GET(self):
             if not self.allowed():
                 return self.reply(403, error="Use the printed dashboard URL")
@@ -100,6 +103,15 @@ def server(base: Path, port: int, start_callback, *, lan=None):
                 self.headers_for(200, "text/html", len(dashboard))
                 return self.wfile.write(dashboard)
             route, _, query = self.path.partition("?")
+            if route == "/athena":
+                self.headers_for(200, "text/html", len(intelligence_html))
+                return self.wfile.write(intelligence_html)
+            if route == "/api/athena":
+                try:
+                    payload = intelligence.dashboard(base)
+                except (ValueError, sqlite3.Error, RuntimeError, OSError):
+                    return self.reply(503, error="Institutional snapshot unavailable")
+                return self.reply(200, **payload)
             if route == "/archive":
                 self.headers_for(200, "text/html", len(archive_html))
                 return self.wfile.write(archive_html)
@@ -159,6 +171,7 @@ def server(base: Path, port: int, start_callback, *, lan=None):
                 self.headers_for(200, kind, os.fstat(stream.fileno()).st_size)
                 shutil.copyfileobj(stream, self.wfile)
 
+        @instrument.measured("Dashboard controls", http=True)
         def do_POST(self):
             if not self.allowed() or self.headers.get_all("X-Athena") != [token]:
                 return self.reply(403, error="Reload the dashboard at its printed URL")

@@ -1,0 +1,602 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<title>ATHENA Intelligence · TADA Labs</title>
+<style>
+/*REPORT_STYLE*/
+main{max-width:1220px;font-variant-numeric:tabular-nums}
+header nav{gap:8px 20px;font-size:14px;font-weight:600}
+h1{font-size:clamp(35px,4.8vw,58px)}
+h3{font-size:clamp(23px,2.5vw,29px);margin:0 0 12px}
+h2{margin-top:24px}
+.row{align-items:center}
+.row h2,.row h3{margin:0}
+p{max-width:none}
+.sub,.empty{color:var(--soft);font-size:14px}
+.empty{padding:16px 0}
+.warning{background:#fae8d6;border-left:3px solid var(--orange);color:var(--orange);padding:9px 14px;margin:12px 0}
+#sync{font:13px var(--mono);color:var(--teal)}
+#sync::before{content:"";display:inline-block;height:9px;width:9px;background:currentColor;border-radius:50%;margin-right:8px}
+#sync.stale{color:var(--orange)}
+#summary{margin-top:12px}
+.play .row .tag{margin:0}
+.play .metrics{margin:16px 0 0}
+.metrics{grid-template-columns:repeat(auto-fit,minmax(min(145px,100%),1fr))}
+.metrics>div{border-color:#8ab6a7;min-width:0}
+.metrics strong{font-size:clamp(23px,2.7vw,33px)}
+.metrics small{color:var(--soft);font:500 13px/1.3 system-ui,sans-serif}
+.play .metrics small{color:#c2d9d0}
+#tabs{gap:0 22px;border-bottom:1px solid var(--ink);margin:12px 0 20px}
+#tabs a{font-weight:620;font-size:15px;text-decoration:none;padding:10px 0;color:var(--soft);border-bottom:3px solid transparent}
+#tabs a:hover,#tabs a[aria-current]{color:var(--teal);border-color:var(--teal)}
+.panel{padding:20px 23px;margin:16px 0;background:#fffefa;border:1px solid var(--line);border-radius:12px;min-width:0}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:16px 0}
+.pair .panel{margin:0}
+.bar{height:10px;border-radius:5px;background:#d9e8df;overflow:hidden;margin:5px 0 14px}
+.bar div{height:100%;border-radius:5px;background:#047669}
+.barline{font-size:14px}
+.controls{margin:12px 0;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr))}
+select{background:#fff}
+progress{accent-color:var(--teal)}
+aside{border-radius:8px;padding:13px 16px;background:#e6f2eb;margin-top:12px;font-size:14px}
+aside p+p{margin-top:6px}
+aside strong{color:var(--teal)}
+aside a,td a{display:inline}
+.scroll{overflow:auto;max-height:455px;margin:10px 0;overscroll-behavior:contain}
+table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px;text-align:left}
+th,td{padding:9px 10px;vertical-align:top;border-bottom:1px solid var(--line);white-space:nowrap}
+thead th{position:sticky;top:0;z-index:2;color:var(--soft);background:#fffefa;font-size:12px}
+tr:hover td{background:#f1f6f2}
+.wrap{min-width:170px;white-space:normal}
+#matrix td{padding:2px;text-align:center;vertical-align:middle}
+#matrix th:first-child{position:sticky;left:0;background:#fffefa;z-index:1}
+#matrix thead th:first-child{z-index:3}
+#matrix button{margin:0;width:100%;padding:4px;min-width:40px;border-radius:6px;border-color:transparent}
+#matrix button[aria-pressed=true]{outline:2px solid var(--ink);outline-offset:-2px}
+.chart{margin:16px 0 10px}
+svg{display:block;width:100%;overflow:visible}
+svg text{fill:var(--soft);font:12px var(--mono)}
+svg [tabindex]{cursor:pointer}
+svg [tabindex]:hover,svg [tabindex]:focus-visible{stroke:#122f34;opacity:1}
+.timeline{cursor:crosshair;touch-action:pan-y}
+input[type=range]{display:block;width:100%;height:28px;margin:0;accent-color:var(--teal)}
+.legend,.readout{display:flex;align-items:center;gap:6px 15px;flex-wrap:wrap;font-size:14px}
+.legend label{display:flex;align-items:center;gap:5px;font-size:13px;cursor:pointer;padding:4px 0}
+.legend input{accent-color:var(--teal);width:16px;height:16px}
+.dot{width:10px;height:10px;display:inline-block;border-radius:50%;margin-right:5px}
+.readout{color:var(--ink);min-height:46px}
+.readout strong{font:600 13px var(--mono)}
+.graphbox{max-width:465px;margin:auto}
+.key{padding:2px 6px;font:13px var(--mono);background:#eff4ef;border-radius:4px}
+.branch{border-left:2px solid var(--line);padding:8px 0 8px 14px;margin-left:9px}
+.branch p{font-size:14px;margin:3px 0}
+.branch button{min-height:33px;margin:3px 0;padding:5px 12px}
+.kicker{font:normal 21px/1.3 Georgia,serif}
+@media(max-width:800px){.pair{grid-template-columns:minmax(0,1fr)}.panel{padding:16px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}#tabs{gap:0 16px}#tabs a{font-size:14px}.metrics>div{padding-left:10px}.controls{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))}}
+@media(max-width:450px){main{padding:0 12px 25px}.panel{padding:14px}.play{padding:14px}.legend{gap:2px 10px}#tabs{gap:0 13px}#tabs a{font-size:13px;padding:7px 0}.metrics>div{padding-left:7px}header{padding:14px 0}}
+</style>
+</head>
+<body>
+<main id="top">
+<header>
+<a class="brand" href="/"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>ATHENA / TADA Labs</a>
+<nav aria-label="Research views"><a href="/">← Dashboard</a><a href="/rules">Foundational Rules</a><a href="/archive">Trial archive</a><a href="/library/index.html">Discovery library →</a></nav>
+</header>
+<div class="row"><h1>ATHENA Intelligence</h1><span id="sync" role="status">Connecting…</span></div>
+<!-- NETWORK -->
+<noscript>Enable JavaScript to explore live research and director health.</noscript>
+<p id="warning" role="alert" class="warning" hidden></p>
+<section id="summary" class="play" aria-label="Director health" hidden></section>
+<nav id="tabs" aria-label="Intelligence views"></nav>
+<div id="view"></div>
+<footer class="sub row"><span>ATHENA · All times UTC · — means unavailable</span><a href="#top">Back to top ↑</a></footer>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const finite=Number.isFinite;
+const num=(n,d=2)=>finite(n)?n.toLocaleString("en",{maximumFractionDigits:d}):"—";
+const frac=(a,b)=>finite(a)&&finite(b)&&b>0?a/b:null;
+const pct=n=>finite(n)?num(100*n,1)+"%":"—";
+const val=(n,unit)=>finite(n)?num(n)+unit:"—";
+function stamp(s,short=false){
+  const d=new Date(s*1000);
+  return s!=null&&finite(d.getTime())?d.toISOString().replace("T"," ").slice(short?5:0,short?16:19):"—";
+}
+const duration=s=>!finite(s)?"—":s>=86400?val(s/86400," d"):s>=3600?val(s/3600," h"):s>=60?val(s/60," min"):s<1?val(1000*s," ms"):val(s," s");
+const colors=["#006e62","#a74b13","#4e64ab","#a03c63","#668226","#7350a0","#276683","#814624","#716518","#40525c",
+  "#38918a","#e8773e","#302775","#c24bb3","#2d703b","#974833"];
+function el(tag,cls,...children){
+  const n=document.createElement(tag);
+  if(cls)n.className=cls;
+  n.append(...children.filter(x=>x!=null));return n;
+}
+function svg(parent,tag,attrs,text){
+  const n=document.createElementNS("http://www.w3.org/2000/svg",tag);
+  for(const [k,v] of Object.entries(attrs)) n.setAttribute(k,v);
+  if(text!=null)n.textContent=text;
+  parent.append(n);return n;
+}
+function canvas(parent,w,h,label){
+  return svg(parent,"svg",{viewBox:[0,0,w,h].join(" "),role:"group","aria-label":label});
+}
+const note=s=>el("p","sub",s);
+const empty=(s="No matching observations yet.")=>el("p","empty",s);
+const panel=(title,...rest)=>el("section","panel",el("h3","",title),...rest);
+const pair=(...a)=>el("div","pair",...a);
+const row=(...a)=>el("div","row",...a);
+const dot=c=>{const n=el("span","dot");n.style.background=c;return n};
+const anchor=(url,s)=>{const a=el("a","",s);a.href=url;return a};
+const trial=id=>/^[A-Z][A-Z0-9-]{0,63}-[0-9]{5,19}$/.test(id)?anchor("/trial/"+id,id):id||"—";
+function metrics(pairs){
+  return el("div","metrics",...pairs.map(([name,value])=>el("div","",el("strong","",value??"—"),el("small","",name))));
+}
+function table(label,headers,rows,wrap=[]){
+  if(!rows.length)return empty();
+  const head=el("thead","",el("tr","",...headers.map(h=>el("th","",h))));
+  const body=el("tbody","",...rows.map(r=>el("tr","",...r.map((v,i)=>el("td",wrap.includes(i)?"wrap":"",v??"—")))));
+  const t=el("table","",head,body);t.setAttribute("aria-label",label);
+  const box=el("div","scroll",t);box.tabIndex=0;box.dataset.scroll=label;return box;
+}
+function bars(pairs,scale=null,fmt=num){
+  const valid=pairs.filter(p=>finite(p[1]));
+  const max=scale||Math.max(1,...valid.map(p=>p[1]));
+  if(!valid.length)return empty();
+  return el("div","",...valid.map(([name,value],i)=>{
+    const fill=el("div");fill.style.width=Math.min(100,100*value/max)+"%";fill.style.background=colors[i%colors.length];
+    return el("div","barline",row(name,el("b","",fmt(value))),el("div","bar",fill));
+  }));
+}
+const choice={};
+function select(key,label,options,def,change=draw){
+  const s=el("select");s.id="pick-"+key;
+  for(const [v,name] of options)s.add(new Option(name,v));
+  if(!options.some(([v])=>v===choice[key]))choice[key]=def??options[0]?.[0];
+  s.value=choice[key];s.onchange=()=>{choice[key]=s.value;change()};
+  return el("label","",label,s);
+}
+const controls=(...a)=>el("div","controls",...a);
+function interactive(n,label,fn){
+  n.setAttribute("role","button");n.setAttribute("tabindex","0");n.setAttribute("aria-label",label);
+  svg(n,"title",{},label);
+  n.addEventListener("click",fn);n.addEventListener("focus",fn);n.addEventListener("pointerenter",fn);
+  n.addEventListener("keydown",e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();fn()}});
+}
+let data={},historyData={},labs=[],totals={},health={},meta={},telemetry={};
+const windows=[["all","Full history"],["30","Last 30 days"],["7","Last 7 days"],["1","Last day"],[".25","Last 6 hours"]];
+function period(series,which){
+  if(!series.length||which==="all")return series;
+  const start=series.at(-1).time-86400*Number(which);
+  return series.filter(r=>r.time>=start);
+}
+const picks={},cursor={};
+function lineChart(parent,key,rows,items,defaults,formatter=num){
+  if(!rows.length){parent.append(empty("No dated measurements in this interval."));return}
+  const enabled=picks[key]??=new Set(defaults);
+  const legend=el("div","legend"),plot=el("div","chart"),info=el("div","readout");
+  const scrub=el("input");scrub.type="range";scrub.min=0;scrub.max=rows.length-1;scrub.id="scrub-"+key;
+  scrub.setAttribute("aria-label","Inspect time on "+key);
+  parent.append(legend,plot,scrub,info);
+  for(const [k,label,c] of items){
+    const input=el("input");input.type="checkbox";input.id=key+"-"+k;input.checked=enabled.has(k);
+    input.onchange=()=>{if(input.checked)enabled.add(k);else enabled.delete(k);paint()};
+    legend.append(el("label","",input,el("span","",dot(c),label)));
+  }
+  function paint(){
+    const series=items.filter(([k])=>enabled.has(k));
+    plot.replaceChildren();info.replaceChildren();
+    const raw=series.flatMap(([k])=>rows.map(r=>r[k])).filter(finite);
+    scrub.hidden=!raw.length;
+    if(!raw.length){plot.append(empty(series.length?"These readings are unavailable.":"Select a measure to plot."));return}
+    const w=Math.max(246,Math.round(plot.getBoundingClientRect().width)),h=w>600?255:195;
+    const max=Math.max(...raw)||1;
+    const step=10**Math.floor(Math.log10(max));
+    const cap=Math.ceil(max/step*2)*step/2;
+    const left=Math.max(44,Math.min(90,formatter(cap).length*7+10));
+    const width=w-left-10, top=10;
+    const span=rows.at(-1).time-rows[0].time;
+    const x=i=>left+width*(span>0?(rows[i].time-rows[0].time)/span:.5), y=v=>top+h-h*v/cap;
+    const art=canvas(plot,w,h+36,key+" over time");art.classList.add("timeline");
+    for(let i=0;i<=4;i++){
+      const v=i*cap/4;
+      svg(art,"line",{x1:left,x2:w-10,y1:y(v),y2:y(v),stroke:"#d6dfd9"});
+      svg(art,"text",{x:left-7,y:y(v)+4,"text-anchor":"end"},formatter(v));
+    }
+    const middle=Math.floor(rows.length/2);
+    const centre=x(middle)-left;
+    const indexes=rows.length===1?[0]:Math.min(centre,width-centre)>135?[0,middle,rows.length-1]:[0,rows.length-1];
+    for(const i of new Set(indexes)){
+      const label=stamp(rows[i].time,true);
+      const short=stamp(rows[0].time).slice(0,10)===stamp(rows.at(-1).time).slice(0,10)?label.slice(-5):label.slice(0,5);
+      svg(art,"text",{x:x(i),y:h+30,"text-anchor":rows.length===1?"middle":i===0?"start":i===rows.length-1?"end":"middle"},width<175?short:label);
+    }
+    for(const [k,label,c] of series){
+      const path=rows.map((r,i)=>!finite(r[k])?"":(i&&finite(rows[i-1][k])?"L":"M")+x(i)+","+y(r[k])).join(" ");
+      svg(art,"path",{d:path,fill:"none",stroke:c,"stroke-width":2.3,"stroke-linejoin":"round"});
+      rows.forEach((r,i)=>{
+        if(finite(r[k])&&(rows.length<28||(!finite(rows[i-1]?.[k])&&!finite(rows[i+1]?.[k]))))
+          svg(art,"circle",{cx:x(i),cy:y(r[k]),r:3,fill:c});
+      });
+    }
+    const focus=svg(art,"g",{});
+    function mark(i){
+      i=Math.max(0,Math.min(rows.length-1,i));scrub.value=i;
+      const r=rows[i];cursor[key]=i===rows.length-1?null:r.time;
+      focus.replaceChildren();info.replaceChildren(el("strong","",stamp(r.time)));
+      svg(focus,"line",{x1:x(i),x2:x(i),y1:top,y2:top+h,stroke:"#476766","stroke-dasharray":"4 4"});
+      for(const [k,label,c] of series){
+        if(finite(r[k]))svg(focus,"circle",{cx:x(i),cy:y(r[k]),r:5,stroke:"#fffefa","stroke-width":1.5,fill:c});
+        info.append(el("span","",dot(c),label+" ",el("b","",formatter(r[k]))));
+      }
+      scrub.setAttribute("aria-valuetext",info.innerText);
+    }
+    scrub.oninput=()=>mark(+scrub.value);
+    art.onpointermove=art.onpointerdown=e=>{
+      const rect=art.getBoundingClientRect(),p=(e.clientX-rect.left)*w/rect.width;
+      const nearest=rows.reduce((best,_,i)=>Math.abs(p-x(i))<Math.abs(p-x(best))?i:best,0);
+      if(+scrub.value!==nearest)mark(nearest);
+    };
+    const index=rows.findIndex(r=>r.time===cursor[key]);mark(index<0?rows.length-1:index);
+  }
+  paint();
+}
+const dimensions=[
+  ["done","Completed"],["negative","Negative"],["positive","Positive"],["mixed","Mixed"],
+  ["inconclusive","Inconclusive"],["failed","Failed"],["ideas","Seeds"],["topics","Topics"],
+  ["hypotheses","Hypotheses"],["labs","Labs"],["findings","Finding families"],["rules","Rules"],
+  ["transfers","Transfers"],["leaves","Leaves"],["accepted","Accepted"],["rejected","Rejected"]
+];
+const ratios=[
+  ["negative","done","Negative share"],["positive","done","Positive share"],["transfers","done","Transfer share"],
+  ["leaves","done","Leaf share"],["topics","ideas","Topics / seed"],["labs","topics","Labs / topic"],
+  ["ideas","done","Seed share"],["findings","done","Families / trial"],["rules","done","Rules / trial"],
+  ["accepted","done","Accepted share"]
+];
+function researchView(root){
+  const chart=panel("Research over time");
+  const lab=select("researchLab","Scope",[["all","All labs"],...labs.map(l=>[l.lab,l.lab])]);
+  const window=select("window","Time window",windows);
+  const mode=select("view","Measure",[["ratios","Ratios by interval"],["counts","Counts by interval"],
+    ["total","Cumulative counts"],["relative","Cumulative ratios"]]);
+  const t=labs.find(l=>l.lab===choice.researchLab)||totals;
+  const series=period(t.series||historyData.series||[],choice.window);
+  const rolling=["total","relative"].includes(choice.view),ratio=["ratios","relative"].includes(choice.view);
+  const sums={};
+  const rows=series.map(r=>{
+    const out={time:r.time};
+    for(const [k] of dimensions){
+      sums[k]=(sums[k]||0)+(r[k]||0);
+      out[k]=rolling?sums[k]:r[k];
+    }
+    for(const [a,b] of ratios)out[a+b]=frac(out[a],out[b]);
+    return out;
+  });
+  chart.append(controls(lab,window,mode));
+  root.append(chart);
+  lineChart(chart,ratio?"Ratios":"Counts",rows,
+    (ratio?ratios.map(([a,b,l])=>[a+b,l]):dimensions).map(([k,l],i)=>[k,l,colors[i%colors.length]]),
+    ratio?["negativedone","positivedone","transfersdone"]:["done","negative","positive"],ratio?pct:num);
+  chart.append(note("Buckets start at the displayed UTC time · "+duration(historyData.interval)+" per bucket. Windows end at the latest bucket. Cumulative values start at the selected window. Ratios compare counts and may exceed 100%. Gaps indicate missing denominators."));
+  const summary=panel(choice.researchLab==="all"?"All recorded research":choice.researchLab+" · All time",
+    metrics([["Seed trials",num(t.ideas)],["Topics",num(t.topics)],["Hypotheses",num(t.hypotheses)],["Labs",num(t.labs)],
+      ["Finding families",num(t.findings)],["Rules",num(t.rules)]]),
+    note("Parentless trials stand in for ideas. Topics use question text. Seeds, topics, labs, finding families and rules count once at their first observed completion. These ratios describe recorded activity and cannot establish causal conversion."));
+  const methods=historyData.methods||{};
+  root.append(summary,pair(
+    panel("Outcomes",bars([["Positive",t.positive],["Negative",t.negative],["Mixed",t.mixed],
+      ["Inconclusive",t.inconclusive],["Other",t.other]],t.done),
+      note(num(t.accepted)+" accepted · "+num(t.rejected)+" rejected · "+num(t.failed)+" failed attempts at trial level. Outcomes include rejected trials.")),
+    panel("Input diversity",metrics([["Unique fingerprints",num(t.unique_conditions)],["Repeat observations",num(t.repeated_conditions)],
+      ["Unidentified",num(t.unknown_conditions)],["Undated",num(t.undated)]]),
+      note("A repeated input can test another method or replicate an observation. Its presence alone cannot establish wasted work."))),
+    panel("Trial durations",note("Completed and failed trials with recorded start and end times. Each bin includes its upper limit."),
+      metrics([["Timed",num(t.timed)],["Missing times",num(t.untimed)],["Median time",duration(t.p50)],["95th percentile",duration(t.p95)]]),
+      bars((t.latency||[]).map((r,i,a)=>[(i?"> "+duration(a[i-1].upper):"0")+(r.upper!=null?" to "+duration(r.upper):""),r.count]))),
+    panel("Method development · All labs",metrics([["Method rounds",num(methods.rounds)],["Admitted",num(methods.admitted)],["Detector searches",num(methods.searches)],["Candidates tested",num(methods.tested)],["Withdrawn",num(methods.withdrawn)],["Active detectors",num(methods.detectors)],["Detector checks",num(methods.scanned)],["Still to scan",num(methods.remaining)]]),
+      bars([["Matches",methods.matches],["Counterexamples",methods.counterexamples],["Skipped",methods.skipped]]),
+      anchor("/rules","Inspect the evidence in Foundational Rules →")));
+  if(historyData.notes?.length)root.append(el("details","",el("summary","","How the measures are counted"),...historyData.notes.map(note)));
+}
+const byLab=()=>labs.map(l=>[l.lab,l.lab]);
+function exchangeView(root){
+  const all=historyData.links||[];
+  if(!all.length){root.append(empty("No cross-lab assignments recorded yet."));return}
+  const source=select("source","Origin", [["all","All sources"],...byLab()]);
+  const metric=select("linkMeasure","Link weight",[["sent","Assignments"],["done","Completions"],["matched","Same case number"],["checks","Cross-checks"],["findings","Highlights"],["negative","Negative results"]]);
+  const links=all.filter(e=>choice.source==="all"||e.source===choice.source),k=choice.linkMeasure;
+  const edges=links.filter(e=>e[k]>0).sort((a,b)=>b[k]-a[k]);
+  const senders=[...new Set(edges.map(e=>e.source))].sort(),receivers=[...new Set(edges.map(e=>e.target))].sort();
+  const names=[...new Set([...senders,...receivers])].sort();
+  root.append(controls(source,metric));
+  if(!edges.length){root.append(empty("No links for this measure and origin."));return}
+  const index=id=>names.indexOf(id),symbol=id=>String.fromCharCode(65+index(id)),color=id=>colors[index(id)%colors.length];
+  const key=el("div","legend",...names.map(n=>el("span","",dot(color(n)),symbol(n)+" · "+n)));
+  const flow=panel("Knowledge flow",note("Source on the left, recipient on the right. Width follows the selected count."));
+  const chord=panel("Lab connections",note("Arrows point towards the receiving lab. Select a connection in either graph or the matrix."));
+  const detail=el("aside"),matrix=panel("Transfer matrix",note("Each row sends to the column above. Shading increases with link weight."));
+  const marks=[];
+  function show(e){
+    choice.edge=e.source+"/"+e.target;
+    for(const [mark,link] of marks){
+      if(mark.tagName==="BUTTON")mark.setAttribute("aria-pressed",link===e);
+      else mark.setAttribute("opacity",link===e?1:.31);
+    }
+    detail.replaceChildren(el("strong","",e.source+" → "+e.target),
+      el("p","",num(e.sent)+" assigned · "+num(e.done)+" completed · "+num(e.failed)+" failed · "+num(e.matched)+" same case number · "+num(e.checks)+" cross-checks"),
+      el("p","",num(e.positive)+" positive · "+num(e.negative)+" negative · "+num(e.findings)+" highlighted recipient trials · "+num(e.rejected)+" rejected"));
+    for(const item of e.examples||[])detail.append(el("p","",trial(item.source)," → ",trial(item.target)));
+  }
+  const title=e=>e.source+" → "+e.target+" · "+num(e[k])+" "+metric.querySelector("select").selectedOptions[0].text.toLowerCase();
+  const flowArt=canvas(flow,400,346,"Weighted assignments from one lab to another");
+  const unit=(306-7*(Math.max(senders.length,receivers.length)-1))/edges.reduce((n,e)=>n+e[k],0);
+  function stack(ids,side,x){
+    let top=15;
+    const offsets={};
+    for(const id of ids){
+      const h=unit*edges.reduce((n,e)=>n+(e[side]===id?e[k]:0),0);
+      offsets[id]=top;
+      svg(flowArt,"rect",{x,y:top,width:10,height:Math.max(1,h),rx:2,fill:color(id)});
+      svg(flowArt,"text",{x:x===31?15:385,y:top+h/2+4,"text-anchor":"middle"},symbol(id));
+      top+=h+7;
+    }
+    return offsets;
+  }
+  const left=stack(senders,"source",31), right=stack(receivers,"target",359);
+  const art=canvas(chord,400,346,"Cross-lab directions");
+  const point=(id,r)=>{const a=2*Math.PI*index(id)/names.length-Math.PI/2;return [200+r*Math.cos(a),173+r*Math.sin(a)]};
+  const defs=svg(art,"defs",{});
+  for(const n of names){
+    const [cx,cy]=point(n,145);
+    svg(art,"circle",{cx,cy,r:15,fill:color(n)});
+    svg(art,"text",{x:cx,y:cy+4,"text-anchor":"middle",style:"fill:white;font-size:14px"},symbol(n));
+    const tip=svg(defs,"marker",{id:"tip"+symbol(n),viewBox:"0 0 8 8",refX:8,refY:4,markerWidth:9,markerHeight:9,orient:"auto",markerUnits:"userSpaceOnUse"});
+    svg(tip,"path",{d:"M0 0 L8 4 L0 8 Z",fill:color(n)});
+  }
+  for(const e of edges){
+    const a=e.source,b=e.target,h=e[k]*unit,ly=left[a]+h/2,ry=right[b]+h/2;
+    const line=svg(flowArt,"path",{d:"M41 "+ly+" C200 "+ly+" 200 "+ry+" 359 "+ry,fill:"none",stroke:color(a),"stroke-width":Math.max(.9,h)});
+    left[a]+=h;right[b]+=h;
+    const [x,y]=point(a,128),[u,v]=point(b,128);
+    const curve=svg(art,"path",{d:"M"+x+" "+y+" Q"+(200+(v-y)*.15)+" "+(173-(u-x)*.15)+" "+u+" "+v,
+      stroke:color(a),fill:"none","stroke-width":1+10*Math.sqrt(e[k]/edges[0][k]),"marker-end":"url(#tip"+symbol(a)+")"});
+    for(const mark of [line,curve]){
+      marks.push([mark,e]);interactive(mark,title(e),()=>show(e));
+      mark.setAttribute("tabindex","-1");
+    }
+  }
+  const grid=table("Lab transfers",["From ↓",...receivers.map(symbol)],senders.map(a=>[symbol(a)+" · "+a,...receivers.map(b=>{
+    const link=edges.find(e=>e.source===a&&e.target===b);
+    if(!link)return "·";
+    const cell=el("button","",num(link[k]));cell.id="edge-"+symbol(a)+"-"+symbol(b);cell.setAttribute("aria-label",title(link));cell.title=title(link);
+    cell.style.background="rgba(24,149,120,"+(.07+.40*Math.sqrt(link[k]/edges[0][k]))+")";
+    cell.onclick=cell.onfocus=cell.onpointerenter=()=>show(link);marks.push([cell,link]);return cell;
+  })]));
+  grid.id="matrix";matrix.append(grid);
+  root.append(key,pair(flow,chord),detail,matrix);
+  show(edges.find(e=>choice.edge===e.source+"/"+e.target)||edges[0]);
+}
+function lineageView(root){
+  const terminal=historyData.terminal||[],topics=historyData.topics||[],lineage=historyData.lineage||[];
+  const lookup=new Map(lineage.map(r=>[r.id,r]));
+  root.append(panel("Directions and dead ends",metrics([["Recorded dead ends",num(totals.dead_ends)],["Revivals",num(totals.revived)],["Leaves",num(totals.leaves)],["Salvaged negatives",num(totals.salvaged)]]),
+    note("A leaf has no assigned child. A salvaged negative has a highlighted child. ATHENA records a dead end when an eligible lab with evidence has no pending, running or failed work across two checks at least a minute apart. New evidence can reopen it. Tracking began "+stamp(historyData.tracked_since)+" UTC."),
+    table("Direction events",["Time","Lab","Event","Last trial","Detail"],(historyData.closures||[]).map(r=>[stamp(r.time),r.lab,r.kind,trial(r.trial),r.detail]),[4])));
+  const pick=select("family","Filter examples by lab",[["all","All labs"],...byLab()]);
+  const filter=r=>choice.family==="all"||r.lab===choice.family;
+  const tree=panel("Recent research genealogy",controls(pick));
+  const rows=lineage.filter(filter);
+  if(rows.length){
+    tree.append(select("focus","Focus trial",rows.map(r=>[r.id,r.id+" · "+r.outcome])));
+    const focus=lookup.get(choice.focus), seen=new Set([focus.id]);
+    const path=[focus];let parent=focus.parent;
+    while(parent&&lookup.has(parent)&&!seen.has(parent)){
+      const r=lookup.get(parent);seen.add(parent);path.unshift(r);parent=r.parent;
+    }
+    function branch(r,label){
+      const line=el("div","branch",el("span","tag",label+" · "+r.outcome),el("p","",trial(r.id)," · "+num(r.children)+" assigned children"),el("p","",r.question));
+      if(r.id!==focus.id){
+        const jump=el("button","","Follow branch");jump.onclick=()=>{choice.family="all";choice.focus=r.id;draw()};line.append(jump);
+      }
+      return line;
+    }
+    if(parent&&!seen.has(parent))tree.append(el("p","sub","Earlier parent · ",trial(parent)));
+    for(const r of path)tree.append(branch(r,r===focus?"Selected trial":"Ancestor"));
+    const children=lineage.filter(c=>c.parent===focus.id);
+    for(const r of children)tree.append(branch(r,"↳ Child"));
+    if(focus.children>children.length)tree.append(note("Some children fall outside this recent sample."));
+  }else tree.append(empty());
+  root.append(tree,panel("Research topics",note("Idle means the lab has no queued or running trials. Complete means the topic has covered all 8,064 cases in its sweep. Neither alone establishes a dead end."),table("Topic outcomes",["Lab","Question","Done","Negative","Leaves","Finding families","Queue idle","Sweep complete","Example"],
+    topics.filter(filter).map(r=>[r.lab,r.question,num(r.done),num(r.negative),num(r.leaves),num(r.findings),r.dormant?"Yes":"No",r.exhausted?"Yes":"No",trial(r.example)]),[1])),
+    panel("Recent leaves",table("No assigned child",["Trial","Outcome","Question","Completed"],terminal.filter(filter).map(r=>[trial(r.id),r.outcome,r.question,stamp(r.time)]),[2])));
+}
+function compareView(root){
+  const tested=labs.filter(l=>l.done>0);
+  if(!tested.length){root.append(empty("No lab has finished a trial yet."));return}
+  const options=tested.map(l=>[l.lab,l.lab]);
+  root.append(controls(select("labA","First lab",options),select("labB","Second lab",options,options.at(1)?.[0])));
+  const selected=["labA","labB"].map(key=>tested.find(l=>l.lab===choice[key]));
+  const axes=[["Trials","done"],["Topics","topics"],["Inbound","inbound"],["Outbound","outbound"],["Families","findings"],["Rules","rules"]];
+  const radar=panel("Lab profiles",note("Each axis runs from zero to the largest recorded count among all labs. A larger area can simply reflect more work."));
+  const box=el("div","graphbox"),g=canvas(box,380,302,"Lab activity relative to largest count on each axis");
+  const pos=(i,r)=>[190+r*Math.sin(i*Math.PI/3),151-r*Math.cos(i*Math.PI/3)];
+  const co=ratio=>axes.map((axis,i)=>pos(i,112*ratio(i)).join(",")).join(" ");
+  for(const n of [.25,.5,.75,1])svg(g,"polygon",{points:co(()=>n),fill:"none",stroke:"#c5d5cf"});
+  axes.forEach(([name],i)=>{
+    const [x,y]=pos(i,112),[u,v]=pos(i,143);
+    svg(g,"line",{x1:190,y1:151,x2:x,y2:y,stroke:"#c5d5cf"});
+    svg(g,"text",{x:u,y:v+4,"text-anchor":"middle"},name);
+  });
+  selected.forEach((l,j)=>{
+    const path=co(i=>{const key=axes[i][1];return l[key]/Math.max(1,...tested.map(v=>v[key]))});
+    svg(g,"polygon",{points:path,stroke:colors[j],fill:colors[j],"fill-opacity":.12,"stroke-width":2.5,"stroke-dasharray":j?"6 3":"none"});
+  });
+  radar.append(box,el("div","legend",...selected.map((l,j)=>el("span","",dot(colors[j]),l.lab+(j?" · dashed":" · solid")))));
+  const scatter=panel("Efficiency frontier",note("Median duration runs left to right. Finding families rise from bottom to top. A frontier lab has no faster or equally fast peer with a better or equal count, excluding ties."));
+  const points=tested.filter(l=>finite(l.p50));
+  const readout=el("aside");
+  if(points.length){
+    const graph=el("div","graphbox"),s=canvas(graph,380,302,"Median duration by finding families");
+    const maxX=Math.max(.001,...points.map(l=>l.p50)),maxY=Math.max(1,...points.map(l=>l.findings));
+    const x=l=>38+300*l.p50/maxX,y=l=>246-216*l.findings/maxY;
+    const front=points.filter(l=>!points.some(t=>t.p50<=l.p50&&t.findings>=l.findings&&(t.p50<l.p50||t.findings>l.findings))).sort((a,b)=>a.p50-b.p50);
+    for(let i=0;i<=4;i++){
+      svg(s,"line",{x1:38,x2:338,y1:246-54*i,y2:246-54*i,stroke:"#c5d5cf"});
+      svg(s,"text",{x:30,y:250-54*i,"text-anchor":"end"},num(maxY*i/4));
+    }
+    for(const i of [0,1,2])svg(s,"text",{x:38+150*i,y:268,"text-anchor":"middle"},duration(maxX*i/2));
+    svg(s,"text",{x:38,y:13},"Finding families");
+    svg(s,"text",{x:188,y:294,"text-anchor":"middle"},"Median time per trial");
+    svg(s,"polyline",{points:front.map(l=>x(l)+","+y(l)).join(" "),fill:"none",stroke:colors[0],"stroke-width":2});
+    for(const l of points){
+      const label=l.lab+" · "+duration(l.p50)+" · "+num(l.findings)+" families"+(front.includes(l)?" · Frontier":"");
+      const mark=svg(s,"circle",{cx:x(l),cy:y(l),r:7,fill:front.includes(l)?colors[0]:colors[2],stroke:"white","stroke-width":1.5});
+      interactive(mark,label,()=>{readout.textContent=label});
+    }
+    readout.textContent="Frontier · "+front.map(l=>l.lab).join(", ");
+    scatter.append(graph,readout,note("This comparison includes different workloads and sample sizes. Use it to select comparisons for follow-up."));
+  }else scatter.append(empty("No durations available."));
+  root.append(pair(radar,scatter),panel("Lab comparison",table("All labs",["Lab","Programme","Done","Failures","Families","Topics","Rules","Incoming","Outgoing","Dead ends","Revivals","Median","95th %","Measured slot-hours"],
+    [...new Set([...selected,...tested])].map(l=>[l.lab,l.programme,num(l.done),num(l.failed),num(l.findings),num(l.topics),num(l.rules),num(l.inbound),num(l.outbound),num(l.dead_ends),num(l.revived),duration(l.p50),duration(l.p95),num(frac(l.slot_seconds,3600))]),[1]),
+    note("Selected labs appear first. Inbound and outbound totals include assignments awaiting completion. Slot-hours measure reserved capacity during timed trials. Allocation was missing on "+num(totals.unallocated)+" timed trials.")));
+}
+function runtimeView(root){
+  const samples=telemetry.samples||[],last=samples.at(-1)||{};
+  const chart=panel("Performance over time",note("The monitor targets "+duration(telemetry.period)+" between samples and slows under contention. Windows end at the latest recorded sample. CPU includes the process and finished children. One fully used core is 100%."));
+  const groups={
+    Work:[["throughput","Completions / min"],["used","Occupied slots"],["slots","Available slots"],["jobs","Jobs"]],
+    CPU:[["cpu","CPU (%)"]],Memory:[["rss","Resident memory (MiB)"]],Storage:[["db","Database (MiB)"],["wal","Write-ahead log (MiB)"]],
+    IO:[["ioRead","Read (MiB/s)"],["ioWrite","Written (MiB/s)"]],Disk:[["free","Free storage (GiB)"]],
+    Transactions:[["transactions","Transactions"],["retries","Retries"],["contention","Lock conflicts"],["errors","Errors"]],
+    Latency:[["p95","Transaction p95 (ms)"],["httpMs","Mean response (ms)"],["overhead","Monitor CPU (ms)"]],
+    Heartbeat:[["lag","Heartbeat age (s)"]],Monitoring:[["requests","Requests"],["dropped","Dropped observations"]]
+  };
+  const picker=select("group","Readings",Object.keys(groups).map(k=>[k,k==="IO"?"Storage I/O":k]));
+  const group=choice.group,items=groups[group].map(([k,l],i)=>[k,l,colors[i]]);
+  const filter=select("sampleWindow","Time window",[["all","Retained samples"],["1","Last day"],[".041667","Last hour"],[".010417","Last 15 minutes"]]);
+  chart.append(controls(picker,filter));
+  root.append(chart);
+  lineChart(chart,group,period(samples,choice.sampleWindow),items,items.map(([k])=>k));
+  const scans=telemetry.scans||[],scan=scans.at(-1)||{},depts=telemetry.departments||[];
+  const upgrades=health.updates||{},pub=health.publication||{};
+  root.append(panel("Latest sample",note(stamp(last.time)+" UTC · Interval "+duration(last.elapsed)+" · Monitor target "+duration(telemetry.period)),metrics([["Dashboard uptime",duration(last.uptime)],["Heartbeat age",duration(last.lag)],["Process CPU",val(last.cpu,"%")],["Resident memory",val(last.rss," MiB")],["Available storage",val(last.free," GiB")],["Job rate",val(last.throughput,"/min")],["Retries",num(last.retries)],["Lock conflicts",num(last.contention)],["Transaction p95",val(last.p95," ms")],["Mean response",val(last.httpMs," ms")]])),
+    panel("Repair priorities",note("Priority reflects impact, open duration and recurring episodes in the past seven days, plus older unresolved issues. Returns after recovery get an extra priority boost. Identical symptoms in one lab within 60 seconds count as one episode."),
+      table("Repair priorities",["Score","Lab","Symptom","Episodes","Returns","Occurrences","Open","Latest","Next step"],
+        (health.repairs||[]).map(r=>[num(r.score),r.lab,r.kind,num(r.episodes),num(r.returns),num(r.occurrences),num(r.open),stamp(r.latest),r.action]),[2,8])),
+    pair(panel("Bottlenecks",note("95th percentile elapsed time per operation in the latest sample."),bars([...depts].sort((a,b)=>b.p95-a.p95).map(d=>[d.name,d.p95]),null,v=>val(v," ms"))),
+      panel("Monitoring cost",metrics([["Samples in chart history",num(samples.length)],["Dropped in interval",num(last.dropped)],["Monitor CPU / interval",val(last.overhead," ms")],["History scan",val(scan.ms," ms")],["History scan CPU",val(scan.cpuMs," ms")],["Snapshot size",val(frac(scan.bytes,1024)," KiB")]]),
+        note("Health telemetry stays local. Historical resource use before monitoring began, energy and monetary costs are unavailable."))),
+    panel("Department timings",note("Calls and elapsed times cover only the latest sampling interval."),table("Department timings",["Operation","Calls","Errors","Mean","95th %"],depts.map(d=>[d.name,num(d.calls),num(d.errors),val(d.ms," ms"),val(d.p95," ms")]))),
+    panel("Recovery",metrics([["Incidents",num(health.incidents)],["Open",num(health.open)],["Recovered",num(health.recovered)]]),
+      table("Recent incidents",["Time","Lab","Incident","Status"],(health.latest||[]).map(r=>[stamp(r.time),r.lab,r.kind,r.status]))),
+    pair(panel("Public library",el("p","kicker",pub.status||"—"),note("Automatic publication "+onOff(pub.enabled)+" · Checked "+stamp(pub.checked||null)+" · Last publication "+stamp(pub.published||null))),
+      panel("Software updates",el("p","kicker",upgrades.result||"—"),note("Automatic updates "+onOff(upgrades.enabled)+" · Checked "+stamp(upgrades.checked||null)),el("code","",health.version||"—"))),
+    panel("Daily activity",note("UTC totals from recorded samples only. The current day is partial."),
+      table("Daily telemetry",["Day","Jobs","Transactions","Retries","Errors","Samples"],
+        [...(telemetry.daily||[])].reverse().map(r=>[stamp(r.time).slice(0,10),num(r.jobs),num(r.transactions),num(r.retries),num(r.errors),num(r.samples)]))),
+    panel("Recent operations",table("Operations",["Time","Event","Detail"],(telemetry.events||[]).map(r=>[stamp(r.time),r.kind,r.detail]),[2])));
+}
+const onOff=b=>b==null?"—":b?"on":"off";
+function abView(root){
+  const x=data.experiment||{},arms=x.arms||[];
+  const assigned=arms.reduce((s,a)=>s+a.assigned,0);
+  const progress=el("progress");progress.max=x.target||1;progress.value=assigned;
+  progress.style.width="100%";progress.setAttribute("aria-label","Assignments in this block");
+  root.append(panel("Live A/B study",row(el("p","kicker",x.state||"Waiting for an eligible comparison"),el("span","tag",num(assigned)+" of "+num(x.target)+" assignments")),
+    progress,el("p","",x.reason||"No live comparison recorded."),el("aside","",el("strong","","Outcome measured"),el("p","",x.endpoint||"—"),el("p","",x.boundary||"—"),note("A follows the default order. B uses META’s preferred follow-up. The comparison pools decisions across labs. It cannot establish that a specific lab or move benefited. Adoption requires evidence of a higher reversal rate, no increase in failure rate and lower slot cost per reversal. ATHENA checks performance again during limited deployment."))),
+    pair(...arms.map(a=>panel(a.arm+" · "+a.name,metrics([["Reversal rate",pct(a.rate)],["Reversals",num(a.hits)],["Pending",num(a.assigned-a.completed-a.failed)],["Slot cost / reversal",duration(a.seconds_per_hit)]]),
+      bars([["Assigned",a.assigned],["Completed",a.completed],["Failed",a.failed],["Reversals",a.hits]],Math.max(...arms.map(r=>r.assigned))),
+      note("Total slot cost "+duration(a.slot_seconds)+" · "+num(a.invalid)+" invalid observations.")))),
+    panel("Study history",note("One-sided p-value · "+(finite(x.p)&&x.p<.00001?"< 0.00001":num(x.p,5))+". Rates use settled assignments, including failures. A reversal identifies a changed verdict under a related condition and does not establish discovery value."),
+      table("Earlier blocks",["Time","Decision","Reason"],(x.previous||[]).map(r=>[stamp(r.time),r.state,r.reason]),[2])),
+    panel("Recent assignments",table("Recent A/B assignments",["Time","Arm","Lab","Trial","Strategy","Result"],(telemetry.admissions||[]).map(r=>[stamp(r.time),r.arm,r.lab,["Reversal","No reversal"].includes(r.outcome)?trial(r.trial):r.trial,r.kind,r.outcome]))));
+}
+function metaView(root){
+  const policies=meta.policies||[],ideas=meta.ideas||[],trends=meta.trends||[],forecasts=meta.forecasts||[];
+  root.append(panel("ATHENA-META",row(el("p","kicker",meta.decision||"Observing"),el("span","tag",health.metaStatus||"—")),
+    el("p","",meta.reason||"The first history study is pending."),note(meta.target||""),note(meta.boundary||""),
+    metrics([["Eligible pairs",num(meta.eligible)],["Moves evaluated",num(policies.length)],["Eligible for A/B",num(policies.filter(p=>p.active).length)],["Ideas",num(ideas.length)]]),
+    el("code","",health.branch||"—")),
+    panel("What followed each outcome?",note("A parent can lead to multiple paths. Percentages count the parents with at least one completed child of that type. For dead ends, revivals and reconsiderations, we track later children of the last trial observed at that event. A lab can resume on another path. A highlighted child is a candidate for further examination."),
+      table("Consequences of past outcomes",["Outcome","Parents","Continued","Crossed labs","Highlighted child"],(meta.outcomes||[]).map(o=>[o.outcome,num(o.n),...[o.continued,o.crossed,o.salvaged].map(v=>num(v)+" · "+pct(frac(v,o.n)))]))),
+    panel("Changes across labs",table("Trends",["Lab","Protocol","Shift","Earlier","Recent","Each window","Evidence"],trends.map(t=>[t.lab,t.protocol,t.signal,pct(t.earlier),pct(t.recent),num(t.n),trial(t.sample)]),[2])),
+    panel("Follow-up ideas",table("Ideas",["Lab","Question","Rationale","Source","Queued trial","Eligible"],ideas.map(i=>[i.lab,i.title,i.reason,trial(i.source),i.trial,i.active?"Yes":"No"]),[1,2])),
+    panel("Forecasts",note("Probabilities are estimates from prior trials. A lower held-out Brier score indicates a more accurate probability forecast."),
+      forecasts.length?table("Forecasts",["Lab","Queued trial","Event","Forecast","Baseline","Held out","Brier","Baseline Brier"],forecasts.map(f=>[f.lab,f.trial,f.event,pct(f.probability),pct(f.baseline),num(f.held),num(f.loss,4),num(f.baseline_loss,4)])):empty("Waiting for a qualified strategy and an eligible queued trial.")),
+    panel("Historical tests",note("Held-out rates compare the selected move with all eligible pairs under that protocol. Qualifying moves can enter a prospective A/B study."),
+      table("Historical policy tests",["Lab","Protocol","Move","Training","Selected / held","Reversal rate","Baseline","Brier","Baseline Brier","Decision"],
+        policies.map(p=>[p.lab,p.protocol,p.action,num(p.train),num(p.preferred)+" / "+num(p.held),pct(p.rate),pct(p.baseline),num(p.loss,4),num(p.baseline_loss,4),p.reason]),[9])),
+    panel("Scheduling experiments",note("Reservation policy version "+num(health.improvements?.version)),
+      table("Scheduling studies",["Time","Trigger","Decision","Reason","Policy"],(health.improvements?.runs||[]).map(r=>[stamp(r.time),r.trigger,r.decision,r.reason,num(r.version)]),[1,3])));
+}
+const tabs=[
+  ["research","Research",researchView],["exchange","Cross-lab flow",exchangeView],["lineage","Lineage",lineageView],
+  ["compare","Lab profiles",compareView],["health","System health",runtimeView],["meta","ATHENA-META",metaView],["ab","A/B study",abView]
+];
+function viewKey(){return tabs.find(t=>t[0]===location.hash.slice(1))||tabs[0]}
+for(const [key,label] of tabs)$("tabs").append(anchor("#"+key,label));
+function draw(){
+  const focus=document.activeElement?.id;
+  const positions=new Map([...document.querySelectorAll(".scroll")].map(n=>[n.dataset.scroll,[n.scrollLeft,n.scrollTop]]));
+  const open=document.querySelector("#view details[open]");
+  const [key,,render]=viewKey();
+  for(const a of $("tabs").children){
+    if(a.hash==="#"+key)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");
+  }
+  const root=$("view");root.replaceChildren();
+  if(!data.generated&&key!=="health")root.append(empty("Waiting for ATHENA’s first research snapshot."));else render(root);
+  for(const n of root.querySelectorAll(".scroll")){
+    if(positions.has(n.dataset.scroll))n.scrollTo(...positions.get(n.dataset.scroll));
+  }
+  if(open&&root.querySelector("details"))root.querySelector("details").open=true;
+  if(focus&&$(focus)&&document.activeElement!==$(focus))$(focus).focus({preventScroll:true});
+}
+function refresh(payload){
+  data=payload;health=data.health||{};historyData=data.history||{};meta=data.meta||{};telemetry=data.telemetry||{};
+  totals=historyData.totals||{};labs=historyData.labs||[];
+  $("summary").hidden=false;
+  $("summary").replaceChildren(row(el("span","tag","Director · "+(health.state||"Awaiting status")),el("span","hint",num(health.workers)+" workers · "+num(health.busy)+" / "+num(health.slots)+" slots"+(health.outstanding?" · "+num(health.outstanding)+" claims awaiting recovery":""))),
+    metrics([["Completed trials",num(health.done??totals.done)],["Queued",num(health.queued)],["Negative share",pct(frac(totals.negative,totals.done))],["Cross-lab trials",num(totals.transfers)],["Dead ends",num(totals.dead_ends)],["Open incidents",num(health.open)]]));
+  draw();
+}
+let fetching=false;
+async function update(){
+  if(fetching||document.hidden)return;
+  fetching=true;
+  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),12000);
+  try{
+    const resp=await fetch("/api/athena",{cache:"no-store",signal:controller.signal});
+    if(!resp.ok)throw new Error("Status unavailable");
+    const payload=await resp.json();
+    if(!payload||typeof payload!=="object")throw new Error("Invalid snapshot");
+    refresh(payload);
+    const late=payload.generated&&Date.now()/1000-payload.generated>Math.max(300,6*(telemetry.period||0));
+    $("sync").textContent=payload.generated?(late?"Last snapshot · ":"Snapshot · ")+stamp(payload.generated)+" UTC":health.active?"Collecting evidence…":"No history snapshot yet";
+    $("sync").classList.toggle("stale",!!late);
+    $("warning").hidden=!late;
+    if(late)$("warning").textContent="Research history may be stale. Check director and monitor health.";
+  }catch{
+    $("sync").className="stale";$("sync").textContent="Snapshot unavailable";
+    const tag=$("summary").querySelector(".tag");
+    if(tag)tag.textContent="Director · Status unavailable";
+    $("warning").hidden=false;$("warning").textContent="Could not refresh ATHENA Intelligence. Retrying automatically.";
+  }finally{clearTimeout(timer);fetching=false}
+}
+let resizeTimer;
+addEventListener("resize",()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(draw,180)});
+addEventListener("hashchange",()=>{
+  draw();
+  if($("tabs").getBoundingClientRect().top<0)$("tabs").scrollIntoView();
+});
+document.querySelector('footer a').onclick=e=>{
+  e.preventDefault();
+  $("tabs").querySelector("[aria-current]").focus({preventScroll:true});
+  scrollTo(0,0);
+};
+document.addEventListener("visibilitychange",update);
+draw();update();setInterval(update,15000);
+</script>
+</body>
+</html>

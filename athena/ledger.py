@@ -7,7 +7,7 @@ import time
 
 from . import research as r, interests, documentation, funding, trends, reflection, improvement, frontier, pages
 from .science import LABS
-from . import resilience
+from . import resilience, experiment
 from . import maintenance, exchange, fieldwork, highlights, rules, extraction
 from .workspace import PORTFOLIO, active, assigned_branch, portfolio
 
@@ -53,7 +53,7 @@ def initialize(base):
     db = connect(base)
     db.execute("PRAGMA journal_mode=WAL")
     db.executescript(SCHEMA + reflection.SCHEMA + improvement.SCHEMA + frontier.SCHEMA + pages.SCHEMA
-                     + exchange.SCHEMA + highlights.SCHEMA + rules.SCHEMA + extraction.SCHEMA)
+                     + exchange.SCHEMA + highlights.SCHEMA + rules.SCHEMA + extraction.SCHEMA + experiment.SCHEMA)
     slots = min(8, len(os.sched_getaffinity(0)))
     with db:
         db.execute("INSERT OR IGNORE INTO director VALUES(1,'stopped',?,60,?)", (slots, r.engine()))
@@ -174,7 +174,7 @@ def control(db, change):
 
 
 @resilience.transaction
-def claim(db, allowed):
+def claim(db, allowed, plan=None):
     """Least recently served first. Reserve space for the next heavy trial as others drain."""
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -207,6 +207,24 @@ def claim(db, allowed):
                 continue
             if free < cost:
                 return None
+            # Both alternatives must fit this exact reservation. Protect age and recovery turns.
+            if plan and not retry and spec["served"] % 5 == 2 and not trial["attempts"]:
+                db.execute("SAVEPOINT meta_choice")
+                try:
+                    before = db.total_changes
+                    selected = experiment.choose(db, trial, plan)
+                except Exception as error:
+                    db.execute("ROLLBACK TO meta_choice")
+                    event(db, f"META selection deferred · {type(error).__name__}")
+                    if not db.execute("SELECT 1 FROM lessons WHERE lab='META selection' AND time>?",
+                                      (time.time()-90,)).fetchone():
+                        reflection.operational(db, "META selection", "Recheck the allocation plan and its supporting evidence.")
+                else:
+                    trial = selected
+                    if db.total_changes > before:
+                        reflection.success(db, "META selection", "")
+                finally:
+                    db.execute("RELEASE meta_choice")
             payload = {}
             if fieldwork.valid(lab):
                 payload["field"] = db.execute("SELECT runtime FROM field_labs WHERE lab=?", (lab,)).fetchone()[0]

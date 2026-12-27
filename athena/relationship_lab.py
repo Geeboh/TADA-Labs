@@ -8,7 +8,7 @@ import subprocess
 import sys
 import time
 
-from . import resilience
+from . import resilience, reflection, instrument
 from . import extraction as x, extractors, ledger, methods, research, science, workspace
 
 WORKER = Path(__file__).with_name("extraction_worker.py")
@@ -201,6 +201,7 @@ def prepare(base):
     return tree, revision
 
 
+@instrument.measured("Relationship extraction")
 def work(base, tree, revision):
     with closing(ledger.connect(base)) as db:
         if due(db):
@@ -209,7 +210,11 @@ def work(base, tree, revision):
             study(db, tree, revision)
             with db:
                 db.execute("UPDATE extraction_lab SET status='Watching for new evidence'")
-        return x.scan(db)
+        result = x.scan(db)
+        if db.execute("SELECT 1 FROM lessons WHERE lab='Extraction' AND status='open'").fetchone():
+            with db:
+                reflection.success(db,"Extraction","")
+        return result
 
 
 class Service:
@@ -251,5 +256,7 @@ class Service:
                     message = "Deferred · " + type(error).__name__
                     db.execute("UPDATE extraction_lab SET status=?", (message,))
                     ledger.event(db, "Extraction lab · " + message)
+                    reflection.operational(db,"Extraction","Verify the pinned detector and resume the unfinished scan.",
+                                           "Database contention" if resilience.busy(error) else "Department error")
             except sqlite3.Error:
                 pass

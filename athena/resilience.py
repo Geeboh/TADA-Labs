@@ -6,6 +6,8 @@ import sys
 import time
 import traceback
 
+from . import instrument, reflection
+
 
 def busy(error):
     return (isinstance(error, sqlite3.OperationalError)
@@ -19,19 +21,28 @@ def transaction(operation):
     def call(db, *args, **kwargs):
         if db.in_transaction:
             raise ValueError("nested transaction is not supported")
+        began = time.perf_counter()
         timeout = db.execute("PRAGMA busy_timeout").fetchone()[0]
         db.execute(f"PRAGMA busy_timeout={min(timeout, 500)}")
+        success = contested = False
+        attempt = 0
         try:
             for attempt in range(6):
                 try:
-                    return operation(db, *args, **kwargs)
+                    result = operation(db, *args, **kwargs)
+                    success = True
+                    return result
                 except sqlite3.OperationalError as error:
                     db.rollback()
-                    if not busy(error) or attempt == 5:
+                    contested = busy(error)
+                    if not contested or attempt == 5:
                         raise
                     time.sleep(min(.05 * 2**attempt, 1))
         finally:
             db.execute(f"PRAGMA busy_timeout={timeout}")
+            instrument.emit(operation.__module__.split(".")[-1]+"."+operation.__name__,
+                            time.perf_counter()-began, error=not success, retries=attempt,
+                            busy=contested, job=success and operation.__name__ == "finish", sql=True)
     return call
 
 
@@ -60,6 +71,5 @@ def record(db, department, error):
         db.execute("BEGIN IMMEDIATE")
         kind = "Database contention" if busy(error) else "Department error"
         ledger.event(db, f"{department} error · {type(error).__name__} · {str(error)[:300]}")
-        db.execute("INSERT INTO lessons VALUES(?,?,?,?,?,'open',NULL)",
-                   (time.time(), department, "", kind,
-                    "Review transaction timing and department recovery. Preserve completed evidence."))
+        reflection.operational(db, department,
+            "Review transaction timing and department recovery. Preserve completed evidence.", kind)
