@@ -4,6 +4,8 @@ from tempfile import TemporaryDirectory
 from threading import Event, Thread
 from types import SimpleNamespace
 import sqlite3
+import subprocess
+import sys
 import time
 import unittest
 from unittest.mock import patch
@@ -96,3 +98,35 @@ class ResilienceTests(unittest.TestCase):
                 thread.join(10)
         self.assertFalse(thread.is_alive())
         self.assertFalse((self.base / "dashboard.session").exists())
+
+
+    def test_priority_lock_survives_process_boundary_and_releases_on_exit(self):
+        # A separate CLI/control process retains its kernel lock only for its
+        # lifetime. No persistent flag can permanently stop research.
+        path=self.base/"control-admission.lock"
+        argv=[sys.executable,"-B","-S","-c",
+              "import sys,time; from athena import resilience; "
+              "from pathlib import Path; "
+              "guard=resilience.admission(Path(sys.argv[1]),priority=True,deadline=time.monotonic()+1); "
+              "guard.__enter__(); print('ready',flush=True); time.sleep(30)",str(path)]
+        with subprocess.Popen(argv,stdout=subprocess.PIPE,text=True) as child:
+            try:
+                self.assertEqual(child.stdout.readline().strip(),"ready")
+                self.db.admission_seconds=.05
+                with self.assertRaises(sqlite3.OperationalError):
+                    with self.db:
+                        self.fail("Research entered while another process held priority")
+            finally:
+                child.kill()
+                child.wait(timeout=2)
+        ledger.control(self.db,{"slots":9,"seconds":60})
+        self.assertEqual(ledger.settings(self.db)["slots"],9)
+        self.assertEqual(self.db.execute("PRAGMA busy_timeout").fetchone()[0],5)
+
+    def test_cli_configure_existing_store_does_not_reinitialize_under_contention(self):
+        from athena import __main__ as cli
+        with patch.object(workspace,"home",return_value=self.base), \
+             patch.object(ledger,"initialize",side_effect=AssertionError("No schema/backfill for an existing control")), \
+             patch.object(sys,"argv",["athena","configure","--slots","9","--seconds","60"]):
+            cli.main()
+        self.assertEqual(ledger.settings(self.db)["slots"],9)

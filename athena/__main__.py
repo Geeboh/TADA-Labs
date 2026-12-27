@@ -213,7 +213,7 @@ def main():
     if cmd == "doctor" and args.read_only:
         connection = sqlite3.connect((base / "director.db").as_uri() + "?mode=ro", uri=True)
         connection.row_factory = sqlite3.Row
-    elif cmd in ("status", "history", "rules", "brief") and (base / "director.db").is_file():
+    elif cmd in ("status", "history", "rules", "brief", "configure") and (base / "director.db").is_file():
         connection = ledger.connect(base)
     else:
         connection = ledger.initialize(base)
