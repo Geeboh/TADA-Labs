@@ -169,7 +169,8 @@ def dashboard(base, args, shutdown):
                         scheduler.tick()
                         try:
                             scheduler.engineering_tick()
-                        except (OSError,sqlite3.Error) as exc:
+                            scheduler.qualification_tick()
+                        except (OSError,ValueError,RuntimeError,sqlite3.Error) as exc:
                             resilience.incident(base,"Engineering scheduling",exc)
         finally:
             shutdown.set()

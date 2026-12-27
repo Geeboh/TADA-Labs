@@ -1,6 +1,7 @@
 """A new detector has its own complete scan, independent of the original rules."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from functools import lru_cache
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -11,22 +12,39 @@ from athena import (briefing, director, extraction as x, extractors, ledger, res
                     relationship_lab as lab, rules, workspace)
 
 
+@lru_cache(maxsize=128)
+def _fixture(engine, name, case):
+    """Only immutable synthetic inputs, scoped by source identity and test run."""
+    result = research.investigate(name, case)
+    return research.dump(result), research.digest(result)
+
+
+def qualification_seed():
+    # Sixteen shared LAB-001 inputs account for most of the repeated generation.
+    # The installer can prepare them before forking independently isolated tests.
+    # No ledger, admission, worker output, verifier verdict or assertion is cached.
+    engine = research.engine()
+    for step in range(1, 17):
+        _fixture(engine, "LAB-001", research.sweep(6, step))
+
+
 class RelationshipTests(unittest.TestCase):
     def setUp(self):
         self.base = Path(self.enterContext(TemporaryDirectory()))
         self.db = self.enterContext(closing(ledger.initialize(self.base)))
         ledger.control(self.db, {"mode": "running"})
         self.pin = "a"*40
+        self.engine = research.engine()
         self.enterContext(patch.object(workspace, "check_tree", return_value=self.pin))
 
     def record(self, name="LAB-001", step=1, width=6, review="pending", case=None):
         k = research.sweep(width, step) if case is None else case
-        result = research.investigate(name, k)
+        result, digest = _fixture(self.engine, name, k)
         with self.db:
             ledger.propose(self.db, name, k, None, "PRIVATE", 1)
             self.db.execute("""UPDATE trials SET state='done',result=?,digest=?,review=?,review_note='PRIVATE',
                            revision=?,finished=rowid WHERE lab=? AND number=?""",
-                            (research.dump(result), research.digest(result), review, self.pin, name, k))
+                            (result, digest, review, self.pin, name, k))
         return f"{name}-{k:05d}"
 
     def populate(self, count=16, name="LAB-001", width=6):
@@ -37,6 +55,24 @@ class RelationshipTests(unittest.TestCase):
 
     def status(self):
         return rules.report(self.db, self.base)["extraction"]
+
+    def test_fixture_cache_retains_exact_synthetic_evidence_and_engine_identity(self):
+        key = research.sweep(6, 1)
+        result = research.investigate("LAB-001", key)
+        frozen = (research.dump(result), research.digest(result))
+        self.assertEqual(_fixture(self.engine, "LAB-001", key), frozen)
+        # A different engine identifier forces regeneration; independent
+        # additions to the cache never mutate a previous fixture.
+        with patch.object(research, "investigate", wraps=research.investigate) as generate:
+            self.assertEqual(_fixture(self.engine + "/different", "LAB-001", key), frozen)
+            generate.assert_called_once_with("LAB-001", key)
+        trial = self.record()
+        with self.db:
+            self.db.execute("UPDATE trials SET digest='corrupt' WHERE id=?", (trial,))
+        self.assertEqual(_fixture(self.engine, "LAB-001", key), frozen)
+        self.assertEqual(self.record(), trial)
+        row = self.db.execute("SELECT result,digest FROM trials WHERE id=?", (trial,)).fetchone()
+        self.assertEqual(tuple(row), frozen)
 
     def test_search_and_full_retroactive_pass_per_admission_resume_and_late_completion(self):
         self.assertFalse(lab.due(self.db))

@@ -3,6 +3,8 @@ from contextlib import redirect_stdout
 from hashlib import sha1
 from io import StringIO
 import os
+import json
+from types import SimpleNamespace
 from pathlib import Path
 import runpy
 import subprocess
@@ -22,21 +24,24 @@ class QualificationTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory())).resolve()
 
-    def run_checks(self, modules, suite_timeout=600):
+    def run_checks(self, modules, suite_timeout=600, *, env=None, split=None, slots=2):
         tests = self.root/"tests"
         tests.mkdir()
         for name, source in modules.items():
             (tests/f"test_{name}.py").write_text(source)
         # The isolated interpreter discovers only the tiny synthetic suite above.
         program = """import runpy
-import sys
+import sys,json
 q = runpy.run_path(sys.argv[1])
-q['qualify'].__globals__['workers'] = lambda count: min(count, 2)
+g = q['qualify'].__globals__
+g['workers'] = lambda count: min(count,int(sys.argv[3]))
+if sys.argv[4]:
+    g['_SPLIT'] = json.loads(sys.argv[4])
 q['qualify'](suite_timeout=float(sys.argv[2]))
 """
-        return subprocess.run([sys.executable,"-I","-B","-S","-c",program,qualification.__file__,str(suite_timeout)],
+        return subprocess.run([sys.executable,"-I","-B","-S","-c",program,qualification.__file__,str(suite_timeout),str(slots),json.dumps(split) if split else ""],
                               cwd=self.root, text=True, capture_output=True, timeout=20,
-                              env=dict(os.environ,TMPDIR=str(self.root)))
+                              env=dict(os.environ,TMPDIR=str(self.root),**(env or {})))
 
     def test_concurrent_suites_reach_barrier_and_report_exact_counts(self):
         # An overlap requirement avoids timing assertions on a busy CI host.
@@ -75,6 +80,104 @@ class Example(unittest.TestCase):
         self.assertNotEqual(result.returncode,0)
         self.assertIn("intentional regression",result.stderr)
         self.assertIn("Installation stopped in test_broken",result.stderr)
+
+    def test_individual_cases_overlap_and_report_exact_identities(self):
+        module = """import os, time, unittest
+from pathlib import Path
+class Example(unittest.TestCase):
+    def rendezvous(self, name, other):
+        self.assertNotIn('ATHENA_QUALIFICATION_REPORT',os.environ)
+        Path(name).write_text(str(os.getpid()))
+        deadline=time.monotonic()+8
+        while not Path(other).exists():
+            self.assertLess(time.monotonic(),deadline)
+            time.sleep(.01)
+    def test_left(self):
+        self.rendezvous('left','right')
+    def test_right(self):
+        self.rendezvous('right','left')
+"""
+        report = self.root/"observed.json"
+        result = self.run_checks({"audited":module},split={"test_audited.Example":["test_left","test_right"]},
+                                 env={"ATHENA_QUALIFICATION_REPORT":str(report)})
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertNotEqual((self.root/"left").read_text(),(self.root/"right").read_text())
+        data = json.loads(report.read_text())
+        self.assertEqual(data["workers"],2)
+        self.assertTrue(data["passed"])
+        self.assertEqual(data["expected"],2)
+        self.assertEqual(data["missing"],[])
+        self.assertEqual({r["id"] for r in data["tests"]},{"test_audited.Example.test_left",
+                                                          "test_audited.Example.test_right"})
+        for row in data["tests"]:
+            self.assertEqual(row["outcome"],"passed")
+            self.assertGreaterEqual(row["wall"],0)
+            self.assertGreaterEqual(row["cpu"],0)
+            for key in ("read_bytes","write_bytes"):
+                self.assertTrue(row[key] is None or row[key]>=0)
+
+    def test_new_or_shared_fixture_cases_keep_module_together(self):
+        class Fixture(unittest.TestCase):
+            def test_a(self): pass
+            def test_b(self): pass
+        group = (Fixture("test_a"),Fixture("test_b"))
+        prefix = group[0].id().rsplit(".",1)[0]
+        with patch.object(qualification,"_SPLIT",{prefix:{"test_a"}}):
+            groups,_ = qualification.group_cases(group)
+            self.assertEqual(list(groups.values()),[list(group)])
+        with patch.object(qualification,"_SPLIT",{prefix:{"test_a","test_b"}}):
+            with patch.object(Fixture,"setUpClass",classmethod(lambda cls:None)):
+                groups,_ = qualification.group_cases(group)
+                self.assertEqual(list(groups.values()),[list(group)])
+
+    def test_prior_wall_timings_drive_longest_first_and_no_tests_are_cached(self):
+        module = """import unittest
+from pathlib import Path
+class Example(unittest.TestCase):
+    def test_a(self):
+        with Path('order').open('a') as stream:
+            stream.write('a')
+    def test_b(self):
+        with Path('order').open('a') as stream:
+            stream.write('b')
+"""
+        report = self.root/"prior.json"
+        report.write_text(json.dumps({"tests":[{"id":"test_ordered.Example.test_a","wall":10,"outcome":"passed"},
+                                               {"id":"test_ordered.Example.test_b","wall":.1,"outcome":"passed"}]}))
+        result = self.run_checks({"ordered":module},split={"test_ordered.Example":["test_a","test_b"]},slots=1,
+                                 env={"ATHENA_QUALIFICATION_HISTORY":str(report)})
+        self.assertEqual(result.returncode,0,result.stderr)
+        self.assertEqual((self.root/"order").read_text(),"ab")
+        report.write_text("bad json")
+        with patch.dict(os.environ,ATHENA_QUALIFICATION_HISTORY=str(report)):
+            self.assertEqual(qualification.history(),{})
+
+    def test_failure_publishes_partial_telemetry(self):
+        report = self.root/"failed.json"
+        result = self.run_checks({"broken":"""import unittest
+class Example(unittest.TestCase):
+    def test_failure(self):
+        self.fail('fixture rejected')
+"""},env={"ATHENA_QUALIFICATION_REPORT":str(report)})
+        self.assertNotEqual(result.returncode,0)
+        data = json.loads(report.read_text())
+        self.assertFalse(data["passed"])
+        self.assertEqual(data["tests"][0]["outcome"],"failed")
+        self.assertEqual(data["tests"][0]["id"],"test_broken.Example.test_failure")
+
+    def test_ram_requires_authentic_mount_and_spare_capacity(self):
+        with (patch.dict(os.environ,ATHENA_QUALIFICATION_TMPFS="auto"),
+              patch.object(qualification,"available_memory",return_value=4<<30),
+              patch.object(Path,"read_text",return_value="11 1 0:0 / /dev/shm rw - tmpfs tmpfs rw"),
+              patch.object(os,"access",return_value=True),
+              patch.object(os,"statvfs",return_value=SimpleNamespace(f_bavail=1<<30,f_frsize=1))):
+            self.assertEqual(qualification.scratch_location(4),(None,"disk"))
+            with patch.object(os,"statvfs",return_value=SimpleNamespace(f_bavail=2<<30,f_frsize=1)):
+                self.assertEqual(qualification.scratch_location(4),("/dev/shm","ram"))
+                with patch.object(Path,"read_text",return_value="11 1 0:0 / /dev/shm rw - ext4 disk rw"):
+                    self.assertEqual(qualification.scratch_location(4),(None,"disk"))
+        with patch.object(qualification,"available_memory",return_value=192<<20):
+            self.assertEqual(qualification.memory_slots(3),4)
 
     def test_empty_discovery_fails_closed(self):
         result = self.run_checks({})
