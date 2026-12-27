@@ -34,7 +34,7 @@ The managed dashboard schedules its first check after 30 seconds and checks ever
 
 The Activity panel and `athena updates` show the latest check. Use `athena version` for the installed commit. The local log is `.runtime/athena/dashboard.log`. Update choices are local to the host. Use `athena launch --no-auto-update` to opt out persistently or `athena launch --auto-update` to resume automatic checks. These switches work on a running managed dashboard without a restart. Explicit `--revision` pins and manual `rollback` also disable automatic checks so the selection persists.
 
-[ATHENA-ENGINEERING](ATHENA-ENGINEERING.md) runs with managed automatic updates. It can use paid OMP calls and submit independently reviewed operational repairs to GitHub. Open **ATHENA Intelligence → Engineering** to follow candidates and **System health** for the latest update timings. See [host access and model costs](ATHENA-ENGINEERING.md#host-access-and-model-costs) before relying on unattended repair.
+[ATHENA-RESEARCH](ATHENA-RESEARCH.md) runs alongside the managed director and coordinates technical comparative research. Its first dedicated programme investigates database architecture and performance in disposable databases. Findings enter the local research register and can inform Engineering. [ATHENA-ENGINEERING](ATHENA-ENGINEERING.md) runs with managed automatic updates. It can use paid OMP calls and submit independently reviewed operational repairs to GitHub. Open **ATHENA Intelligence → Engineering** to follow candidates and **System health** for the latest update timings. See [host access and model costs](ATHENA-ENGINEERING.md#host-access-and-model-costs) before relying on unattended repair.
 
 ## LAN dashboard
 

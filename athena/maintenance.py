@@ -58,8 +58,8 @@ class Scheduler:
     def __init__(self, base):
         self.base = base
         self.session = secrets.token_hex(16)
-        self.child = self.engineer = self.qualifier = None
-        self.study_due = self.urgent_due = self.qualification_due = 0
+        self.child = self.engineer = self.qualifier = self.storage = None
+        self.study_due = self.urgent_due = self.qualification_due = self.storage_due = 0
         self.due = time.monotonic() + 30
         write(base, "dashboard.session", self.session)
 
@@ -77,13 +77,26 @@ class Scheduler:
 
     def qualification_tick(self):
         now = time.monotonic()
-        if now < self.qualification_due or (self.qualifier and self.qualifier.poll() is None):
+        if (now < self.qualification_due or (self.qualifier and self.qualifier.poll() is None)
+                or (self.storage and self.storage.poll() is None)):
             return
         self.qualification_due = now+1800
         from . import qualification_study
         if qualification_study.live(self.base,self.session):
             self.qualifier = subprocess.Popen(
                 [sys.executable,"-B","-S","-m","athena.qualification_study",self.session],
+                cwd=w.ROOT,stdin=subprocess.DEVNULL,start_new_session=True)
+
+    def research_tick(self):
+        now = time.monotonic()
+        if (now < self.storage_due or (self.storage and self.storage.poll() is None)
+                or (self.qualifier and self.qualifier.poll() is None)):
+            return
+        self.storage_due = now+1800
+        from . import qualification_study
+        if qualification_study.live(self.base,self.session):
+            self.storage = subprocess.Popen(
+                [sys.executable,"-B","-S","-m","athena.research_department",self.session],
                 cwd=w.ROOT,stdin=subprocess.DEVNULL,start_new_session=True)
 
     def tick(self):

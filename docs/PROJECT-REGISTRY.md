@@ -23,5 +23,6 @@ Approved research does not mean the selected codec, data format, software implem
 | INV-* | Row-alignment investigations | Three predictor-specific branches admitted by evidence. No new TADA IDEA numbers. |
 | EXTRACTION | [Mathematical relationship extraction](ATHENA.md#relationship-extraction-lab) | Autonomous side lab for synthesis, falsification and full historical rescans. Empirical results remain subject to review. |
 | ATHENA-META | [Institutional research](ATHENA-INTELLIGENCE.md) | Studies past research decisions and tests forecasts against future outcomes on `improvement/athena-meta`. |
+| ATHENA-RESEARCH | [Technical and scientific methodology research](ATHENA-RESEARCH.md) | Dedicated autonomous programme register and disposable comparative technical studies, beginning with database architecture and performance. |
 | ATHENA-ENGINEERING | [Operational repair and verification](ATHENA-ENGINEERING.md) | Extends ATHENA-META with isolated source repair studies, independent review, guarded releases and local regression monitoring. |
 | ATHENA | Research methodology | Isolated side lab for reversible scheduling policy changes. |
