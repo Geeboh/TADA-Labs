@@ -19,7 +19,7 @@ Approved research does not mean the selected codec, data format, software implem
 | LAB-F01 | [Mathematical representation](https://github.com/Geeboh/TADA-Labs/tree/research/fra-01/projects/LAB-F01) | Parent research programme with existing FRA-01 workstreams. |
 | LAB-003 | [Adaptive multidimensional decorrelation and progressive reconstruction](../projects/LAB-003/CHARTER.md) | Synthetic reversible two-band trial. Broader directions remain open. |
 | LAB-004 | Overlooked correlations | Active technical research: Adaptive Storage Intelligence on bounded synthetic fixtures. No physical storage operations. |
-| LAB-005 | ARGUS hardware preservation | Awaiting an offline fixture and adapter. No device access. |
+| LAB-005 | ARGUS hardware preservation | Active offline technical research: synthetic identity, backup validation and simulated recovery. No device access. |
 | INV-* | Row-alignment investigations | Three predictor-specific branches admitted by evidence. No new TADA IDEA numbers. |
 | EXTRACTION | [Mathematical relationship extraction](ATHENA.md#relationship-extraction-lab) | Autonomous side lab for synthesis, falsification and full historical rescans. Empirical results remain subject to review. |
 | ATHENA-META | [Institutional research](ATHENA-INTELLIGENCE.md) | Studies past research decisions and tests forecasts against future outcomes on `improvement/athena-meta`. |

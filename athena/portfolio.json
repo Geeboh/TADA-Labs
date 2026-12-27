@@ -5,6 +5,6 @@
   "METHODS": {"name": "Research methods", "branch": "research/athena-methods", "programme": "Predictor synthesis and matched intervention design", "mode": "eligible"},
   "LAB-002": {"name": "TESSERA", "branch": "research/lab-002-tessera", "programme": "IDEA-042N/O", "mode": "queued after LAB-001", "existing": true},
   "LAB-004": {"name": "Overlooked correlations", "branch": "research/lab-004", "programme": "Adaptive Storage Intelligence; candidate transfers", "mode": "active technical research"},
-  "LAB-005": {"name": "ARGUS", "branch": "research/lab-005", "programme": "Hardware preservation", "mode": "awaiting offline fixture and adapter"},
+  "LAB-005": {"name": "ARGUS", "branch": "research/lab-005", "programme": "Offline identity, backup validation and simulated recovery", "mode": "active technical research"},
   "LAB-F01": {"name": "Mathematical representation", "branch": "research/fra-01", "programme": "F01-A through F01-AV", "mode": "parent programme, executed by FRA-01"}
 }

@@ -145,6 +145,7 @@ def _report(db):
     checks = {row[0] for row in db.execute("SELECT target FROM cross_checks")}
     incoming, outgoing = Counter(), Counter()
     admitted = 0
+    oldest_pending=None
     for (identity, lab, number, parent, state, review, start, end, slots, hypothesis,
          result, sender, source_case, children) in db.execute(_TRIALS):
         item = stats[lab]
@@ -199,6 +200,8 @@ def _report(db):
             data["untimed"] = 1
         firsts = []
         if done:
+            if review not in ("accepted","rejected") and end is not None:
+                oldest_pending=end if oldest_pending is None else min(oldest_pending,end)
             data[category] = 1
             if review in ("rejected", "accepted"):
                 data[review] = 1
@@ -239,6 +242,7 @@ def _report(db):
             group.tally(data, bucket, firsts, fingerprint, seconds)
 
     totals, series = total.output(bins)
+    totals["oldest_pending_finished"]=oldest_pending
     labs, directions = [], []
     for lab, item in stats.items():
         data, timeline = item.output(bins)

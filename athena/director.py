@@ -268,7 +268,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     pending = observed("Provisioning", prepare_ready, base, db, prepared, pending, setup)
                     if continuous:
                         if w.ROOT.parent==base/"versions":
-                            observed("LAB-004 provisioning", phase.tick, base, setup)
+                            observed("Technical lab provisioning", phase.tick, base, setup)
                         department(base, "Extraction", side.tick, base, db, setup, analyst)
                     if (pending is None and (study is None or study.done())
                             and time.monotonic() >= next_check):

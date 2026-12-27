@@ -8,7 +8,7 @@ from athena.deep_dive import _save_json
 
 class NextPhase(unittest.TestCase):
     def test_all_matched_pilots_and_tampering(self):
-        for topic in n.TOPICS:
+        for topic in n.LEGACY_TOPICS:
             with self.subTest(topic=topic):
                 arms=[n.probe(topic,a) for a in "ABBA"]
                 decision=n.compare(topic,arms)
@@ -30,17 +30,37 @@ class NextPhase(unittest.TestCase):
                 bad[1]["cost"]["M"]=float("nan")
                 self.assertFalse(n.compare(topic,bad)["supported"])
 
+    def test_extension_matrix_and_exact_replay_context(self):
+        self.assertEqual({k for k in n.TOPICS if k.startswith("CE-")},{f"CE-{i:02}" for i in range(1,9)})
+        self.assertEqual({k for k in n.TOPICS if k.startswith("ASI-")},{f"ASI-{i:02}" for i in range(1,9)})
+        self.assertEqual({k for k in n.TOPICS if k.startswith("ER-")},{f"ER-{i:02}" for i in range(1,9)})
+        for topic in n.TOPICS.keys()-n.LEGACY_TOPICS.keys():
+            with self.subTest(topic=topic):
+                arms=[n.probe(topic,a) for a in "ABBA"]
+                decision=n.compare(topic,arms)
+                self.assertTrue(decision.get("supported"),decision)
+                row=dict(id="study-1",revision="a"*40,implementation_revision="b"*40,arms=arms)
+                contract=n.phase_knowledge.applicability_contract(row,topic,decision,owner="fixture")
+                context=n.phase_knowledge.replay_context(topic,arms[0],"b"*40,None)
+                self.assertEqual(n.phase_knowledge.matching_leads([contract],context),[contract])
+                context["implementation_revision"]="c"*40
+                self.assertEqual(n.phase_knowledge.matching_leads([contract],context),[])
+                altered=copy.deepcopy(arms)
+                altered[0]["scope"]="changed"
+                altered[0]["contract"]={"domain":"changed"}
+                self.assertFalse(n.compare(topic,altered)["supported"])
+
     def test_schedule_and_transfer(self):
         with tempfile.TemporaryDirectory() as temp:
             base=Path(temp)
             folder=w.private(base,"next-phase-research")
-            self.assertEqual(n.due(base,1000),"exact-reuse")
+            self.assertEqual(n.due(base,1000),"data-batch-recovery")
             arms=[n.probe("exact-reuse",a) for a in "ABBA"]
             record=dict(id="study-1",topic="exact-reuse",time=1000,revision=w.ROOT.name,
                         arms=arms,decision=n.compare("exact-reuse",arms))
             _save_json(folder,"study-1.json",record)
             self.assertIsNone(n.due(base,1100))
-            self.assertEqual(n.due(base,1301),"range-union")
+            self.assertEqual(n.due(base,1301),"data-batch-recovery")
             with patch.object(n.time,"time",return_value=1301):
                 self.assertEqual(n.evidence(base)[0]["evidence_id"],"study-1")
             record["decision"]["gain"]=1
@@ -48,7 +68,7 @@ class NextPhase(unittest.TestCase):
             with patch.object(n.time,"time",return_value=1301):
                 self.assertEqual(n.evidence(base),[])
             self.assertEqual([a["status"] for a in n.dashboard(base)["agenda"] if a["programme"]=="ASI"],
-                             ["Awaiting branch","Awaiting branch"])
+                             ["Awaiting branch"]*sum(v[0]=="ASI" for v in n.TOPICS.values()))
 
     def test_pin_mismatch(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -56,6 +76,19 @@ class NextPhase(unittest.TestCase):
             with patch.object(n,"pin",return_value={"branch":"wrong","revision":"a"*40}):
                 with self.assertRaises(ValueError):
                     n.checked_pin(base)
+
+    def test_dashboard_uses_cached_background_pin_without_git(self):
+        import time
+        with tempfile.TemporaryDirectory() as temp:
+            base=Path(temp); folder=w.private(base,"next-phase-research")
+            pin={"branch":"research/lab-005","revision":"a"*40}
+            _save_json(folder,"lab-005.json",pin)
+            with patch.object(n,"checked_pin",side_effect=AssertionError("Git on dashboard")):
+                self.assertEqual(n.dashboard(base)["lab_pins"]["LAB-005"]["status"],"Awaiting revalidation")
+                snapshot={"LAB-005":dict(pin=pin,status="Pinned",time=time.time())}
+                self.assertEqual(n.dashboard(base,snapshot)["lab_pins"]["LAB-005"]["status"],"Pinned")
+                snapshot["LAB-005"]["time"]-=400
+                self.assertEqual(n.dashboard(base,snapshot)["lab_pins"]["LAB-005"]["status"],"Awaiting revalidation")
 
     def test_session_gate_and_priority(self):
         with patch.object(n.q,"live",return_value=False),patch.object(n,"due") as due:

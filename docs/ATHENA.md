@@ -108,7 +108,7 @@ A single director holds a lock in the canonical checkout’s ignored `.runtime/a
 | METHODS · `research/athena-methods` | Develop and qualify new synthetic research methods in a separate worktree. |
 | LAB-002 · TESSERA | Queued after LAB-001, starting with IDEA-042N and O. |
 | LAB-004 | Adaptive Storage Intelligence; guarded synthetic technical research. |
-| LAB-005 · ARGUS | Awaits offline fixture and adapter. No hardware access. |
+| LAB-005 · ARGUS | Offline identity, backup validation and recovery research; no hardware access. |
 
 If another worktree holds the requested branch, ATHENA creates a private `athena/run-<lab>-<id>` branch at that local branch’s committed revision. It leaves the other checkout and uncommitted files alone. The private assignment persists across launches. The dashboard and `athena lab inspect FRA-01` show the actual branch. A previously blocked lab retries setup on restart with its original queue. No manual worktree removal or `recover` is needed for a branch collision. Missing pins, drift or changes in ATHENA’s own checkout still block that lab while independent work proceeds. Production TADA, shared data and release scope stay untouched.
 

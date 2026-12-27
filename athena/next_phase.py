@@ -4,6 +4,8 @@ import json
 import math
 import os
 import resource
+import re
+import shutil
 import subprocess
 import sys
 import time
@@ -11,6 +13,7 @@ import zlib
 
 from . import maintenance, memory_research, qualification_study as q, workspace as w
 from .deep_dive import _save_json
+from . import phase_database, phase_resources, phase_math, phase_storage, phase_knowledge
 
 TOPICS = {
     "exact-reuse": ("CE", "Eliminate repeated exact computation", "compute", "STD-KTR-01: ATHENA, TADA"),
@@ -23,6 +26,12 @@ TOPICS = {
     "parity-recovery": ("ER", "Recover any single missing block", "Bs", "SISYPHUS, TADA recovery"),
     "local-recovery": ("ER", "Eliminate unrelated recovery work", "touched", "SISYPHUS, PHOENIX"),
 }
+LEGACY_TOPICS = dict(TOPICS)
+EXTENSIONS = (phase_database, phase_math, phase_storage, phase_resources)
+for module in EXTENSIONS:
+    TOPICS.update(module.TOPICS)
+# DATA restart witnesses take precedence, then interleave fresh programme work.
+TOPICS = dict(phase_database.TOPICS) | TOPICS
 PROTOCOL = "next-phase-1"
 COSTS = ("Bs", "Bt", "Bio", "Tcpu", "Twall", "M", "E", "R")
 
@@ -39,6 +48,9 @@ def fixture():
 def probe(topic, arm):
     if topic not in TOPICS or arm not in "AB" or len(arm)!=1:
         raise ValueError("Unknown comparison")
+    for module in EXTENSIONS:
+        if topic in module.TOPICS:
+            return module.probe(topic,arm)
     b = arm=="B"
     blocks=fixture()
     source=digest([x.hex() for x in blocks])
@@ -163,13 +175,15 @@ def compare(topic, arms):
         if topic not in TOPICS or [a["arm"] for a in arms]!=list("ABBA"):
             return rejected("Incomplete matched comparison")
         for a in arms:
-            if a.get("protocol")!=PROTOCOL or a["checks"] is not True or any(not isinstance(a[k],str) or len(a[k])!=64 for k in ("source","output")):
+            if a.get("protocol")!=PROTOCOL or a["checks"] is not True or any(not isinstance(a[k],str) or not re.fullmatch(r"[0-9a-f]{64}",a[k]) for k in ("source","output")):
                 return rejected("Integrity or applicability check failed")
             if set(a["cost"])!=set(COSTS) or set(a["work"])!={"compute","touched"}:
                 return rejected("Invalid metrics")
             for v in list(a["cost"].values())+list(a["work"].values()):
                 if v is not None and (type(v) not in (int,float) or not math.isfinite(v) or v<0):
                     return rejected("Invalid metrics")
+        if any(phase_knowledge._scope(a)!=phase_knowledge._scope(arms[0]) for a in arms):
+            return rejected("Applicability scope changed between arms")
         if len({(a["source"],a["output"]) for a in arms})!=1:
             return rejected("Output or fixture changed")
         metric=TOPICS[topic][2]
@@ -202,36 +216,46 @@ def history(base):
             and isinstance(r.get("decision"),dict) and isinstance(r.get("arms"),list)]
 
 
-def pin(base):
-    return q.read_report(base/"next-phase-research"/"lab-004.json") or {}
+def owner_lab(topic):
+    programme=TOPICS[topic][0]
+    return {"ASI":"LAB-004","ARGUS":"LAB-005"}.get(programme)
+
+
+def pin(base,lab="LAB-004"):
+    return q.read_report(base/"next-phase-research"/(lab.lower()+".json")) or {}
 
 
 class Provisioner:
     def __init__(self):
         self.future=None
-        self.retry=0
+        self.lab=None
+        self.retry={}
 
     def tick(self,base,setup):
         if self.future is not None:
             if not self.future.done():
                 return
             future,self.future=self.future,None
+            lab=self.lab
             tree,revision=future.result()
-            _save_json(w.private(base,"next-phase-research"),"lab-004.json",
-                       dict(branch=w.assigned_branch(base,"LAB-004"),revision=revision))
+            _save_json(w.private(base,"next-phase-research"),lab.lower()+".json",
+                       dict(branch=w.assigned_branch(base,lab),revision=revision))
             return
-        if pin(base) or time.monotonic()<self.retry:
+        for lab in ("LAB-004","LAB-005"):
+            if pin(base,lab) or time.monotonic()<self.retry.get(lab,0):
+                continue
+            self.retry[lab]=time.monotonic()+300
+            self.lab=lab
+            self.future=setup.submit(w.prepare,base,lab)
             return
-        self.retry=time.monotonic()+300
-        self.future=setup.submit(w.prepare,base,"LAB-004")
 
 
-def checked_pin(base):
-    p=pin(base)
-    if not p or p.get("branch")!=w.assigned_branch(base,"LAB-004"):
-        raise ValueError("LAB-004 awaiting valid branch assignment")
-    if w.check_tree(base/"trees"/"LAB-004","LAB-004",w.ROOT)!=p.get("revision"):
-        raise ValueError("LAB-004 revision changed")
+def checked_pin(base,lab="LAB-004"):
+    p=pin(base,lab)
+    if not p or p.get("branch")!=w.assigned_branch(base,lab):
+        raise ValueError(lab+" awaiting valid branch assignment")
+    if w.check_tree(base/"trees"/lab,lab,w.ROOT)!=p.get("revision"):
+        raise ValueError(lab+" revision changed")
     return p
 
 
@@ -240,17 +264,22 @@ def due(base, now=None):
     rows=history(base)
     if rows and now-rows[0]["time"]<300:
         return None
-    for topic in TOPICS:
-        if TOPICS[topic][0]=="ASI" and not pin(base):
+    # All never-attempted current-release studies before repeats. An attempted
+    # blocked study cannot starve unrelated programmes. Preserve prior rows.
+    candidates=[]
+    for order,topic in enumerate(TOPICS):
+        lab=owner_lab(topic)
+        if lab and not pin(base,lab):
             continue
         last=next((r for r in rows if r["topic"]==topic and r.get("revision")==w.ROOT.name),None)
         if last is None or now-last["time"]>=86400:
-            return topic
-    return None
+            candidates.append((last is not None, last["time"] if last else 0,order,topic))
+    return min(candidates)[3] if candidates else None
 
 
-def evidence(base):
+def evidence(base,verified_pins=None):
     result=[]
+    pins={} if verified_pins is None else dict(verified_pins)
     seen=set()
     for r in history(base):
         topic=r["topic"]
@@ -260,65 +289,101 @@ def evidence(base):
         d=compare(topic,r.get("arms",[]))
         if not d["supported"] or not r.get("id") or r.get("decision")!=d:
             continue
-        if TOPICS[topic][0]=="ASI":
+        lab=owner_lab(topic)
+        if lab:
             try:
-                if r.get("lab_pin")!=checked_pin(base):
+                if lab not in pins:
+                    pins[lab]=checked_pin(base,lab)
+                if not pins[lab] or r.get("lab_pin")!=pins[lab]:
                     continue
             except (ValueError,OSError,RuntimeError,subprocess.SubprocessError):
                 continue
+        first=r["arms"][0]
+        scope,limits=phase_knowledge._scope(first)
+        try:
+            contract=phase_knowledge.applicability_contract(r,topic,d,owner=lab or TOPICS[topic][0],recipient=TOPICS[topic][3])
+        except (ValueError,TypeError,KeyError):
+            continue
         result.append(dict(programme=TOPICS[topic][0],topic=topic,time=r["time"],revision=r["revision"],
-            evidence_id=r["id"],decision=d,transfer=TOPICS[topic][3],standard="STD-KTR-01",
-            applicability=dict(domain="Deterministic synthetic fixture only",source=r["arms"][0]["source"],
+            evidence_id=r["id"],decision=d,transfer=TOPICS[topic][3],standard="STD-KTR-01",contract=contract,
+            applicability=dict(domain=scope,limits=limits,source=first["source"],implementation_revision=r.get("implementation_revision") or r["revision"],
                  fidelity="Exact output digest; declared fault model only",preconditions="Same input, semantics and implementation",
                  lab_pin=r.get("lab_pin"),status="Candidate; independent receiving validation required",
                  cost=r["arms"][1]["cost"])))
     return result
 
 
-def dashboard(base):
+def inspect_pins(base):
+    """Background-only read-only Git validation, never on an HTTP control path."""
+    result={}
+    for lab in ("LAB-004","LAB-005"):
+        assigned=pin(base,lab)
+        status="Awaiting branch"
+        if assigned:
+            try:
+                checked_pin(base,lab)
+                status="Pinned"
+            except (ValueError,OSError,RuntimeError,subprocess.SubprocessError):
+                status="Blocked: branch integrity check failed"
+        result[lab]=dict(pin=assigned,status=status,time=time.time())
+    return result
+
+
+def dashboard(base,pin_status=None):
     rows=history(base)
     agenda=[]
-    lab=pin(base)
-    branch_status="Awaiting branch"
-    if lab:
-        try:
-            checked_pin(base)
-            branch_status="Pinned"
-        except (ValueError,OSError,RuntimeError,subprocess.SubprocessError):
-            branch_status="Blocked: branch integrity check failed"
+    pins={}
+    for lab_id in ("LAB-004","LAB-005"):
+        lab=pin(base,lab_id)
+        observed=(pin_status or {}).get(lab_id,{})
+        verified=(lab and observed.get("pin")==lab and type(observed.get("time")) in (int,float)
+                  and 0<=time.time()-observed["time"]<=330)
+        status=observed.get("status","Awaiting revalidation") if verified else (
+            "Awaiting revalidation" if lab else "Awaiting branch")
+        pins[lab_id]=dict(pin=lab,status=status,verified_at=observed.get("time") if verified else None)
     for topic,(programme,title,metric,_) in TOPICS.items():
         last=next((r for r in rows if r["topic"]==topic),{})
+        lab_id=owner_lab(topic)
+        status=pins.get(lab_id,{}).get("status","Pinned")
+        disposition=("Supported pilot" if last.get("decision",{}).get("supported") else "Not supported / deferred") if last else "Queued"
         agenda.append(dict(topic=topic,programme=programme,title=title,metric=metric,
-                           status=branch_status if programme=="ASI" and branch_status!="Pinned" else
-                           "Studied" if last else "Queued",latest=last.get("time"),reason=last.get("decision",{}).get("reason")))
+                           status=status if status!="Pinned" else disposition,latest=last.get("time"),reason=last.get("decision",{}).get("reason")))
     progress=q.read_report(base/"next-phase-research"/"progress.json") or {}
     stamp=progress.get("time")
     if type(stamp) not in (int,float) or not 0<=time.time()-stamp<=120:
         progress={}
-    return dict(agenda=agenda,studies=rows[:16],transfers=evidence(base),lab_pin=lab,branch_status=branch_status,progress=progress)
+    return dict(agenda=agenda,studies=rows[:16],transfers=evidence(base,{k:v["pin"] if v["status"]=="Pinned" else None for k,v in pins.items()}),lab_pin=pins["LAB-004"]["pin"],branch_status=pins["LAB-004"]["status"],lab_pins=pins,progress=progress)
 
 
 def run(base,session,lock):
     if not q.live(base,session) or not (topic:=due(base)):
         return
     folder=w.private(base,"next-phase-research")
+    for path in folder.glob("athena-data-replay-*"):
+        if re.fullmatch(r"athena-data-replay-[a-z0-9_]{8}",path.name) and path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
     memory_research.resources(folder)
     identity=f"study-{time.time_ns()}"
-    arms=[]; lab_pin=None
+    arms=[]; lab_pin=None; replay_leads=[]; implementation=None
     decision=dict(supported=False,reason="Interrupted or unavailable")
     try:
-        if TOPICS[topic][0]=="ASI":
-            lab_pin=checked_pin(base)
-        cwd=base/"trees"/"LAB-004" if lab_pin else w.ROOT
+        lab=owner_lab(topic)
+        if lab:
+            lab_pin=checked_pin(base,lab)
+        # Existing branch-owned pilots retain their original execution engine.
+        # New coordinator-owned technical studies execute the staged installed
+        # code, associated with (but not modifying) the lab's pinned worktree.
+        cwd=base/"trees"/lab if lab_pin and topic in LEGACY_TOPICS else w.ROOT
+        implementation=lab_pin["revision"] if cwd!=w.ROOT else w.ROOT.name
         for i,arm in enumerate("ABBA",1):
             if not q.live(base,session):
                 break
-            if lab_pin and checked_pin(base)!=lab_pin:
-                raise ValueError("LAB-004 pin changed")
+            if lab_pin and checked_pin(base,lab)!=lab_pin:
+                raise ValueError(lab+" pin changed")
             maintenance.write(folder,"progress.json",json.dumps(dict(topic=topic,time=time.time(),step=i,total=4)))
             result=subprocess.run([sys.executable,"-B","-S",str(w.ROOT/"athena/deep_dive_guard.py"),
                 str(time.monotonic()+20),sys.executable,"-B","-S","-m","athena.next_phase","--probe",topic,arm],
-                cwd=cwd,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
+                cwd=cwd,env={**os.environ,"TMPDIR":str(folder)},stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,
                 start_new_session=True,pass_fds=(lock.fileno(),))
             if result.returncode:
                 raise RuntimeError("Bounded probe failed")
@@ -326,13 +391,18 @@ def run(base,session,lock):
             if not isinstance(report,dict) or report.get("protocol")!=PROTOCOL:
                 raise ValueError("Pinned probe protocol incompatible; reconciliation required")
             arms.append(report)
-        if q.live(base,session) and (not lab_pin or checked_pin(base)==lab_pin):
+            if i==1:
+                context=phase_knowledge.replay_context(topic,report,implementation,lab_pin)
+                replay_leads=[c["discovery_id"] for c in phase_knowledge.matching_leads(
+                    [x["contract"] for x in evidence(base)],context)]
+        if q.live(base,session) and (not lab_pin or checked_pin(base,lab)==lab_pin):
             decision=compare(topic,arms)
-    except (OSError,ValueError,RuntimeError,subprocess.SubprocessError) as exc:
+    except (OSError,ValueError,TypeError,KeyError,RuntimeError,subprocess.SubprocessError) as exc:
         decision=dict(supported=False,reason=str(exc)[:200])
     finally:
         _save_json(folder,identity+".json",dict(id=identity,time=time.time(),revision=w.ROOT.name,
-                   topic=topic,arms=arms,decision=decision,lab_pin=lab_pin))
+                   topic=topic,arms=arms,decision=decision,lab_pin=lab_pin,
+                   implementation_revision=implementation,replay_leads=replay_leads))
         (folder/"progress.json").unlink(missing_ok=True)
 
 

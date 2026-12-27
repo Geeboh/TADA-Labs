@@ -195,10 +195,12 @@ def analyze(base, records, now=None):
         if kind=="Timeout" and lab in weights:
             eligible = True
         applicable = list(findings) if kind in ("Database contention","Performance") else []
+        if kind=="Database contention" or (kind=="Performance" and lab=="SQLite"):
+            applicable += [r for r in phase_findings if r["programme"]=="DATA"]
         if lab in ("Installer","Qualification","ATHENA-ENGINEERING") and kind in ("Timeout","Performance"):
             applicable += memory_findings
         if kind in ("Timeout","Performance") and lab in ("Extraction","Documentation","Relationship extraction","ATHENA-RESEARCH"):
-            applicable += [r for r in phase_findings if r["topic"] in ("exact-reuse","range-union","fused-pass")]
+            applicable += [r for r in phase_findings if r["topic"] in ("exact-reuse","range-union","fused-pass","CE-04","CE-05","CE-06")]
         score = problem["score"] + 20*min(5,len(failures)) + 35*recurrence + min(20,5*len(applicable))
         if affected:
             score += 15*min(4,peers["groups"])
