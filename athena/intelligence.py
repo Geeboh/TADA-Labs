@@ -80,8 +80,18 @@ def directions(history, old, now, generation):
 
 def analyze(base, previous):
     """Run only in the disposable worker. Tie every recommendation to one consistent snapshot."""
-    from . import institution, meta
+    from . import institution, meta, phase_knowledge, next_phase
     now = time.time()
+    institutional=previous.get("institutional",{})
+    refresh=(not isinstance(institutional,dict) or not isinstance(institutional.get("generated"),(int,float))
+             or not 0<=now-institutional["generated"]<300)
+    if refresh:
+        # Git observations and worktree checks can be slow. Do not hold a
+        # SQLite read transaction while inspecting immutable Git objects.
+        captured=phase_knowledge._read_sources(w.ROOT)
+        pins=next_phase.inspect_pins(base)
+        institutional=dict(generated=now,pins=pins,evidence=next_phase.evidence(base,
+            {k:v["pin"] if v["status"]=="Pinned" else None for k,v in pins.items()}))
     with closing(readonly(base)) as db:
         epoch = experiment.epoch(db)
         history = institution.report(db)
@@ -100,8 +110,15 @@ def analyze(base, previous):
         if not moves or (moves[0]["run"], moves[0]["state"]) != signature:
             moves.insert(0, dict(run=signature[0], state=signature[1], time=now, reason=comparison["reason"]))
         comparison["previous"] = moves[1:13]
+        # Source reconciliation and method sampling are coalesced in the existing
+        # disposable low-priority observer, not on HTTP requests or the director.
+        if refresh:
+            institutional.update(inventory=phase_knowledge.inventory(base,db,captured=captured),
+                                 methods=phase_knowledge.method_sample(db))
+        productivity=phase_knowledge.scorecard(history,institutional.get("evidence",[]),methods=institutional.get("methods"),observation_time=now)
         return dict(format=1, generated=now, history=history, meta=study, tracked=transitions,
-                    experiment=comparison, decisions=moves[:24], admissions=admissions, epoch=epoch, reopen=reopen)
+                    experiment=comparison, decisions=moves[:24], admissions=admissions, epoch=epoch, reopen=reopen,
+                    institutional=institutional,productivity=productivity)
 
 
 def _health(db, base):
@@ -195,8 +212,9 @@ def dashboard(base):
     health["metaStatus"] = (health["state"] if health["state"] != "Running" else
                             "Awaiting heartbeat" if stale else sample.get("status", "Starting"))
     return dict(generated=saved.get("generated"),history=saved.get("history",{}),meta=saved.get("meta",{}),
-                experiment=saved.get("experiment",{}),health=health,telemetry=data,engineering=engineering.dashboard(base),
-                qualification=qualification_study.dashboard(base),research_department=research_department.dashboard(base))
+                experiment=saved.get("experiment",{}),institutional=saved.get("institutional",{}).get("inventory",{}),
+                productivity=saved.get("productivity",{}),health=health,telemetry=data,engineering=engineering.dashboard(base),
+                qualification=qualification_study.dashboard(base),research_department=research_department.dashboard(base,saved.get("institutional",{}).get("pins")))
 
 
 def prepare(base):
@@ -213,7 +231,7 @@ def _run(base, tree, revision, stop=None):
     if tree and w.check_tree(tree, LAB) != revision:
         raise ValueError("META revision changed")
     old = _load(base)
-    payload = {key:old[key] for key in ("meta","tracked","decisions") if key in old}
+    payload = {key:old[key] for key in ("meta","tracked","decisions","institutional") if key in old}
     start = time.monotonic()
     # Drain both pipes without making a managed update wait for a corpus pass.
     with subprocess.Popen([sys.executable,"-I","-B","-S",str(WORKER),str(base.absolute())],

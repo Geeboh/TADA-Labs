@@ -676,7 +676,8 @@ function departmentResearchView(root){
   const n=d.next_phase||{}, ns=(n.studies||[]).slice().reverse();
   root.append(panel("Next-phase research",
     note("Computational elimination, adaptive storage, knowledge reuse, emergent resilience and resource arbitrage. Exact synthetic comparisons; no production changes."),
-    n.lab_pin?.revision?note("LAB-004 · "+(n.branch_status||"—")+" · "+n.lab_pin.branch+" · "+n.lab_pin.revision):note("LAB-004 · awaiting guarded worktree"),
+    n.lab_pin?.revision?note("LAB-004 · "+(n.branch_status||"—")+" · "+n.lab_pin.branch+" · "+n.lab_pin.revision+" · checked "+stamp(n.lab_pins?.["LAB-004"]?.verified_at)):note("LAB-004 · awaiting guarded worktree"),
+    n.lab_pins?.["LAB-005"]?.pin?.revision?note("LAB-005 · "+n.lab_pins["LAB-005"].status+" · "+n.lab_pins["LAB-005"].pin.branch+" · "+n.lab_pins["LAB-005"].pin.revision+" · checked "+stamp(n.lab_pins["LAB-005"].verified_at)):note("LAB-005 · awaiting guarded offline worktree"),
     n.progress?.topic?note("Current study · "+n.progress.topic+" · "+num(n.progress.step)+" / "+num(n.progress.total)):null,
     table("Research agenda",["Programme","Question","Status","Last study","Decision"],
       (n.agenda||[]).map(r=>[r.programme,r.title,r.status,stamp(r.latest),r.reason||"Awaiting evidence"]),[1,4])));
@@ -686,13 +687,26 @@ function departmentResearchView(root){
     root.append(panel("Matched next-phase comparison",controls(picker),note(decision.reason||"Awaiting comparison"),
       metrics([["Structural saving",pct(decision.gain)],["Primary metric",metric||"—"],["Tradeoffs",(decision.tradeoffs||[]).join(", ")||"—"]]),
       bars(arms.map((a,i)=>[a.arm+" · "+(i+1),a.cost?.[metric]??a.work?.[metric]]),null,v=>num(v)),
+      note(arms[0]?.contract?.domain||arms[0]?.scope||"Declared synthetic fixture"),
+      note(arms[0]?.contract?.limits||[].concat(arms[0]?.limitations||[]).join(" · ")),
       note("Resource vector: stored bytes, transferred bytes, physical I/O bytes, CPU seconds, wall seconds, RSS bytes, energy, verified recovery fraction. Unknown values remain blank."),
       table("ABBA resources",["Arm","Stored","Transferred","Physical I/O","CPU (s)","Wall (s)","RSS","Energy","Recovery"],
         arms.map(a=>[a.arm,...["Bs","Bt","Bio","Tcpu","Twall","M","E","R"].map(k=>num(a.cost?.[k],4))]))));
   }
   root.append(panel("Knowledge reuse contracts",note("Advisory evidence only; receiving projects must validate the applicability and qualify changes."),
-    table("Transfer register",["Question","Evidence","Domain","Source digest","Recipients","Status"],
-      (n.transfers||[]).map(r=>[r.topic,r.evidence_id,r.applicability?.domain,r.applicability?.source,r.transfer,r.applicability?.status]),[2,3,4,5])));
+    table("Transfer register",["Question","Discovery ID","Domain","Limits","Recipients","Status"],
+      (n.transfers||[]).map(r=>[r.topic,r.contract?.discovery_id||r.evidence_id,r.applicability?.domain,[].concat(r.applicability?.limits||[]).join(" · "),r.transfer,r.contract?.recipient_status||r.applicability?.status]),[2,3,4,5])));
+  const inventory=data.institutional||{},productivity=data.productivity||{},method=productivity.methods||{};
+  root.append(panel("Institutional inventory",note("Private generated read-only snapshot · "+stamp(inventory.generated)),
+    metrics([["Programmes",num((inventory.programmes||[]).length)],["Research identities",num((inventory.directions||[]).length)]]),
+    table("Authoritative source snapshots",["Source","Revision","Status","SHA-256"],(inventory.source_status||[]).map(r=>[r.path,r.revision,r.status,r.sha256]),[0,3]),
+    table("Laboratory and institutional register",["Identity","Programme","Disposition","Branch","Blocker"],(inventory.programmes||[]).map(r=>[r.id,r.name,r.mode,r.branch,r.blocker]),[1,4]),
+    table("Research identities",["ID","Owner","Recorded objective","Disposition"],(inventory.directions||[]).map(r=>[r.id,r.owner,r.records?.[0]?.title||r.public?.title,r.public?.status]),[2,3])),
+    panel("Scientific productivity",note("Activity is not independent qualification. Unknown resources and semantic duplication are not zero."),
+      metrics([["Completed assignments",num(productivity.assignments)],["Accepted trials",num(productivity.accepted_trials)],["Pending review",num(productivity.pending_review)],["Oldest pending review (hours)",num(productivity.review_age_seconds==null?null:productivity.review_age_seconds/3600,1)],["Repeated conditions",pct(productivity.observed_repeated_condition_rate)],["Qualified discoveries / CPU-hour",num(productivity.qualified_discoveries_per_cpu_hour)],["Semantic duplication",pct(productivity.semantic_duplication_rate)]]),
+      note("Recent METHOD probe sample · "+num(method.observed)+" observed · "+num(method.verified_admitted)+" verified admitted · "+num(method.fixed_probe_duplicates)+" fixed-probe duplicate signatures (not full-domain equivalence)"),
+      table("Structural savings (different units; not additive)",["Study","Metric","Worst matched saving"],(productivity.measured_structural_savings||[]).map(r=>[r.topic,r.metric,pct(r.worst_matched_relative_saving)]))));
+
   deepDives(root,d.deep_dives||{});
   root.append(panel("Research boundaries",note("All database experiments use disposable synthetic data. Claims remain limited to measured workloads. No database configuration, evidence store, research branch or production backend is changed by this department.")));
 }

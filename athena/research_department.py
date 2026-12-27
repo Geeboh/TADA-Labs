@@ -32,9 +32,9 @@ PROGRAMMES = (
 )
 
 
-def dashboard(base):
+def dashboard(base,pin_status=None):
     return dict(department=DEPARTMENT,programmes=list(PROGRAMMES),database=storage_research.dashboard(base),
-                memory=memory_research.dashboard(base),next_phase=next_phase.dashboard(base),deep_dives=deep_dive.dashboard(base))
+                memory=memory_research.dashboard(base),next_phase=next_phase.dashboard(base,pin_status),deep_dives=deep_dive.dashboard(base))
 
 
 def main(session):
