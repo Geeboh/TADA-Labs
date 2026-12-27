@@ -90,3 +90,5 @@ The first command is a one-window smoke; the second reads each of the five bound
 ## Working principles
 
 Preserve durable progress, observable execution, reproducible benchmarks, recovery-aware design, resource-conscious development, and isolated repositories. Keep the original IDEA number alongside the internal LAB project identifier. A lab result is not automatically a TADA implementation or release.
+
+See [next-phase research programmes](docs/ATHENA-NEXT-PHASE.md) for computational elimination, adaptive storage, knowledge reuse, resilience and resource tradeoffs.

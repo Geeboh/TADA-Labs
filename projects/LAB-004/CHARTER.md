@@ -1,0 +1,3 @@
+# LAB-004 — Overlooked correlations / Adaptive Storage Intelligence
+
+Investigate storage and access costs from known data structure, independent block representations, addressing, selective reads and recovery. Operate under TADA Labs charter and STD-KTR-01 / STD-BDL-01 / STD-MFE-01. Use the dedicated guarded branch research/lab-004 (or its existing private assignment). The technical research department owns temporary workloads and local reports. No raw disk, firmware, filesystem or production archive changes, no parent data writes. Report negative and inconclusive evidence as well as positive evidence.

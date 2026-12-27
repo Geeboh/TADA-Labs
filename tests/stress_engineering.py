@@ -36,8 +36,9 @@ def symptoms(db, ages):
 
 class Offline:
     """No Git state, model credentials or remote services are required."""
-    def __init__(self):
-        self.started, self.publishing = Event(), Event()
+    def __init__(self, base):
+        self.base = base
+        self.started, self.publishing, self.overlap = Event(), Event(), Event()
         self.designers = self.reviewers = self.releases = 0
         self.denied = []
 
@@ -60,6 +61,24 @@ class Offline:
             return json.dumps(dict(head=HEAD,verdict="approve",risks=[],
                 rationale="Offline fixture simulating independent review for a synthetic release."))
         self.designers += 1
+        if self.designers == 1:
+            # Fast engineering and slow publication can otherwise consume the
+            # entire initial queue before the engineering observation starts.
+            # Enqueue real fresh work *inside* the design window; require a
+            # real committed result before the simulated model returns.
+            with closing(ledger.connect(self.base)) as db:
+                with db:
+                    keys=[ledger.propose(db,"LAB-001",load.research.sweep(64,k),None,
+                                         "Engineering overlap witness",100) for k in range(112,128)]
+                keys=[k for k in keys if k]
+                assert keys,"No fresh overlap witness cases"
+                until=time.monotonic()+20
+                while time.monotonic()<until:
+                    if any(db.execute("SELECT state FROM trials WHERE id=?",(k,)).fetchone()[0]=="done" for k in keys):
+                        self.overlap.set()
+                        break
+                    time.sleep(.05)
+                assert self.overlap.is_set(),"No witness completed while engineering active"
         return json.dumps(dict(strategies=["linear","staged"]))
 
     def build(self, base, record, source):
@@ -144,7 +163,7 @@ def investigation(base, offline):
 
 
 def run(base):
-    offline = Offline()
+    offline = Offline(base)
     sys.addaudithook(offline.audit)
     maintenance.write(base,"dashboard.session",SESSION)
     with (closing(ledger.initialize(base)) as db,
@@ -169,7 +188,7 @@ def run(base):
         assert len(history)==load.HISTORY and pins
         with ThreadPoolExecutor(1) as pool:
             pending = pool.submit(investigation,base,offline)
-            load.activity(base,db)
+            load.activity(base,db,until_complete=offline.overlap.is_set)
             pending.result(timeout=50)
         after = dict(db.execute(completed))
         assert len(after)>len(history) and history.items()<=after.items()

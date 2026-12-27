@@ -18,7 +18,7 @@ Approved research does not mean the selected codec, data format, software implem
 | FRA-01 | [Complete 8-bit representation atlas](https://github.com/Geeboh/TADA-Labs/tree/research/fra-01/projects/FRA-01) | Separate synthetic predictor study. Preserve the atlas, historical evidence and existing library. |
 | LAB-F01 | [Mathematical representation](https://github.com/Geeboh/TADA-Labs/tree/research/fra-01/projects/LAB-F01) | Parent research programme with existing FRA-01 workstreams. |
 | LAB-003 | [Adaptive multidimensional decorrelation and progressive reconstruction](../projects/LAB-003/CHARTER.md) | Synthetic reversible two-band trial. Broader directions remain open. |
-| LAB-004 | Overlooked correlations | Recorded for future investigation. No storage operations. |
+| LAB-004 | Overlooked correlations | Active technical research: Adaptive Storage Intelligence on bounded synthetic fixtures. No physical storage operations. |
 | LAB-005 | ARGUS hardware preservation | Awaiting an offline fixture and adapter. No device access. |
 | INV-* | Row-alignment investigations | Three predictor-specific branches admitted by evidence. No new TADA IDEA numbers. |
 | EXTRACTION | [Mathematical relationship extraction](ATHENA.md#relationship-extraction-lab) | Autonomous side lab for synthesis, falsification and full historical rescans. Empirical results remain subject to review. |
@@ -26,3 +26,5 @@ Approved research does not mean the selected codec, data format, software implem
 | ATHENA-RESEARCH | [Technical and scientific methodology research](ATHENA-RESEARCH.md) | Dedicated autonomous programme register and disposable comparative technical studies, including database architecture and performance and [adaptive memory-first execution (STD-MFE-01)](STD-MFE-01.md). |
 | ATHENA-ENGINEERING | [Operational repair and verification](ATHENA-ENGINEERING.md) | Extends ATHENA-META with isolated source repair studies, independent review, guarded releases and local regression monitoring. |
 | ATHENA | Research methodology | Isolated side lab for reversible scheduling policy changes. |
+
+Institutional register: see [next-phase research](ATHENA-NEXT-PHASE.md) for CE, ASI, UKR, ER and RA; existing laboratory IDs and scope are unchanged.

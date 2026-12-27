@@ -162,7 +162,7 @@ def analyze(base, records, now=None):
                              score=55+min(20,telemetry["affected"])))
     # Controlled database comparisons are evidence for investigation, not
     # permission to deploy a tuning setting or change the scientific store.
-    from . import memory_research, storage_research
+    from . import memory_research, storage_research, next_phase
     technical = storage_research.dashboard(base)
     findings = []
     seen_topics = set()
@@ -176,6 +176,7 @@ def analyze(base, records, now=None):
             findings.append(dict(topic=topic,time=r["time"],decision=decision,mode=r.get("mode","daily"),
                                  evidence_id=r.get("id"),historical=r["arms"][0].get("historical")))
     memory_findings = memory_research.evidence(base,now)
+    phase_findings=next_phase.evidence(base)
     signals = {}
     for problem in problems:
         lab,kind = problem["lab"],problem["kind"]
@@ -196,6 +197,8 @@ def analyze(base, records, now=None):
         applicable = list(findings) if kind in ("Database contention","Performance") else []
         if lab in ("Installer","Qualification","ATHENA-ENGINEERING") and kind in ("Timeout","Performance"):
             applicable += memory_findings
+        if kind in ("Timeout","Performance") and lab in ("Extraction","Documentation","Relationship extraction","ATHENA-RESEARCH"):
+            applicable += [r for r in phase_findings if r["topic"] in ("exact-reuse","range-union","fused-pass")]
         score = problem["score"] + 20*min(5,len(failures)) + 35*recurrence + min(20,5*len(applicable))
         if affected:
             score += 15*min(4,peers["groups"])
@@ -232,5 +235,5 @@ def analyze(base, records, now=None):
             signals[key]["workload_weight"] = weights[lab]
     ordered = sorted(signals.values(),key=lambda r:(-r["score"],-r["latest"]))
     return dict(agenda=[r for r in ordered if r["eligible"]],signals=ordered,
-                telemetry=telemetry,forecast=prediction,strategies=strategies,research_evidence=findings+memory_findings,
+                telemetry=telemetry,forecast=prediction,strategies=strategies,research_evidence=findings+memory_findings+phase_findings,
                 correlations=sorted(shared.values(),key=lambda r:(-r["groups"],r["kind"])))

@@ -131,7 +131,7 @@ def control_under_load(base, db, httpd, opener):
     print(f"Contended HTTP control 8 → 9 confirmed ({seconds:.3f}s)",flush=True)
 
 
-def activity(base, db):
+def activity(base, db, until_complete=lambda: True):
     stop, ready = Event(), Event()
     durations = []
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -166,7 +166,7 @@ def activity(base, db):
                 if (health["metaStatus"] == "Monitoring" and telemetry["scans"]
                         and any(s["jobs"] and s["requests"] for s in telemetry["samples"])
                         and evidence and publication.done() and (base/"library/index.html").is_file()
-                        and len(durations) >= 8):
+                        and len(durations) >= 8 and until_complete()):
                     break
                 time.sleep(.25)
             else:

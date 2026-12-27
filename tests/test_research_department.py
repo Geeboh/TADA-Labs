@@ -21,7 +21,7 @@ class ResearchDepartmentTests(unittest.TestCase):
         before = self.db.total_changes
         result = r.dashboard(self.base)
         self.assertEqual(result["department"],"ATHENA-RESEARCH")
-        self.assertEqual({p["id"] for p in result["programmes"]},{"DATA","MFE","METHODS","META","QUALIFICATION"})
+        self.assertEqual({p["id"] for p in result["programmes"]},{"DATA","MFE","METHODS","META","QUALIFICATION","CE","ASI","UKR","ER","RA"})
         self.assertGreaterEqual(len(result["database"]["agenda"]),7)
         self.assertEqual(len(result["memory"]["agenda"]),4)
         self.assertEqual(self.db.total_changes,before)

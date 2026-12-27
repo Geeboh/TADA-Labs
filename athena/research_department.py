@@ -4,10 +4,16 @@ The permanent register currently coordinates database experiments and exposes
 the existing scientific methods, institutional and installer research tracks.
 Those tracks retain their independent execution and evidence stores.
 """
-from . import deep_dive, memory_research, storage_research
+from . import deep_dive, memory_research, storage_research, next_phase
 
 DEPARTMENT = "ATHENA-RESEARCH"
 PROGRAMMES = (
+    dict(id="CE",title="Computational Elimination",owner=DEPARTMENT,purpose="Avoid work while preserving verified answers.",link="#athena-research"),
+    dict(id="ASI",title="Adaptive Storage Intelligence (LAB-004)",owner=DEPARTMENT,purpose="Compare representation and access costs on isolated synthetic workloads.",link="#athena-research"),
+    dict(id="UKR",title="Universal Knowledge Reuse",owner=DEPARTMENT,purpose="Validate applicability and transfer evidence under STD-KTR-01.",link="#athena-research"),
+    dict(id="ER",title="Emergent Resilience",owner=DEPARTMENT,purpose="Test recovery and resilience under explicit fault domains.",link="#athena-research"),
+    dict(id="RA",title="Resource Arbitrage",owner=DEPARTMENT,purpose="Measure multidimensional costs and tradeoffs across programmes.",link="#athena-research"),
+
     dict(id="DATA",title="Database architecture and performance",owner=DEPARTMENT,
          purpose="Evaluate durable storage, contention, query plans and alternative engines.",
          link="#athena-research"),
@@ -28,7 +34,7 @@ PROGRAMMES = (
 
 def dashboard(base):
     return dict(department=DEPARTMENT,programmes=list(PROGRAMMES),database=storage_research.dashboard(base),
-                memory=memory_research.dashboard(base),deep_dives=deep_dive.dashboard(base))
+                memory=memory_research.dashboard(base),next_phase=next_phase.dashboard(base),deep_dives=deep_dive.dashboard(base))
 
 
 def main(session):
@@ -36,6 +42,7 @@ def main(session):
     # lock. Other programmes are already continuously supervised by ATHENA.
     storage_research.main(session)
     memory_research.main(session)
+    next_phase.main(session)
 
 
 if __name__=="__main__":
