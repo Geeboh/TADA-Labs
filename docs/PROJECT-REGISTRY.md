@@ -28,3 +28,5 @@ Approved research does not mean the selected codec, data format, software implem
 | ATHENA | Research methodology | Isolated side lab for reversible scheduling policy changes. |
 
 Institutional register: see [next-phase research](ATHENA-NEXT-PHASE.md) for CE, ASI, UKR, ER and RA; existing laboratory IDs and scope are unchanged.
+
+[FRA-01 / LAB-F01 mathematical representations](ATHENA-REPRESENTATION.md) links the 61 BIT, RAD, NUM and CON work packages to twenty executable ATHENA-RESEARCH comparisons, including negative and mixed results. Historical FRA-01 and F01 directions keep their original identifiers and research branch.

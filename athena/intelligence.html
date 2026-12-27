@@ -683,7 +683,15 @@ function departmentResearchView(root){
       (n.agenda||[]).map(r=>[r.programme,r.title,r.status,stamp(r.latest),r.reason||"Awaiting evidence"]),[1,4])));
   const atlas=(n.agenda||[]).filter(r=>r.atlas);
   if(atlas.length){
+    const activeAtlas=atlas.find(r=>r.topic===n.progress?.topic);
+    const remaining=atlas.filter(r=>r.status==="Queued");
     root.append(panel("FRA-01 · Representation experiments",
+      note(activeAtlas?"Running "+activeAtlas.topic+" · arm "+num(n.progress.step)+" of 4":
+        remaining.length?"First unattempted representation study · "+remaining[0].topic+
+          ". The queue shares time with other programmes. The two DATA restart studies take priority.":
+          "All representation topics have an attempt. Check incomplete comparisons before drawing conclusions."),
+      note("Automatic studies require an active managed session, updates enabled, resource headroom and a free qualification slot. The technical queue waits at least five minutes between comparisons."),
+      anchor("https://github.com/Geeboh/TADA-Labs/blob/main/docs/ATHENA-REPRESENTATION.md","Read the public methods, counterexamples and replay guide"),
       note("Current version · "+atlas.filter(r=>r.values).length+" of "+atlas.length+" comparisons complete. Lower means less of the named cost on this synthetic fixture. Equal and higher costs are retained."),
       table("Representation comparisons",["ID","Question","Metric","Control","Candidate","Outcome"],
         atlas.map(r=>[r.topic,r.title,({Bs:"bytes",touched:"logical visits",undetected:"silent flips"})[r.metric]||r.metric,

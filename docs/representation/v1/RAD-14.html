@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="en-AU"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Is a local alphabet worth its table? · FRA-01</title><style>
+:root{--ink:#102f32;--quiet:#425f61;--line:#bfcfc8;--sea:#00675d;--rust:#943e05;--paper:#f6f5ef;--wash:#d5efe2;--mono:ui-monospace,"Cascadia Mono",Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{margin:auto;max-width:1030px;padding:0 30px 38px;overflow-wrap:anywhere}
+header,footer,.pair,.row,.bar,.tools{display:flex;justify-content:space-between;gap:16px;align-items:center}
+header,footer{padding:18px 0;border-bottom:1px solid var(--ink)}
+header a{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink)}
+header a:hover{text-decoration:underline}
+footer{margin-top:32px;border-top:1px solid var(--ink);border-bottom:0}
+small,header,footer,.tag,label{font:600 12px/1.45 var(--mono);letter-spacing:.05em;text-transform:uppercase}
+small,.tag,a,summary{color:var(--sea)}
+.tag{margin:24px 0 0}
+mark{color:var(--sea);background:var(--wash);padding:4px 8px;border-radius:4px}
+mark.higher{color:var(--rust);background:#ffebd6}
+mark.tied{background:#dfe6e2;color:var(--quiet)}
+h1,h2,h3,.number{font:normal clamp(38px,5.3vw,62px)/1.06 Georgia,serif;letter-spacing:-.035em;margin:12px 0}
+h1{max-width:29ch}
+h2,.number{font-size:clamp(28px,3.9vw,38px)}
+h3{font-size:26px;margin:5px 0}
+p{max-width:76ch;margin:8px 0}
+.intro{font-size:18px;margin-bottom:22px}
+.sheet{background:#fffefa;border:1px solid var(--line);border-radius:13px;overflow:hidden}
+.tools{background:var(--ink);color:white;padding:16px 22px;align-items:end;flex-wrap:wrap}
+.tools label{display:block;flex:1;min-width:160px}
+input,button,select{font:500 15px/1.5 system-ui,sans-serif;padding:9px 12px;border-radius:6px;border:1px solid #759491;background:#21494b;color:white;cursor:pointer;min-height:43px}
+input,select{margin-top:5px;width:100%;display:block}
+input{cursor:text}
+input::placeholder{color:#d1e7e2}
+button:hover,button:focus-visible{background:var(--wash);color:var(--ink)}
+:focus-visible{outline:3px solid #de8434;outline-offset:3px}
+#limit{background:var(--wash);color:var(--ink)}
+#limit:hover{background:white}
+.comparison{display:grid;grid-template-columns:1.25fr 1fr;gap:28px;padding:22px}
+.comparison>div+div{border-left:1px solid var(--line);padding-left:24px}
+.track{height:14px;background:#e6ebe6;border-radius:3px;overflow:hidden;margin:5px 0 15px}
+.track div{height:100%;background:#627d80}
+#bbar{background:var(--sea)}
+.bar{font-size:15px}
+.bar b,.values{font:600 16px var(--mono)}
+.number{margin:7px 0;color:var(--sea)}
+.number.higher{color:var(--rust)}
+.sub{color:var(--quiet);font-size:14px}
+aside{margin:20px 0;background:#e6eee7;padding:15px 20px;border-radius:8px}
+section{border-top:1px solid var(--line);margin-top:25px;padding-top:15px}
+details{padding:12px 0;border-bottom:1px solid var(--line)}
+summary{font-weight:650;cursor:pointer}
+code,pre{font:13px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+code{display:block;margin:5px 0 14px}
+pre{background:#e9eee8;padding:15px;max-height:390px;overflow:auto}
+.row{border-top:1px solid var(--line);padding:16px 0;text-decoration:none;color:inherit}
+.row:hover h3,.row:focus-visible h3{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.row:hover{background:#fffefa}
+.row>div:last-child{min-width:172px;text-align:right}
+.values{white-space:nowrap}
+[hidden]{display:none!important}
+@media(max-width:670px){
+main{padding:0 16px 26px}
+header,footer{font-size:10px;gap:8px}
+.intro{font-size:16px}
+.comparison{grid-template-columns:1fr;gap:6px;padding:16px}
+.comparison>div+div{padding:11px 0 0;border-left:0;border-top:1px solid var(--line)}
+.tools{padding:14px;gap:10px}
+.tools label{flex-basis:100%}
+.row{display:block}
+.row>div:last-child{display:flex;align-items:center;gap:8px;text-align:left;flex-wrap:wrap;margin-top:10px}
+h3{font-size:24px}
+.values{font-size:14px}
+}
+@media print{.tools{display:none}body{background:white}.sheet,details,.row{break-inside:avoid}}
+</style></head>
+<body><main>
+<header><a href="index.html"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+<path fill="#00675d" d="M0 0H8V8H0Z M10 0H18V8H10Z M20 0H28V8H20Z M0 10H8V18H0Z M10 10H18V18H10Z M0 20H8V28H0Z"/>
+<path fill="#86bba6" d="M20 10H28V18H20Z M10 20H18V28H10Z M20 20H28V28H20Z"/></svg>
+TADA Labs · Atlas</a><span>LAB-F01 / FRA-01 · v1</span></header>
+
+<div class="tag">RAD-14 &nbsp; / &nbsp; Radices &nbsp; / &nbsp; Synthetic pilot</div>
+<h1>Is a local alphabet worth its table?</h1><p class="intro">The paid alphabet won on 122 of 127 three-value scales. The selector kept the previous mode on the full alphabet.</p>
+<div class="sheet">
+<div class="tools">
+<label for="case">Compare the cases<select id="case"><option value="0" data-a="18095" data-b="8418" data-units="bytes" data-difference="9,677 fewer" data-outcome="lower" data-caption="Recorded · RAD-02 signed fixtures, all 127 symmetric scales and two 256-sample controls.">Primary comparison</option><option value="1" data-a="264" data-b="264" data-units="bytes" data-difference="Equal cost" data-outcome="tied" data-caption="Recorded · 256 signed samples. Forcing the local table would cost 521 bytes.">Full alphabet</option><option value="2" data-a="41" data-b="41" data-units="bytes" data-difference="Equal cost" data-outcome="tied" data-caption="Recorded · 256 signed samples. Forcing the local table would cost 43 bytes.">0 and −128</option><option value="3" data-a="61" data-b="61" data-units="bytes" data-difference="Equal cost" data-outcome="tied" data-caption="Recorded · 64 repetitions of (−1, 0, 1, 0). Selected modes were balanced and balanced.">Scale 1</option><option value="4" data-a="74" data-b="64" data-units="bytes" data-difference="10 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−2, 0, 2, 0). Selected modes were negabinary and alphabet.">Scale 2</option><option value="5" data-a="61" data-b="61" data-units="bytes" data-difference="Equal cost" data-outcome="tied" data-caption="Recorded · 64 repetitions of (−3, 0, 3, 0). Selected modes were balanced and balanced.">Scale 3</option><option value="6" data-a="74" data-b="64" data-units="bytes" data-difference="10 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−4, 0, 4, 0).">Scale 4</option><option value="7" data-a="105" data-b="64" data-units="bytes" data-difference="41 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−5, 0, 5, 0).">Scale 5</option><option value="8" data-a="106" data-b="64" data-units="bytes" data-difference="42 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−6, 0, 6, 0).">Scale 6</option><option value="9" data-a="137" data-b="64" data-units="bytes" data-difference="73 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−7, 0, 7, 0).">Scale 7</option><option value="10" data-a="74" data-b="64" data-units="bytes" data-difference="10 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−8, 0, 8, 0).">Scale 8</option><option value="11" data-a="61" data-b="61" data-units="bytes" data-difference="Equal cost" data-outcome="tied" data-caption="Recorded · 64 repetitions of (−9, 0, 9, 0).">Scale 9</option><option value="12" data-a="106" data-b="64" data-units="bytes" data-difference="42 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−10, 0, 10, 0).">Scale 10</option><option value="13" data-a="137" data-b="64" data-units="bytes" data-difference="73 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−11, 0, 11, 0).">Scale 11</option><option value="14" data-a="106" data-b="64" data-units="bytes" data-difference="42 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−12, 0, 12, 0).">Scale 12</option><option value="15" data-a="137" data-b="64" data-units="bytes" data-difference="73 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−13, 0, 13, 0).">Scale 13</option><option value="16" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−14, 0, 14, 0).">Scale 14</option><option value="17" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−15, 0, 15, 0).">Scale 15</option><option value="18" data-a="74" data-b="64" data-units="bytes" data-difference="10 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−16, 0, 16, 0).">Scale 16</option><option value="19" data-a="105" data-b="64" data-units="bytes" data-difference="41 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−17, 0, 17, 0).">Scale 17</option><option value="20" data-a="106" data-b="64" data-units="bytes" data-difference="42 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−18, 0, 18, 0).">Scale 18</option><option value="21" data-a="137" data-b="64" data-units="bytes" data-difference="73 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−19, 0, 19, 0).">Scale 19</option><option value="22" data-a="106" data-b="64" data-units="bytes" data-difference="42 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−20, 0, 20, 0).">Scale 20</option><option value="23" data-a="137" data-b="64" data-units="bytes" data-difference="73 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−21, 0, 21, 0).">Scale 21</option><option value="24" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−22, 0, 22, 0).">Scale 22</option><option value="25" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−23, 0, 23, 0).">Scale 23</option><option value="26" data-a="106" data-b="64" data-units="bytes" data-difference="42 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−24, 0, 24, 0).">Scale 24</option><option value="27" data-a="137" data-b="64" data-units="bytes" data-difference="73 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−25, 0, 25, 0).">Scale 25</option><option value="28" data-a="113" data-b="64" data-units="bytes" data-difference="49 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−26, 0, 26, 0).">Scale 26</option><option value="29" data-a="61" data-b="61" data-units="bytes" data-difference="Equal cost" data-outcome="tied" data-caption="Recorded · 64 repetitions of (−27, 0, 27, 0). Selected modes were balanced and balanced.">Scale 27</option><option value="30" data-a="113" data-b="64" data-units="bytes" data-difference="49 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−28, 0, 28, 0).">Scale 28</option><option value="31" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−29, 0, 29, 0).">Scale 29</option><option value="32" data-a="113" data-b="64" data-units="bytes" data-difference="49 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−30, 0, 30, 0).">Scale 30</option><option value="33" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−31, 0, 31, 0).">Scale 31</option><option value="34" data-a="74" data-b="64" data-units="bytes" data-difference="10 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−32, 0, 32, 0).">Scale 32</option><option value="35" data-a="105" data-b="64" data-units="bytes" data-difference="41 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−33, 0, 33, 0).">Scale 33</option><option value="36" data-a="106" data-b="64" data-units="bytes" data-difference="42 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−34, 0, 34, 0).">Scale 34</option><option value="37" data-a="137" data-b="64" data-units="bytes" data-difference="73 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−35, 0, 35, 0).">Scale 35</option><option value="38" data-a="106" data-b="64" data-units="bytes" data-difference="42 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−36, 0, 36, 0).">Scale 36</option><option value="39" data-a="137" data-b="64" data-units="bytes" data-difference="73 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−37, 0, 37, 0).">Scale 37</option><option value="40" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−38, 0, 38, 0).">Scale 38</option><option value="41" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−39, 0, 39, 0).">Scale 39</option><option value="42" data-a="106" data-b="64" data-units="bytes" data-difference="42 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−40, 0, 40, 0).">Scale 40</option><option value="43" data-a="137" data-b="64" data-units="bytes" data-difference="73 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−41, 0, 41, 0).">Scale 41</option><option value="44" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−42, 0, 42, 0).">Scale 42</option><option value="45" data-a="169" data-b="64" data-units="bytes" data-difference="105 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−43, 0, 43, 0).">Scale 43</option><option value="46" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−44, 0, 44, 0).">Scale 44</option><option value="47" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−45, 0, 45, 0).">Scale 45</option><option value="48" data-a="170" data-b="64" data-units="bytes" data-difference="106 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−46, 0, 46, 0).">Scale 46</option><option value="49" data-a="201" data-b="64" data-units="bytes" data-difference="137 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−47, 0, 47, 0).">Scale 47</option><option value="50" data-a="106" data-b="64" data-units="bytes" data-difference="42 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−48, 0, 48, 0).">Scale 48</option><option value="51" data-a="137" data-b="64" data-units="bytes" data-difference="73 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−49, 0, 49, 0).">Scale 49</option><option value="52" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−50, 0, 50, 0).">Scale 50</option><option value="53" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−51, 0, 51, 0).">Scale 51</option><option value="54" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−52, 0, 52, 0).">Scale 52</option><option value="55" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−53, 0, 53, 0).">Scale 53</option><option value="56" data-a="113" data-b="64" data-units="bytes" data-difference="49 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−54, 0, 54, 0).">Scale 54</option><option value="57" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−55, 0, 55, 0).">Scale 55</option><option value="58" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−56, 0, 56, 0).">Scale 56</option><option value="59" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−57, 0, 57, 0).">Scale 57</option><option value="60" data-a="170" data-b="64" data-units="bytes" data-difference="106 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−58, 0, 58, 0).">Scale 58</option><option value="61" data-a="201" data-b="64" data-units="bytes" data-difference="137 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−59, 0, 59, 0).">Scale 59</option><option value="62" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−60, 0, 60, 0).">Scale 60</option><option value="63" data-a="201" data-b="64" data-units="bytes" data-difference="137 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−61, 0, 61, 0).">Scale 61</option><option value="64" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−62, 0, 62, 0).">Scale 62</option><option value="65" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−63, 0, 63, 0).">Scale 63</option><option value="66" data-a="73" data-b="64" data-units="bytes" data-difference="9 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−64, 0, 64, 0). Selected modes were signed and alphabet.">Scale 64</option><option value="67" data-a="105" data-b="64" data-units="bytes" data-difference="41 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−65, 0, 65, 0).">Scale 65</option><option value="68" data-a="106" data-b="64" data-units="bytes" data-difference="42 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−66, 0, 66, 0).">Scale 66</option><option value="69" data-a="137" data-b="64" data-units="bytes" data-difference="73 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−67, 0, 67, 0).">Scale 67</option><option value="70" data-a="106" data-b="64" data-units="bytes" data-difference="42 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−68, 0, 68, 0).">Scale 68</option><option value="71" data-a="137" data-b="64" data-units="bytes" data-difference="73 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−69, 0, 69, 0).">Scale 69</option><option value="72" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−70, 0, 70, 0).">Scale 70</option><option value="73" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−71, 0, 71, 0).">Scale 71</option><option value="74" data-a="106" data-b="64" data-units="bytes" data-difference="42 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−72, 0, 72, 0).">Scale 72</option><option value="75" data-a="137" data-b="64" data-units="bytes" data-difference="73 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−73, 0, 73, 0).">Scale 73</option><option value="76" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−74, 0, 74, 0).">Scale 74</option><option value="77" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−75, 0, 75, 0).">Scale 75</option><option value="78" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−76, 0, 76, 0).">Scale 76</option><option value="79" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−77, 0, 77, 0).">Scale 77</option><option value="80" data-a="113" data-b="64" data-units="bytes" data-difference="49 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−78, 0, 78, 0).">Scale 78</option><option value="81" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−79, 0, 79, 0).">Scale 79</option><option value="82" data-a="106" data-b="64" data-units="bytes" data-difference="42 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−80, 0, 80, 0).">Scale 80</option><option value="83" data-a="61" data-b="61" data-units="bytes" data-difference="Equal cost" data-outcome="tied" data-caption="Recorded · 64 repetitions of (−81, 0, 81, 0). Selected modes were balanced and balanced.">Scale 81</option><option value="84" data-a="113" data-b="64" data-units="bytes" data-difference="49 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−82, 0, 82, 0).">Scale 82</option><option value="85" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−83, 0, 83, 0).">Scale 83</option><option value="86" data-a="113" data-b="64" data-units="bytes" data-difference="49 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−84, 0, 84, 0).">Scale 84</option><option value="87" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−85, 0, 85, 0).">Scale 85</option><option value="88" data-a="170" data-b="64" data-units="bytes" data-difference="106 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−86, 0, 86, 0).">Scale 86</option><option value="89" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−87, 0, 87, 0).">Scale 87</option><option value="90" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−88, 0, 88, 0).">Scale 88</option><option value="91" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−89, 0, 89, 0).">Scale 89</option><option value="92" data-a="113" data-b="64" data-units="bytes" data-difference="49 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−90, 0, 90, 0).">Scale 90</option><option value="93" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−91, 0, 91, 0).">Scale 91</option><option value="94" data-a="170" data-b="64" data-units="bytes" data-difference="106 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−92, 0, 92, 0).">Scale 92</option><option value="95" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−93, 0, 93, 0).">Scale 93</option><option value="96" data-a="202" data-b="64" data-units="bytes" data-difference="138 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−94, 0, 94, 0).">Scale 94</option><option value="97" data-a="202" data-b="64" data-units="bytes" data-difference="138 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−95, 0, 95, 0).">Scale 95</option><option value="98" data-a="105" data-b="64" data-units="bytes" data-difference="41 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−96, 0, 96, 0).">Scale 96</option><option value="99" data-a="137" data-b="64" data-units="bytes" data-difference="73 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−97, 0, 97, 0).">Scale 97</option><option value="100" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−98, 0, 98, 0).">Scale 98</option><option value="101" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−99, 0, 99, 0).">Scale 99</option><option value="102" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−100, 0, 100, 0).">Scale 100</option><option value="103" data-a="169" data-b="64" data-units="bytes" data-difference="105 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−101, 0, 101, 0).">Scale 101</option><option value="104" data-a="170" data-b="64" data-units="bytes" data-difference="106 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−102, 0, 102, 0).">Scale 102</option><option value="105" data-a="201" data-b="64" data-units="bytes" data-difference="137 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−103, 0, 103, 0).">Scale 103</option><option value="106" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−104, 0, 104, 0).">Scale 104</option><option value="107" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−105, 0, 105, 0).">Scale 105</option><option value="108" data-a="170" data-b="64" data-units="bytes" data-difference="106 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−106, 0, 106, 0).">Scale 106</option><option value="109" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−107, 0, 107, 0).">Scale 107</option><option value="110" data-a="113" data-b="64" data-units="bytes" data-difference="49 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−108, 0, 108, 0).">Scale 108</option><option value="111" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−109, 0, 109, 0).">Scale 109</option><option value="112" data-a="202" data-b="64" data-units="bytes" data-difference="138 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−110, 0, 110, 0).">Scale 110</option><option value="113" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−111, 0, 111, 0).">Scale 111</option><option value="114" data-a="137" data-b="64" data-units="bytes" data-difference="73 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−112, 0, 112, 0).">Scale 112</option><option value="115" data-a="169" data-b="64" data-units="bytes" data-difference="105 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−113, 0, 113, 0).">Scale 113</option><option value="116" data-a="170" data-b="64" data-units="bytes" data-difference="106 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−114, 0, 114, 0).">Scale 114</option><option value="117" data-a="201" data-b="64" data-units="bytes" data-difference="137 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−115, 0, 115, 0).">Scale 115</option><option value="118" data-a="170" data-b="64" data-units="bytes" data-difference="106 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−116, 0, 116, 0).">Scale 116</option><option value="119" data-a="165" data-b="64" data-units="bytes" data-difference="101 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−117, 0, 117, 0).">Scale 117</option><option value="120" data-a="202" data-b="64" data-units="bytes" data-difference="138 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−118, 0, 118, 0).">Scale 118</option><option value="121" data-a="202" data-b="64" data-units="bytes" data-difference="138 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−119, 0, 119, 0).">Scale 119</option><option value="122" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−120, 0, 120, 0).">Scale 120</option><option value="123" data-a="201" data-b="64" data-units="bytes" data-difference="137 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−121, 0, 121, 0).">Scale 121</option><option value="124" data-a="202" data-b="64" data-units="bytes" data-difference="138 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−122, 0, 122, 0).">Scale 122</option><option value="125" data-a="202" data-b="64" data-units="bytes" data-difference="138 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−123, 0, 123, 0).">Scale 123</option><option value="126" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−124, 0, 124, 0).">Scale 124</option><option value="127" data-a="202" data-b="64" data-units="bytes" data-difference="138 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−125, 0, 125, 0).">Scale 125</option><option value="128" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−126, 0, 126, 0).">Scale 126</option><option value="129" data-a="138" data-b="64" data-units="bytes" data-difference="74 fewer" data-outcome="lower" data-caption="Recorded · 64 repetitions of (−127, 0, 127, 0).">Scale 127</option></select></label>
+<button id="limit" data-index="1">Try the limit</button>
+<button id="reset">Reset</button>
+</div>
+<div class="comparison" aria-live="polite" aria-atomic="true">
+<div><div class="bar"><span>A · Six existing modes</span><b id="a">18,095</b></div><div class="track" aria-hidden="true"><div id="abar" style="width:100.00000%"></div></div><div class="bar"><span>B · Also allow a local table</span><b id="b">8,418</b></div><div class="track" aria-hidden="true"><div id="bbar" style="width:46.52114%"></div></div><div class="sub">Both bars start at zero. Shorter means lower cost.</div></div>
+<div><small>Change with B · <span id="units">bytes</span></small>
+<div id="difference" class="number lower">9,677 fewer</div>
+<p class="sub" id="caption">Recorded · RAD-02 signed fixtures, all 127 symmetric scales and two 256-sample controls.</p></div></div></div>
+<noscript><p>The primary result is shown. Enable JavaScript to switch cases.</p></noscript>
+<aside><small>Primary comparison · bytes</small>
+<p>A used <strong>18,095</strong> and B used <strong>8,418</strong>. Best of all RAD-02 modes versus adding a paid block-local alphabet and grouped ranks.</p>
+<p class="sub">RAD-02 signed fixtures, all 127 symmetric scales and two 256-sample controls. This page compares saved results and labelled calculations. It does not run a new experiment.</p></aside>
+<section><small>01 &nbsp; / &nbsp; Mechanism</small><h2>What changes the outcome?</h2>
+<p>An explicit list of three symbols can make grouped ranks cheap. With all 256 symbols present, the forced table costs 521 bytes against 264 for raw. The selector avoids that expense.</p><p><strong>Boundary.</strong> Same synthetic development suite. Selector fits the existing byte. No held-out corpus claim.</p>
+<p class="sub">Timings, energy and physical I/O are outside this record. A lower structural cost alone does not establish a faster system.</p></section>
+<section><small>02 &nbsp; / &nbsp; Reuse</small><h2>How to challenge this finding</h2>
+<p>Sweep alphabet size and repetition order on untouched blocks. Compare the best existing mode at every step.</p>
+<p class="sub">Candidates for independent replay include FRA-01, LAB-001. Withhold transfer if the same answers and benefit do not survive the receiving workload.</p>
+<p><a href="BIT-06.html">BIT-06 · Does a second compression pass help?</a></p></section>
+<section><small>03 &nbsp; / &nbsp; Evidence</small><h2>Replay RAD-14</h2>
+<p>The four runs in A B B A order measured 18,095 · 8,418 · 8,418 · 18,095 bytes. Each pair repeated its structural cost and both methods produced the same verified answer.</p>
+<details><summary>Procedure and evidence identities</summary>
+<p>Use this edition of TADA-Labs on Linux with Python 3.12 and zlib 1.4. Run from the repository root while the technical research and qualification locks are available. No external corpus is required.</p>
+<code>python3 -B -S -m athena.atlas_replay --topic RAD-14 --check</code>
+<p>To check the portable pages against the recorded inputs, run</p>
+<code>python3 -B -S docs/representation/build.py --check</code>
+<p class="sub">SHA-256 · fra-atlas-v1 · RAD-14. The study digest covers its sorted, compact UTF-8 JSON object, with non-ASCII characters preserved.</p>
+<small>Study</small><code>6e30d4f93585e183d9b1a0fbe225161c28cd3c3db0f5201fbdf89f826ab5dd93</code>
+<small>Source and contract</small><code>601f5a6d5fa9164bf5a42cdf3a15f4af2aece9de0ff214774f97a292cae6e3bf</code>
+<small>Verified answer</small><code>66e81724db1dd91fb7cb35d5e124e1a2e9edb1f190880790fefe7bf7979e5ed8</code>
+<small>Evidence file</small><code>eaffd077edc6bf69b983d6073637fa236856355fda0435310fbff0e727588755</code>
+<a href="evidence.json">All synthetic evidence</a></details>
+<details><summary>Recorded details and software identities</summary><pre>{
+  &quot;software&quot;: {
+    &quot;athena/atlas_algebra.py&quot;: {
+      &quot;bytes&quot;: 13029,
+      &quot;sha256&quot;: &quot;e8ef1b8671945696a8266f55f51882393c686f65df825af724a1b7b896ce57e8&quot;
+    },
+    &quot;athena/atlas_bits.py&quot;: {
+      &quot;bytes&quot;: 10572,
+      &quot;sha256&quot;: &quot;7d5f5fd43f785450fe3694e3545c0cc3873c6b9045b9e5f9f934c4eb5d76730c&quot;
+    },
+    &quot;athena/atlas_composition.py&quot;: {
+      &quot;bytes&quot;: 2615,
+      &quot;sha256&quot;: &quot;3f6f402d7dbd0618511eaa7b850f58faeffffbdde5c09e03a0e2b8f724a45eb3&quot;
+    },
+    &quot;athena/atlas_constants.py&quot;: {
+      &quot;bytes&quot;: 11197,
+      &quot;sha256&quot;: &quot;08a98e8395e86e545b779f81f5a9e809ceb6231206a47e32522a8f650ec35ee4&quot;
+    },
+    &quot;athena/atlas_radix.py&quot;: {
+      &quot;bytes&quot;: 15871,
+      &quot;sha256&quot;: &quot;287bece022346c01f0628baff57a0b2880a806d3254d3ef815c27c1918c1c70d&quot;
+    },
+    &quot;athena/atlas_replay.py&quot;: {
+      &quot;bytes&quot;: 3747,
+      &quot;sha256&quot;: &quot;384033215c280992f51c9436adaccd63e2684a8906ed0c91fb97f869ce74bfbf&quot;
+    },
+    &quot;athena/deep_dive_guard.py&quot;: {
+      &quot;bytes&quot;: 2118,
+      &quot;sha256&quot;: &quot;7c0665f04d2b01e9ad9fb669ac6ec3eefcad4f2abb5d724d9471e76da80db782&quot;
+    },
+    &quot;athena/next_phase.py&quot;: {
+      &quot;bytes&quot;: 22489,
+      &quot;sha256&quot;: &quot;4a39c612d685cc001f04ca5f26c40950840205f3874fc93bc709b88134588914&quot;
+    },
+    &quot;athena/phase_atlas.py&quot;: {
+      &quot;bytes&quot;: 2525,
+      &quot;sha256&quot;: &quot;ef6b86add19fc363cc56a26334fe5eac34beaa54582da4fe823b1a62adb40fa4&quot;
+    }
+  },
+  &quot;study&quot;: {
+    &quot;candidate&quot;: {
+      &quot;alphabet_trial_bytes&quot;: {
+        &quot;1&quot;: 64,
+        &quot;2&quot;: 64,
+        &quot;27&quot;: 64,
+        &quot;3&quot;: 64,
+        &quot;64&quot;: 64,
+        &quot;81&quot;: 64,
+        &quot;full&quot;: 521,
+        &quot;negative&quot;: 43
+      },
+      &quot;bytes_by_scale&quot;: [
+        61,
+        64,
+        61,
+        64,
+        64,
+        64,
+        64,
+        64,
+        61,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        61,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        61,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64,
+        64
+      ],
+      &quot;mode_counts&quot;: {
+        &quot;alphabet&quot;: 122,
+        &quot;balanced&quot;: 5,
+        &quot;raw&quot;: 1,
+        &quot;signed&quot;: 1
+      },
+      &quot;witnesses&quot;: {
+        &quot;1&quot;: [
+          &quot;balanced&quot;,
+          61
+        ],
+        &quot;2&quot;: [
+          &quot;alphabet&quot;,
+          64
+        ],
+        &quot;27&quot;: [
+          &quot;balanced&quot;,
+          61
+        ],
+        &quot;3&quot;: [
+          &quot;balanced&quot;,
+          61
+        ],
+        &quot;64&quot;: [
+          &quot;alphabet&quot;,
+          64
+        ],
+        &quot;81&quot;: [
+          &quot;balanced&quot;,
+          61
+        ],
+        &quot;full&quot;: [
+          &quot;raw&quot;,
+          264
+        ],
+        &quot;negative&quot;: [
+          &quot;signed&quot;,
+          41
+        ]
+      }
+    },
+    &quot;contract&quot;: {
+      &quot;domain&quot;: &quot;RAD-02 signed fixtures, all 127 symmetric scales and two 256-sample controls.&quot;,
+      &quot;limits&quot;: &quot;Same synthetic development suite. Selector fits the existing byte. No held-out corpus claim.&quot;,
+      &quot;semantics&quot;: &quot;Best of all RAD-02 modes versus adding a paid block-local alphabet and grouped ranks.&quot;
+    },
+    &quot;control&quot;: {
+      &quot;alphabet_trial_bytes&quot;: {},
+      &quot;bytes_by_scale&quot;: [
+        61,
+        74,
+        61,
+        74,
+        105,
+        106,
+        137,
+        74,
+        61,
+        106,
+        137,
+        106,
+        137,
+        138,
+        138,
+        74,
+        105,
+        106,
+        137,
+        106,
+        137,
+        138,
+        165,
+        106,
+        137,
+        113,
+        61,
+        113,
+        165,
+        113,
+        138,
+        74,
+        105,
+        106,
+        137,
+        106,
+        137,
+        138,
+        165,
+        106,
+        137,
+        138,
+        169,
+        138,
+        165,
+        170,
+        201,
+        106,
+        137,
+        138,
+        165,
+        138,
+        165,
+        113,
+        165,
+        138,
+        165,
+        170,
+        201,
+        138,
+        201,
+        138,
+        138,
+        73,
+        105,
+        106,
+        137,
+        106,
+        137,
+        138,
+        165,
+        106,
+        137,
+        138,
+        165,
+        138,
+        165,
+        113,
+        165,
+        106,
+        61,
+        113,
+        165,
+        113,
+        165,
+        170,
+        165,
+        138,
+        165,
+        113,
+        165,
+        170,
+        165,
+        202,
+        202,
+        105,
+        137,
+        138,
+        165,
+        138,
+        169,
+        170,
+        201,
+        138,
+        165,
+        170,
+        165,
+        113,
+        165,
+        202,
+        165,
+        137,
+        169,
+        170,
+        201,
+        170,
+        165,
+        202,
+        202,
+        138,
+        201,
+        202,
+        202,
+        138,
+        202,
+        138,
+        138
+      ],
+      &quot;mode_counts&quot;: {
+        &quot;balanced&quot;: 38,
+        &quot;negabinary&quot;: 24,
+        &quot;raw&quot;: 1,
+        &quot;sign-magnitude&quot;: 35,
+        &quot;signed&quot;: 4,
+        &quot;zigzag&quot;: 27
+      },
+      &quot;witnesses&quot;: {
+        &quot;1&quot;: [
+          &quot;balanced&quot;,
+          61
+        ],
+        &quot;2&quot;: [
+          &quot;negabinary&quot;,
+          74
+        ],
+        &quot;27&quot;: [
+          &quot;balanced&quot;,
+          61
+        ],
+        &quot;3&quot;: [
+          &quot;balanced&quot;,
+          61
+        ],
+        &quot;64&quot;: [
+          &quot;signed&quot;,
+          73
+        ],
+        &quot;81&quot;: [
+          &quot;balanced&quot;,
+          61
+        ],
+        &quot;full&quot;: [
+          &quot;raw&quot;,
+          264
+        ],
+        &quot;negative&quot;: [
+          &quot;signed&quot;,
+          41
+        ]
+      }
+    },
+    &quot;lower&quot;: true,
+    &quot;metric&quot;: &quot;Bs&quot;,
+    &quot;output_sha256&quot;: &quot;66e81724db1dd91fb7cb35d5e124e1a2e9edb1f190880790fefe7bf7979e5ed8&quot;,
+    &quot;recipients&quot;: &quot;FRA-01, LAB-001&quot;,
+    &quot;source_sha256&quot;: &quot;601f5a6d5fa9164bf5a42cdf3a15f4af2aece9de0ff214774f97a292cae6e3bf&quot;,
+    &quot;title&quot;: &quot;Signed digit planes versus explicit local alphabets&quot;,
+    &quot;values&quot;: [
+      18095,
+      8418,
+      8418,
+      18095
+    ]
+  }
+}</pre></details></section>
+<footer><span>28 Dec 2026 · Synthetic evidence</span><a href="index.html">All questions</a></footer>
+</main><script>"use strict";
+
+const cases = document.querySelector('#case');
+const el = id => document.getElementById(id);
+function change(index){
+  cases.selectedIndex = index;
+  const o = cases.options[index].dataset;
+  for (const side of ['a','b']){
+    el(side).textContent = Number(o[side]).toLocaleString('en-AU');
+    el(side+'bar').style.width = (100*o[side]/Math.max(o.a,o.b))+'%';
+  }
+  el('caption').textContent = o.caption;
+  el('difference').textContent = o.difference;
+  el('difference').className = 'number '+o.outcome;
+  el('units').textContent = o.units;
+}
+cases.addEventListener('change', () => change(cases.selectedIndex));
+el('reset').onclick = () => change(0);
+el('limit').onclick = () => change(Number(el('limit').dataset.index));
+change(0);
+</script></body></html>

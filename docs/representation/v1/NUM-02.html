@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en-AU"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Which end of a byte should come first? · FRA-01</title><style>
+:root{--ink:#102f32;--quiet:#425f61;--line:#bfcfc8;--sea:#00675d;--rust:#943e05;--paper:#f6f5ef;--wash:#d5efe2;--mono:ui-monospace,"Cascadia Mono",Consolas,monospace}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+main{margin:auto;max-width:1030px;padding:0 30px 38px;overflow-wrap:anywhere}
+header,footer,.pair,.row,.bar,.tools{display:flex;justify-content:space-between;gap:16px;align-items:center}
+header,footer{padding:18px 0;border-bottom:1px solid var(--ink)}
+header a{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink)}
+header a:hover{text-decoration:underline}
+footer{margin-top:32px;border-top:1px solid var(--ink);border-bottom:0}
+small,header,footer,.tag,label{font:600 12px/1.45 var(--mono);letter-spacing:.05em;text-transform:uppercase}
+small,.tag,a,summary{color:var(--sea)}
+.tag{margin:24px 0 0}
+mark{color:var(--sea);background:var(--wash);padding:4px 8px;border-radius:4px}
+mark.higher{color:var(--rust);background:#ffebd6}
+mark.tied{background:#dfe6e2;color:var(--quiet)}
+h1,h2,h3,.number{font:normal clamp(38px,5.3vw,62px)/1.06 Georgia,serif;letter-spacing:-.035em;margin:12px 0}
+h1{max-width:29ch}
+h2,.number{font-size:clamp(28px,3.9vw,38px)}
+h3{font-size:26px;margin:5px 0}
+p{max-width:76ch;margin:8px 0}
+.intro{font-size:18px;margin-bottom:22px}
+.sheet{background:#fffefa;border:1px solid var(--line);border-radius:13px;overflow:hidden}
+.tools{background:var(--ink);color:white;padding:16px 22px;align-items:end;flex-wrap:wrap}
+.tools label{display:block;flex:1;min-width:160px}
+input,button,select{font:500 15px/1.5 system-ui,sans-serif;padding:9px 12px;border-radius:6px;border:1px solid #759491;background:#21494b;color:white;cursor:pointer;min-height:43px}
+input,select{margin-top:5px;width:100%;display:block}
+input{cursor:text}
+input::placeholder{color:#d1e7e2}
+button:hover,button:focus-visible{background:var(--wash);color:var(--ink)}
+:focus-visible{outline:3px solid #de8434;outline-offset:3px}
+#limit{background:var(--wash);color:var(--ink)}
+#limit:hover{background:white}
+.comparison{display:grid;grid-template-columns:1.25fr 1fr;gap:28px;padding:22px}
+.comparison>div+div{border-left:1px solid var(--line);padding-left:24px}
+.track{height:14px;background:#e6ebe6;border-radius:3px;overflow:hidden;margin:5px 0 15px}
+.track div{height:100%;background:#627d80}
+#bbar{background:var(--sea)}
+.bar{font-size:15px}
+.bar b,.values{font:600 16px var(--mono)}
+.number{margin:7px 0;color:var(--sea)}
+.number.higher{color:var(--rust)}
+.sub{color:var(--quiet);font-size:14px}
+aside{margin:20px 0;background:#e6eee7;padding:15px 20px;border-radius:8px}
+section{border-top:1px solid var(--line);margin-top:25px;padding-top:15px}
+details{padding:12px 0;border-bottom:1px solid var(--line)}
+summary{font-weight:650;cursor:pointer}
+code,pre{font:13px/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+code{display:block;margin:5px 0 14px}
+pre{background:#e9eee8;padding:15px;max-height:390px;overflow:auto}
+.row{border-top:1px solid var(--line);padding:16px 0;text-decoration:none;color:inherit}
+.row:hover h3,.row:focus-visible h3{text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:3px}
+.row:hover{background:#fffefa}
+.row>div:last-child{min-width:172px;text-align:right}
+.values{white-space:nowrap}
+[hidden]{display:none!important}
+@media(max-width:670px){
+main{padding:0 16px 26px}
+header,footer{font-size:10px;gap:8px}
+.intro{font-size:16px}
+.comparison{grid-template-columns:1fr;gap:6px;padding:16px}
+.comparison>div+div{padding:11px 0 0;border-left:0;border-top:1px solid var(--line)}
+.tools{padding:14px;gap:10px}
+.tools label{flex-basis:100%}
+.row{display:block}
+.row>div:last-child{display:flex;align-items:center;gap:8px;text-align:left;flex-wrap:wrap;margin-top:10px}
+h3{font-size:24px}
+.values{font-size:14px}
+}
+@media print{.tools{display:none}body{background:white}.sheet,details,.row{break-inside:avoid}}
+</style></head>
+<body><main>
+<header><a href="index.html"><svg width="28" height="28" viewBox="0 0 28 28" aria-hidden="true">
+<path fill="#00675d" d="M0 0H8V8H0Z M10 0H18V8H10Z M20 0H28V8H20Z M0 10H8V18H0Z M10 10H18V18H10Z M0 20H8V28H0Z"/>
+<path fill="#86bba6" d="M20 10H28V18H20Z M10 20H18V28H10Z M20 20H28V28H20Z"/></svg>
+TADA Labs · Atlas</a><span>LAB-F01 / FRA-01 · v1</span></header>
+
+<div class="tag">NUM-02 &nbsp; / &nbsp; Number systems &nbsp; / &nbsp; Synthetic pilot</div>
+<h1>Which end of a byte should come first?</h1><p class="intro">Grouping keys by their low bits saved 960 page visits for residue queries and cost exactly 960 for prefix queries.</p>
+<div class="sheet">
+<div class="tools">
+<label for="case">Compare the cases<select id="case"><option value="0" data-a="1536" data-b="1536" data-units="page visits" data-difference="Equal cost" data-outcome="tied" data-caption="Recorded · 256 dense byte keys in 16-key pages, every residue and prefix query of widths 1..7">Primary comparison</option><option value="1" data-a="288" data-b="1248" data-units="page visits" data-difference="960 more" data-outcome="higher" data-caption="Recorded · All 254 queries of this family across widths one to seven.">Prefix</option><option value="2" data-a="1248" data-b="288" data-units="page visits" data-difference="960 fewer" data-outcome="lower" data-caption="Recorded · All 254 queries of this family across widths one to seven.">Residue</option></select></label>
+<button id="limit" data-index="1">Try the limit</button>
+<button id="reset">Reset</button>
+</div>
+<div class="comparison" aria-live="polite" aria-atomic="true">
+<div><div class="bar"><span>A · Numeric order</span><b id="a">1,536</b></div><div class="track" aria-hidden="true"><div id="abar" style="width:100.00000%"></div></div><div class="bar"><span>B · Low bits first</span><b id="b">1,536</b></div><div class="track" aria-hidden="true"><div id="bbar" style="width:100.00000%"></div></div><div class="sub">Both bars start at zero. Shorter means lower cost.</div></div>
+<div><small>Change with B · <span id="units">page visits</span></small>
+<div id="difference" class="number tied">Equal cost</div>
+<p class="sub" id="caption">Recorded · 256 dense byte keys in 16-key pages, every residue and prefix query of widths 1..7</p></div></div></div>
+<noscript><p>The primary result is shown. Enable JavaScript to switch cases.</p></noscript>
+<aside><small>Primary comparison · page visits</small>
+<p>A used <strong>1,536</strong> and B used <strong>1,536</strong>. Count distinct logical page reads per query assuming a cold cache and computed addresses.</p>
+<p class="sub">256 dense byte keys in 16-key pages, every residue and prefix query of widths 1..7 This page compares saved results and labelled calculations. It does not run a new experiment.</p></aside>
+<section><small>01 &nbsp; / &nbsp; Mechanism</small><h2>What changes the outcome?</h2>
+<p>Reversing the key bits makes a common suffix into a common prefix. Matching residues then occupy a contiguous range, while the original prefix queries scatter across pages.</p><p><strong>Boundary.</strong> Equal weight for the two families. Dense known key set, no index. No physical I/O claim.</p>
+<p class="sub">Timings, energy and physical I/O are outside this record. A lower structural cost alone does not establish a faster system.</p></section>
+<section><small>02 &nbsp; / &nbsp; Reuse</small><h2>How to challenge this finding</h2>
+<p>Measure an independently chosen query mix with cold and warm caches. Price any extra index.</p>
+<p class="sub">Candidates for independent replay include F01-AH, LAB-004. Withhold transfer if the same answers and benefit do not survive the receiving workload.</p>
+<p><a href="RAD-09.html">RAD-09 · Can a complex address keep neighbours close?</a></p></section>
+<section><small>03 &nbsp; / &nbsp; Evidence</small><h2>Replay NUM-02</h2>
+<p>The four runs in A B B A order measured 1,536 · 1,536 · 1,536 · 1,536 page visits. Each pair repeated its structural cost and both methods produced the same verified answer.</p>
+<details><summary>Procedure and evidence identities</summary>
+<p>Use this edition of TADA-Labs on Linux with Python 3.12 and zlib 1.4. Run from the repository root while the technical research and qualification locks are available. No external corpus is required.</p>
+<code>python3 -B -S -m athena.atlas_replay --topic NUM-02 --check</code>
+<p>To check the portable pages against the recorded inputs, run</p>
+<code>python3 -B -S docs/representation/build.py --check</code>
+<p class="sub">SHA-256 · fra-atlas-v1 · NUM-02. The study digest covers its sorted, compact UTF-8 JSON object, with non-ASCII characters preserved.</p>
+<small>Study</small><code>43b4659fe570728af1041c4895988b5a12bd80ff58fd296947e4baf11e9c2503</code>
+<small>Source and contract</small><code>f02c713bf36d2fb91ecc98dd3958bf7a36a111e10bfbdc47b6bb398801e142ad</code>
+<small>Verified answer</small><code>313dc547cb28456f0c7d8a82c8f6292358ce92fd359103ad56b76d1eda91691f</code>
+<small>Evidence file</small><code>eaffd077edc6bf69b983d6073637fa236856355fda0435310fbff0e727588755</code>
+<a href="evidence.json">All synthetic evidence</a></details>
+<details><summary>Recorded details and software identities</summary><pre>{
+  &quot;software&quot;: {
+    &quot;athena/atlas_algebra.py&quot;: {
+      &quot;bytes&quot;: 13029,
+      &quot;sha256&quot;: &quot;e8ef1b8671945696a8266f55f51882393c686f65df825af724a1b7b896ce57e8&quot;
+    },
+    &quot;athena/atlas_bits.py&quot;: {
+      &quot;bytes&quot;: 10572,
+      &quot;sha256&quot;: &quot;7d5f5fd43f785450fe3694e3545c0cc3873c6b9045b9e5f9f934c4eb5d76730c&quot;
+    },
+    &quot;athena/atlas_composition.py&quot;: {
+      &quot;bytes&quot;: 2615,
+      &quot;sha256&quot;: &quot;3f6f402d7dbd0618511eaa7b850f58faeffffbdde5c09e03a0e2b8f724a45eb3&quot;
+    },
+    &quot;athena/atlas_constants.py&quot;: {
+      &quot;bytes&quot;: 11197,
+      &quot;sha256&quot;: &quot;08a98e8395e86e545b779f81f5a9e809ceb6231206a47e32522a8f650ec35ee4&quot;
+    },
+    &quot;athena/atlas_radix.py&quot;: {
+      &quot;bytes&quot;: 15871,
+      &quot;sha256&quot;: &quot;287bece022346c01f0628baff57a0b2880a806d3254d3ef815c27c1918c1c70d&quot;
+    },
+    &quot;athena/atlas_replay.py&quot;: {
+      &quot;bytes&quot;: 3747,
+      &quot;sha256&quot;: &quot;384033215c280992f51c9436adaccd63e2684a8906ed0c91fb97f869ce74bfbf&quot;
+    },
+    &quot;athena/deep_dive_guard.py&quot;: {
+      &quot;bytes&quot;: 2118,
+      &quot;sha256&quot;: &quot;7c0665f04d2b01e9ad9fb669ac6ec3eefcad4f2abb5d724d9471e76da80db782&quot;
+    },
+    &quot;athena/next_phase.py&quot;: {
+      &quot;bytes&quot;: 22489,
+      &quot;sha256&quot;: &quot;4a39c612d685cc001f04ca5f26c40950840205f3874fc93bc709b88134588914&quot;
+    },
+    &quot;athena/phase_atlas.py&quot;: {
+      &quot;bytes&quot;: 2525,
+      &quot;sha256&quot;: &quot;ef6b86add19fc363cc56a26334fe5eac34beaa54582da4fe823b1a62adb40fa4&quot;
+    }
+  },
+  &quot;study&quot;: {
+    &quot;candidate&quot;: {
+      &quot;prefix&quot;: 1248,
+      &quot;residue&quot;: 288
+    },
+    &quot;contract&quot;: {
+      &quot;domain&quot;: &quot;256 dense byte keys in 16-key pages, every residue and prefix query of widths 1..7&quot;,
+      &quot;limits&quot;: &quot;Equal weight for the two families. Dense known key set, no index. No physical I/O claim.&quot;,
+      &quot;semantics&quot;: &quot;Count distinct logical page reads per query assuming a cold cache and computed addresses.&quot;
+    },
+    &quot;control&quot;: {
+      &quot;prefix&quot;: 288,
+      &quot;residue&quot;: 1248
+    },
+    &quot;lower&quot;: false,
+    &quot;metric&quot;: &quot;touched&quot;,
+    &quot;output_sha256&quot;: &quot;313dc547cb28456f0c7d8a82c8f6292358ce92fd359103ad56b76d1eda91691f&quot;,
+    &quot;recipients&quot;: &quot;F01-AH, LAB-004&quot;,
+    &quot;source_sha256&quot;: &quot;f02c713bf36d2fb91ecc98dd3958bf7a36a111e10bfbdc47b6bb398801e142ad&quot;,
+    &quot;title&quot;: &quot;Does low-digit order help modular lookups?&quot;,
+    &quot;values&quot;: [
+      1536,
+      1536,
+      1536,
+      1536
+    ]
+  }
+}</pre></details></section>
+<footer><span>28 Dec 2026 · Synthetic evidence</span><a href="index.html">All questions</a></footer>
+</main><script>"use strict";
+
+const cases = document.querySelector('#case');
+const el = id => document.getElementById(id);
+function change(index){
+  cases.selectedIndex = index;
+  const o = cases.options[index].dataset;
+  for (const side of ['a','b']){
+    el(side).textContent = Number(o[side]).toLocaleString('en-AU');
+    el(side+'bar').style.width = (100*o[side]/Math.max(o.a,o.b))+'%';
+  }
+  el('caption').textContent = o.caption;
+  el('difference').textContent = o.difference;
+  el('difference').className = 'number '+o.outcome;
+  el('units').textContent = o.units;
+}
+cases.addEventListener('change', () => change(cases.selectedIndex));
+el('reset').onclick = () => change(0);
+el('limit').onclick = () => change(Number(el('limit').dataset.index));
+change(0);
+</script></body></html>

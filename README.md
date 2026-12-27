@@ -92,3 +92,9 @@ The first command is a one-window smoke; the second reads each of the five bound
 Preserve durable progress, observable execution, reproducible benchmarks, recovery-aware design, resource-conscious development, and isolated repositories. Keep the original IDEA number alongside the internal LAB project identifier. A lab result is not automatically a TADA implementation or release.
 
 See [next-phase research programmes](docs/ATHENA-NEXT-PHASE.md) for computational elimination, adaptive storage, knowledge reuse, resilience and resource tradeoffs.
+
+## FRA-01 representation experiments
+
+[Explore 20 synthetic comparisons offline](docs/representation/v1/index.html) · [Read the findings and 61 research questions](docs/ATHENA-REPRESENTATION.md) · [Reproduce the evidence](docs/ATHENA-REPRESENTATION.md#evidence-measurement-and-decision-rules)
+
+ATHENA-RESEARCH compares bit-aligned copies, signed and mixed radices, complex addressing, constant-derived dictionaries and recovery constraints. The register includes costs that increased or stayed equal. Installed studies use the managed research queue and show their own results under ATHENA Intelligence.
