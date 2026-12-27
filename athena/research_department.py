@@ -2,9 +2,9 @@
 
 The permanent register currently coordinates database experiments and exposes
 the existing scientific methods, institutional and installer research tracks.
-Those tracks retain their independent execution and evidence stores.
+The director dispatches comparisons while each programme retains its evidence.
 """
-from . import deep_dive, memory_research, storage_research, next_phase, study_overview
+from . import deep_dive, memory_research, storage_research, study_overview
 
 DEPARTMENT = "ATHENA-RESEARCH"
 PROGRAMMES = (
@@ -35,16 +35,3 @@ PROGRAMMES = (
 def dashboard(base,pin_status=None):
     return dict(department=DEPARTMENT,programmes=list(PROGRAMMES),database=storage_research.dashboard(base),
                 memory=memory_research.dashboard(base),next_phase=study_overview.detailed(base,pin_status),deep_dives=deep_dive.dashboard(base))
-
-
-def main(session):
-    # The active technical programme has its own durable agenda and experiment
-    # lock. Other programmes are already continuously supervised by ATHENA.
-    storage_research.main(session)
-    memory_research.main(session)
-    next_phase.main(session)
-
-
-if __name__=="__main__":
-    import sys
-    main(sys.argv[1])

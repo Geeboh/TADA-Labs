@@ -12,7 +12,7 @@ import sys
 import tempfile
 import time
 
-from . import ledger as l, research, workspace as w, editions, reflection, improvement, frontier, pages, exchange, fieldwork, highlights, discoveries, extraction, relationship_lab, resilience, intelligence, instrument, experiment
+from . import ledger as l, dispatch, research, workspace as w, editions, reflection, improvement, frontier, pages, exchange, fieldwork, highlights, discoveries, extraction, relationship_lab, resilience, intelligence, instrument, experiment
 
 WORKER = Path(__file__).with_name("worker.py")
 
@@ -185,7 +185,7 @@ def prepare_ready(base, db, prepared, pending, setup):
     return None
 
 
-def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=None):
+def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=None, session=None):
     with w.exclusive(base), closing(l.initialize(base)) as db:
         engine = l.settings(db)["engine"]
         if engine != research.engine():
@@ -193,6 +193,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         frontier.check_runtime(db)
         exchange.check_runtime(db)
         l.recover(db)
+        comparisons = dispatch.Research(base,session if continuous else None)
+        comparisons.recover(db)
         if continuous:
             extraction.check_engine(db)
         if start:
@@ -201,9 +203,13 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             pages.record_session(db, continuous)
             l.event(db, "Director started")
         successes = {}
-        def observed(name, operation, *args):
+        def observed(name, operation, *args, **kwargs):
             try:
-                result = operation(*args)
+                result = operation(*args, **kwargs)
+            except dispatch.SubmissionError:
+                # Drain before recovery. The executor may already have queued the
+                # task even if creating its underlying thread raised an error.
+                raise
             except Exception as exc:
                 resilience.incident(base, name, exc)
             else:
@@ -215,6 +221,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         last_reopen = None
         count = 0
         prepared, running = {}, {}
+        study_turn = False
         pending = edition = study = publication = None
         side = relationship_lab.Service()
         from . import next_phase
@@ -222,7 +229,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         next_check = next_frontier = 0
         rendered, next_edition, previous_selection = -1, 0, None
         # Provisioning, experiments and documentation have independent lifetimes.
-        with (ThreadPoolExecutor(1) as setup, ThreadPoolExecutor(64) as workers,
+        with (comparisons, ThreadPoolExecutor(1) as setup, ThreadPoolExecutor(64) as workers,
               ThreadPoolExecutor(1) as editor, ThreadPoolExecutor(1) as analyst,
               intelligence.Observer(base, continuous) as observer):
             if ready is not None:
@@ -230,7 +237,9 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             while True:
                 if shutdown and shutdown.is_set() and l.settings(db)["mode"] != "stopped":
                     l.control(db, {"mode": "stopped"})
-                mode = l.settings(db)["mode"]
+                config = l.settings(db)
+                mode = config["mode"]
+                observed("Research progress", comparisons.flush, db, running)
                 if continuous:
                     observed("META scheduling", observer.tick, setup, mode)
                     now = time.monotonic()
@@ -293,6 +302,14 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     if (limit is not None and not all(k in prepared for k, in db.execute(
                             "SELECT lab FROM labs WHERE enabled AND NOT paused"))):
                         ready.clear()
+                    # Alternate first choice under pressure. A heavy trial waiting
+                    # for slots keeps priority as the active cohort drains.
+                    reserved = False
+                    if ready and study_turn:
+                        before = len(running)
+                        observed("Research admission", comparisons.fill, db, workers, running, config["slots"], share=True)
+                        if len(running)>before:
+                            study_turn = False
                     while ready and (limit is None or count < limit):
                         if shutil.disk_usage(base).free < 512 << 20:
                             l.control(db, {"mode": "paused"})
@@ -300,23 +317,42 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                                 l.event(db, "Paused at the 512 MiB free-space reserve")
                             break
                         try:
-                            job = l.claim(db, ready, observer.plan)
+                            job = l.claim(db, ready, observer.plan, report_wait=True)
                             successes["Assignment"] = time.time()
                         except sqlite3.OperationalError as exc:
                             if not resilience.busy(exc) or not continuous:
                                 raise
                             resilience.incident(base, "Assignment", exc)
                             break
+                        if isinstance(job,l.Reservation):
+                            reserved, study_turn = True, False
+                            comparisons.hold = f"Reserving {job.slots} slots for {job.lab} as current work finishes"
+                            break
                         if not job:
                             break
+                        study_turn = True
                         running[workers.submit(perform, prepared[job["lab"]], job, engine)] = job
                         count += 1
+                    if not reserved:
+                        observed("Research admission", comparisons.fill, db, workers, running, config["slots"])
                 if running:
                     done, _ = wait(running, timeout=0.2, return_when=FIRST_COMPLETED)
                     for future in done:
                         job = running[future]
+                        if "kind" in job:
+                            try:
+                                comparisons.complete(db,job,future)
+                            except sqlite3.OperationalError as exc:
+                                if not resilience.busy(exc):
+                                    raise
+                                resilience.incident(base,"Research result commit",exc)
+                                continue
+                            del running[future]
+                            continue
                         try:
                             l.finish(db, job, future.result())
+                            if job["number"] > frontier.OFFSET:
+                                next_frontier = 0
                             successes["Result commit"] = time.time()
                         except sqlite3.OperationalError as exc:
                             if not resilience.busy(exc):

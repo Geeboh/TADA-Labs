@@ -1,0 +1,224 @@
+"""Director-owned research claims. Trials keep their existing replay format.
+
+One SQLite writer allocates both kinds of work against the same slot budget.
+The queue stores small, bounded receipts. Raw arm reports remain private files.
+"""
+import hashlib
+import json
+import time
+
+from . import next_phase as phase, resilience, workspace as w
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS research_jobs(
+    id TEXT PRIMARY KEY, revision TEXT NOT NULL, kind TEXT NOT NULL,
+    topic TEXT NOT NULL, programme TEXT NOT NULL, title TEXT NOT NULL, metric TEXT NOT NULL,
+    question TEXT NOT NULL, recipe TEXT NOT NULL, parent TEXT REFERENCES research_jobs(id),
+    depth INTEGER NOT NULL, atlas INTEGER NOT NULL, owner TEXT, state TEXT NOT NULL DEFAULT 'queued',
+    attempts INTEGER DEFAULT 0, stamp INTEGER UNIQUE, lab_pin TEXT, started REAL, finished REAL,
+    step INTEGER DEFAULT 0, reason TEXT DEFAULT '', a REAL, b REAL, report TEXT,
+    UNIQUE(revision,kind,topic,recipe));
+CREATE INDEX IF NOT EXISTS research_order ON research_jobs(revision,state,kind,depth);
+CREATE INDEX IF NOT EXISTS research_active ON research_jobs(state) WHERE state='running';
+CREATE INDEX IF NOT EXISTS research_results ON research_jobs(revision,finished DESC);
+CREATE TABLE IF NOT EXISTS research_state(
+    revision TEXT PRIMARY KEY, peak INTEGER NOT NULL DEFAULT 0, hold TEXT DEFAULT '');
+"""
+MAX_DEPTH = 32
+MAX_PER_TOPIC = 512
+ATTEMPTS = 3
+
+
+def available(db):
+    # Read-only tools and doctor can open an earlier ledger before migration.
+    return bool(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_jobs'").fetchone())
+
+
+def occupied(db):
+    return db.execute("SELECT count(*) FROM research_jobs WHERE state='running'").fetchone()[0]
+
+
+def record_peak(db, total):
+    db.execute("UPDATE research_state SET peak=? WHERE revision=? AND peak<?", (total,w.ROOT.name,total))
+
+
+def add(db, topic, params, parent=None, *, kind="phase", spec=None):
+    depth = parent["depth"] + 1 if parent else 0
+    if depth > MAX_DEPTH:
+        return
+    recipe = json.dumps(params, sort_keys=True, separators=(",",":"), allow_nan=False)
+    if len(recipe)>2048:
+        raise ValueError("Oversize experiment recipe")
+    if kind=="phase":
+        programme,title,metric,_ = phase.TOPICS[topic]
+        owner = phase.owner_lab(topic)
+        question = title
+        if params:
+            from .investigations import describe
+            question = describe(topic,params)
+    else:
+        programme,title,metric,question = spec
+        owner = None
+    revision = w.ROOT.name
+    identity = hashlib.sha256(json.dumps([revision,kind,topic,recipe]).encode()).hexdigest()
+    job_id = "R-"+identity[:24]
+    db.execute("""INSERT INTO research_jobs(id,revision,kind,topic,programme,title,metric,question,
+        recipe,parent,depth,atlas,owner) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(revision,kind,topic,recipe) DO NOTHING""",
+        (job_id,revision,kind,topic,programme,title,metric,question,recipe,
+         parent["id"] if parent else None,depth,int(topic in phase.phase_atlas.TOPICS),owner))
+    return job_id
+
+
+@resilience.transaction
+def seed(db):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("INSERT OR IGNORE INTO research_state(revision) VALUES(?)",(w.ROOT.name,))
+        for topic in phase.TOPICS:
+            add(db,topic,{})
+
+
+def unpack(row):
+    job = dict(row)
+    job["params"] = json.loads(job.pop("recipe"))
+    job["lab_pin"] = json.loads(job["lab_pin"]) if job["lab_pin"] else None
+    return job
+
+
+def running(db):
+    return [unpack(row) for row in db.execute("SELECT * FROM research_jobs WHERE state='running'")]
+
+
+@resilience.transaction
+def claim(db, capacity, pins, *, kind="phase"):
+    """Reserve a batch in one transaction, rechecking live mode, pause and slot limits."""
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        cfg = db.execute("SELECT * FROM director").fetchone()
+        if cfg["mode"] != "running" or capacity <= 0:
+            return []
+        trial_slots = db.execute("SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
+        used = trial_slots + occupied(db)
+        count = min(capacity,cfg["slots"]-used)
+        if count < 1:
+            return []
+        paused = db.execute("SELECT paused FROM labs WHERE lab='FRA-01'").fetchone()[0]
+        jobs = []
+        candidates = db.execute("""SELECT * FROM research_jobs WHERE revision=? AND state='queued'
+             AND kind=? AND (atlas=0 OR ?=0)
+             AND (owner IS NULL OR (owner='LAB-004' AND ?) OR (owner='LAB-005' AND ?))
+             ORDER BY depth,rowid LIMIT ?""",
+             (w.ROOT.name,kind,paused,bool(pins.get("LAB-004")),bool(pins.get("LAB-005")),count)).fetchall()
+        if not candidates:
+            return []
+        # Wall time can move backwards. Keep durable report filenames unique.
+        stamp = max(time.time_ns(),db.execute("SELECT coalesce(max(stamp),0)+1 FROM research_jobs").fetchone()[0])
+        for row in candidates:
+            job = unpack(row)
+            job.update(started=time.time(),stamp=stamp,attempts=row["attempts"]+1,
+                       state="running",cost=1,seconds=cfg["seconds"],lab_pin=pins.get(row["owner"]))
+            db.execute("""UPDATE research_jobs SET state='running',attempts=?,stamp=?,started=?,
+                          lab_pin=?,step=0,reason='',finished=NULL WHERE id=?""",
+                       (job["attempts"],stamp,job["started"],json.dumps(job["lab_pin"]),job["id"]))
+            jobs.append(job)
+            stamp+=1
+        record_peak(db,used+len(jobs))
+        return jobs
+
+
+def outcome(job, row):
+    """Revalidate the exact comparison before generating or crediting descendants."""
+    from . import investigations
+    arms = row["arms"]
+    if (row.get("parent")!=job["parent"] or row.get("depth")!=job["depth"]
+            or row.get("lab_pin")!=job["lab_pin"] or row.get("claim")!=job["id"] or row.get("params")!=job["params"]
+            or row.get("topic")!=job["topic"] or row.get("revision")!=job["revision"]
+            or row.get("attempt")!=job["attempts"] or row.get("id")!=f'study-{job["stamp"]}'):
+        raise ValueError("Research claim mismatch")
+    decision = (investigations.compare(job["topic"],job["params"],arms) if job["params"]
+                else phase.compare(job["topic"],arms))
+    if "gain" not in decision or decision!=row["decision"]:
+        raise ValueError("Invalid comparison")
+    metric = job["metric"]
+    values = [a["cost"].get(metric,a["work"].get(metric)) for a in arms[:2]]
+    children = []
+    if job["atlas"] and job["depth"] < MAX_DEPTH:
+        children = investigations.children(job["topic"],job["params"],decision,arms)
+    return values,decision["reason"],children
+
+
+@resilience.transaction
+def finish(db, job, values, reason, children, report=None, *, failed=False, retry=False):
+    """One commit links each measured outcome to its novel children, losses included."""
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        state = "queued" if retry and job["attempts"]<ATTEMPTS else "failed" if failed else "done"
+        updated = db.execute("""UPDATE research_jobs SET state=?, finished=?,reason=?,a=?,b=?,
+               step=CASE WHEN ?='done' THEN 4 ELSE step END,report=?
+               WHERE id=? AND state='running' AND stamp=? AND revision=?""",
+               (state,time.time(),reason[:300],*(values or [None,None]),state,report,job["id"],job["stamp"],job["revision"]))
+        if updated.rowcount!=1:
+            raise ValueError("Duplicate or stale research receipt")
+        if state!="done" or not children:
+            return
+        remaining = MAX_PER_TOPIC-db.execute("""SELECT count(*) FROM research_jobs WHERE
+                   revision=? AND topic=? AND depth>0""",(job["revision"],job["topic"])).fetchone()[0]
+        for params in children:
+            if remaining<=0:
+                break
+            before=db.total_changes
+            add(db,job["topic"],params,job)
+            remaining-=db.total_changes-before
+
+
+@resilience.transaction
+def progress(db, changes, hold):
+    with db:
+        db.executemany("UPDATE research_jobs SET step=? WHERE id=? AND state='running' AND stamp=?",changes)
+        db.execute("UPDATE research_state SET hold=? WHERE revision=? AND hold<>?",(hold,w.ROOT.name,hold))
+
+
+def display(row):
+    job=unpack(row)
+    job.pop("lab_pin",None)
+    a,b=job.pop("a"),job.pop("b")
+    job.update(total=4,cost=int(job["state"]=="running"),values=[a,b] if a is not None else None)
+    return job
+
+
+def summary(db, *, details=True):
+    revision = w.ROOT.name
+    if not available(db):
+        return {}
+    state = db.execute("SELECT peak,hold FROM research_state WHERE revision=?",(revision,)).fetchone()
+    if not state:
+        return {}
+    data=dict(state, revision=revision, queued=0,running=0,done=0,failed=0,followups=0,
+              atlas_queued=0,atlas_running=0)
+    for status,count,children,atlas in db.execute("""SELECT state,count(*),sum(depth>0),sum(atlas)
+            FROM research_jobs WHERE revision=? GROUP BY state""",(revision,)):
+        data[status]=count
+        data["followups"]+=children
+        if status in ("queued","running"):
+            data["atlas_"+status]=atlas
+    data["slots"]=data["running"]
+    if not details:
+        return data
+    def items(where):
+        return [display(row) for row in db.execute("SELECT * FROM research_jobs WHERE revision=? AND "+where,(revision,))]
+    data["active"]=items("state='running' ORDER BY started")
+    data["upcoming"]=items("state='queued' ORDER BY depth,rowid LIMIT 64")
+    data["recent"]=items("state IN ('done','failed') ORDER BY finished DESC LIMIT 32")
+    data["topics"]=items("kind='phase' AND depth=0 ORDER BY rowid")
+    return data
+
+
+@resilience.transaction
+def refresh(db):
+    """Recheck each root daily. Preserve raw evidence and deduplicate all descendants."""
+    with db:
+        db.execute("""UPDATE research_jobs SET state='queued',attempts=0,step=0,reason='Daily recheck',
+                      started=NULL,finished=NULL,a=NULL,b=NULL,report=NULL
+                      WHERE revision=? AND kind='phase' AND depth=0 AND state IN ('done','failed')
+                      AND finished <= ?""",(w.ROOT.name,time.time()-86400))

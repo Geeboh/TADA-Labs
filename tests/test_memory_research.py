@@ -119,11 +119,10 @@ class MemoryResearch(unittest.TestCase):
                 m.main("fixture")
                 call.assert_not_called()
 
-    def test_department_includes_separate_study(self):
-        with patch.object(research_department.storage_research,"main") as storage,patch.object(m,"main") as memory:
-            research_department.main("fixture")
-            storage.assert_called_once_with("fixture")
-            memory.assert_called_once_with("fixture")
+    def test_department_keeps_memory_evidence(self):
+        with patch.object(m,"dashboard",return_value={"studies":["fixture"]}) as memory:
+            self.assertEqual(research_department.dashboard(self.base)["memory"]["studies"],["fixture"])
+            memory.assert_called_once_with(self.base)
 
 
 if __name__=="__main__":

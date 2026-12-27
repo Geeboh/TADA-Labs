@@ -128,6 +128,11 @@ def _health(db, base):
              "Stopped" if mode == "stopped" else "Running" if active else "Interrupted")
     counts = dict(db.execute("SELECT state,count(*) FROM trials GROUP BY state"))
     used = db.execute("SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
+    from . import work_queue
+    technical = work_queue.summary(db,details=False)
+    used += technical.get("slots",0)
+    for key in ("queued","running","done","failed"):
+        counts[key] = counts.get(key,0)+technical.get(key,0)
     lessons = reflection.report(db)
     version = db.execute("SELECT max(version) FROM policies").fetchone()[0]
     runs = [dict(r) for r in db.execute("""SELECT time,trigger,decision,reason,version

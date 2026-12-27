@@ -69,23 +69,17 @@ class ResearchDepartmentTests(unittest.TestCase):
         self.assertEqual(result["agenda"][0]["score"],before["score"])
         self.assertNotIn(handoff,result["agenda"][0]["research_evidence"])
 
-    def test_session_and_benchmark_isolation(self):
+    def test_scheduler_no_longer_starts_a_second_research_process(self):
         with (patch.object(workspace,"ROOT",self.base/"versions"/("a"*40)),
               patch.object(maintenance.subprocess,"Popen") as spawn):
-            spawn.return_value.poll.return_value=None
-            self.scheduler.research_tick()
-            self.assertEqual(spawn.call_args.args[0][-2:],["athena.research_department",self.scheduler.session])
+            self.assertFalse(hasattr(self.scheduler,"research_tick"))
+            self.assertFalse(hasattr(r,"main"))
             self.scheduler.qualification_tick()
-            spawn.assert_called_once()
-            spawn.return_value.poll.return_value=0
-            self.scheduler.qualification_tick()
-            self.assertEqual(spawn.call_count,2)
-            self.scheduler.storage_due=0
+            self.assertEqual(spawn.call_args.args[0][-2:],["athena.qualification_study",self.scheduler.session])
+            self.scheduler.qualification_due=0
             spawn.return_value.poll.return_value=None
-            self.scheduler.research_tick()
-            self.assertEqual(spawn.call_count,2)
+            self.scheduler.qualification_tick()
             spawn.return_value.poll.return_value=0
             (self.base/"updates.off").touch()
-            self.scheduler.storage_due=0
-            self.scheduler.research_tick()
-            self.assertEqual(spawn.call_count,2)
+            self.scheduler.qualification_tick()
+            spawn.assert_called_once()

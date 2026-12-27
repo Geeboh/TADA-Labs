@@ -126,12 +126,74 @@ class FrontierTests(unittest.TestCase):
         self.assertEqual(result["decision"], "declined")
         self.assertEqual(frontier.report(self.db)["declined"], 1)
         self.assertEqual(self.db.execute("SELECT count(*) FROM trials WHERE state='queued'").fetchone()[0], 0)
-        self.assertIsNone(frontier.commission(self.db))
-        with self.db:
-            self.db.execute("UPDATE trials SET finished=1 WHERE id=?", (job["id"],))
+        self.assertTrue(result["measurements"])
         self.assertEqual(frontier.commission(self.db), "METHODS-100002")
         retry = ledger.claim(self.db, {"METHODS"})
         self.assertEqual(set(retry["method"]["seen"]), {r["signature"] for r in result["measurements"]})
+
+    def test_failed_or_empty_search_does_not_spin(self):
+        self.exhaust()
+        for generation in (1, 2):
+            self.assertTrue(frontier.commission(self.db))
+            job = ledger.claim(self.db, {"METHODS"})
+            if generation == 1:
+                ledger.fail(self.db, job, RuntimeError("probe unavailable"))
+            else:
+                with patch.object(methods.synthesis, "invent", return_value=[]):
+                    result = methods.run("METHODS", job["number"], job["method"])
+                    ledger.finish(self.db, job, result)
+            self.assertIsNone(frontier.commission(self.db))
+            with self.assertRaisesRegex(ValueError, "Retry pending"):
+                frontier.commission(self.db, early=True)
+            with self.db:
+                self.db.execute("UPDATE trials SET finished=1 WHERE id=?", (job["id"],))
+        self.assertTrue(frontier.commission(self.db))
+
+    def test_overlap_freezes_scores_and_bounds_recipient_backlog(self):
+        self.exhaust()
+        ledger.control(self.db, {"slots": 4, "seconds": 30})
+        ledger.control(self.db, {"lab": "LAB-001", "cap": 1, "paused": False})
+        frontier.commission(self.db)
+        first = ledger.claim(self.db, {"METHODS"})
+        ledger.finish(self.db, first, methods.run("METHODS", first["number"], first["method"]))
+        check = ledger.claim(self.db, {"LAB-001"})
+        with self.assertRaisesRegex(ValueError, "recipient"):
+            frontier.commission(self.db, early=True)
+        self.assertEqual(frontier.commission(self.db), "METHODS-100002")
+        self.assertIsNone(frontier.commission(self.db))
+        second = ledger.claim(self.db, {"METHODS"})
+        self.assertIsNone(frontier.commission(self.db))
+        self.assertEqual(second["method"]["parents"][0]["wins"], 0)
+        ledger.finish(self.db, second, methods.run("METHODS", second["number"], second["method"]))
+        self.assertIn("LAB-001", frontier.report(self.db)["status"])
+        self.assertIsNone(frontier.commission(self.db))
+        ledger.finish(self.db, check, methods.run(check["lab"], check["number"], check["method"]))
+        self.assertTrue(frontier.commission(self.db))
+        # Later transfer outcomes and newly installed signatures cannot change
+        # the parent ranking or probe set recorded at the time of commission.
+        self.assertEqual(frontier.inputs(self.db, "METHODS", second["number"]), second["method"])
+        director.replay(self.db, second["id"])
+        director.replay(self.db, check["id"])
+
+    def test_paused_or_blocked_queues_are_deferred_but_not_unbounded(self):
+        self.exhaust()
+        with self.db:
+            for lab in ("LAB-001", "LAB-003"):
+                ledger.propose(self.db, lab, 9, None, "deferred case", 1)
+            self.db.execute("UPDATE labs SET paused=1 WHERE lab='LAB-001'")
+            self.db.execute("UPDATE labs SET blocked='offline' WHERE lab='LAB-003'")
+        self.assertTrue(frontier.commission(self.db))
+        first = ledger.claim(self.db, {"METHODS"})
+        ledger.finish(self.db, first, methods.run("METHODS", first["number"], first["method"]))
+        with patch.object(frontier, "HELD_LIMIT", 1):
+            self.assertIsNone(frontier.commission(self.db))
+        with self.db:
+            self.db.execute("UPDATE labs SET paused=1 WHERE lab='FRA-01'")
+        self.assertIsNone(frontier.commission(self.db))
+        with self.db:
+            self.db.execute("UPDATE labs SET paused=0 WHERE lab='FRA-01'")
+        self.assertTrue(frontier.commission(self.db))
+        self.assertIsNone(ledger.claim(self.db, {"LAB-001", "LAB-003"}))
 
     def test_parallel_search_once_every_builtin_protocol_has_evidence(self):
         self.exhaust()
@@ -157,9 +219,10 @@ class FrontierTests(unittest.TestCase):
         with self.db:
             self.db.execute("UPDATE trials SET state='done' WHERE id='FRA-01-00001'")
         self.assertTrue(frontier.commission(self.db))
-        self.assertIsNotNone(ledger.claim(self.db, {"METHODS"}))
+        job = ledger.claim(self.db, {"METHODS"})
         self.assertIsNotNone(ledger.claim(self.db, {"LAB-001"}))
-        self.assertFalse(frontier._saturated(self.db))
+        ledger.finish(self.db, job, methods.run("METHODS", job["number"], job["method"]))
+        self.assertTrue(frontier.commission(self.db))
 
     def test_replay_gate_and_installation_are_atomic(self):
         frontier.commission(self.db, early=True)

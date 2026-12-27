@@ -1,4 +1,4 @@
-"""Read-only view of technical research, independent of science worker slots."""
+"""Read-only evidence view for earlier clients of the unified director."""
 import math
 import time
 
@@ -117,24 +117,19 @@ def overview(base):
                    next_title="", latest={}, wait_seconds=0, deferred="")
     folder = base/"next-phase-research"
     try:
-        now, previous, current, summary["progress"] = _snapshot(base)
+        now, _, current, summary["progress"] = _snapshot(base)
         summary["atlas"] = _atlas(current)
         if current:
             last = next(iter(current.values()))
             summary["latest"] = dict(topic=last["topic"], time=last["time"])
 
-        # Preserve the cross-release cooldown. Ask the real scheduler which
-        # topic wins when it expires. Only look at daily repeats if none wins.
-        ready = max(now, previous + 300) if previous >= 0 else now
-        topic = phase.due(base, ready)
+        # Project the daily root rotation without the retired serial runner's delay.
+        eligible = [k for k in phase.TOPICS if not phase.owner_lab(k) or phase.pin(base,phase.owner_lab(k))]
+        topic = next((k for k in eligible if k not in current),None)
+        ready = now
         if topic is None:
-            pins = {lab for lab in ("LAB-004", "LAB-005") if phase.pin(base, lab)}
-            eligible = [k for k in phase.TOPICS if phase.owner_lab(k) in pins | {None}]
-            if not all(k in current for k in eligible):
-                # A study or pin changed between the snapshot and due().
-                raise ValueError("Study state changed")
-            ready = max(ready, min(current[k]["time"] for k in eligible) + 86400)
-            topic = phase.due(base, ready)
+            topic = min(eligible,key=lambda k:current[k]["time"])
+            ready = max(now,current[topic]["time"]+86400)
         summary.update(next_topic=topic, next_title=phase.TOPICS[topic][1] if topic else "",
                        wait_seconds=math.ceil(ready-now))
         if topic and ready == now and not summary["progress"]:

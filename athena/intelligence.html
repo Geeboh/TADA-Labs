@@ -630,22 +630,22 @@ function deepDives(root,d){
 function representationPanel(root,n){
   const atlas=(n.agenda||[]).filter(r=>r.atlas);
   if(atlas.length){
-    const activeAtlas=atlas.find(r=>r.topic===n.progress?.topic);
-    const remaining=atlas.filter(r=>r.status==="Queued");
     root.append(panel("FRA-01 · Representation experiments and URO pilots",
-      note(activeAtlas?"Last reported "+activeAtlas.topic+" · arm "+num(n.progress.step)+" of 4":
-        remaining.length?"First unattempted representation study · "+remaining[0].topic+
-          ". The queue shares time with other programmes. The two DATA restart studies take priority.":
-          "All representation topics have an attempt. Check incomplete comparisons before drawing conclusions."),
-      note("Automatic studies require an active managed session, updates enabled, resource headroom and a free qualification slot. The technical queue waits at least five minutes between comparisons."),
+      anchor("/#studies","See live progress, follow-ups and the shared queue →"),
       anchor("https://github.com/Geeboh/TADA-Labs/blob/main/docs/ATHENA-REPRESENTATION.md","Read the public methods, counterexamples and replay guide"),
       anchor("https://github.com/Geeboh/TADA-Labs/blob/main/docs/ATHENA-URO.md","Universal Representational Optimisation · pilots and follow-ups"),
-      note("Current version · "+atlas.filter(r=>r.values).length+" of "+atlas.length+" comparisons complete. Lower means less of the named cost on this synthetic fixture. Equal and higher costs are retained."),
+      note("Current version · "+atlas.filter(r=>r.values).length+" of "+atlas.length+" initial comparisons complete. Lower means less of the named cost on this synthetic fixture. Equal and higher costs are retained."),
       table("Representation comparisons",["ID","Question","Metric","Control","Candidate","Outcome"],
         atlas.map(r=>[r.topic,r.title,({Bs:"bytes",touched:"logical visits",undetected:"silent flips",unrecovered:"failed recoveries",compute:"reductions"})[r.metric]||r.metric,
-          num(r.values?.[0]),num(r.values?.[1]),r===activeAtlas?"Progress reported":r.status]),[1,5])));
+          num(r.values?.[0]),num(r.values?.[1]),evidenceStatus(r)]),[1,5])));
   }
   return atlas;
+}
+function evidenceStatus(item){
+  // These history scans describe reports. Only the director knows what is queued.
+  return item.status==="Queued" ? "Awaiting evidence" :
+    item.status==="Adapter research queued" ? "Adapter required" :
+    item.status==="Running" ? "Progress reported" : item.status;
 }
 function comparisonPanel(root,ns,key){
   if(ns.length){
@@ -693,19 +693,17 @@ function representationView(root){
 function departmentResearchView(root){
   const d=data.research_department||{},b=d.database||{},agenda=b.agenda||[],studies=(b.studies||[]).slice().reverse();
   root.append(panel("ATHENA-RESEARCH",note("Technical and scientific methodology research. Engineering qualifies and implements source changes separately."),
+    anchor("/#studies","See live workers, queue and follow-ups →"),
     anchor("#representations","Open FRA-01 representation studies →"),
     metrics([["Programmes",num((d.programmes||[]).length)],["Database research questions",num(agenda.length)],
       ["Recent studies",num(studies.length)],["Recent supported comparisons",num(studies.filter(s=>s.decision?.supported).length)]]),
     table("Research programme register",["Programme","Responsible department","Purpose"],
       (d.programmes||[]).map(r=>[anchor(r.link,r.title),r.owner,r.purpose]),[0,2])),
     panel("Database research agenda",
-      b.sprint?note("Contention campaign · "+num((b.sprint.attempted||[]).length)+" / "+num(b.sprint.total)+" attempted"
-        +(b.sprint.mode?" · "+b.sprint.mode:"")+(b.sprint.reason?" · "+b.sprint.reason:"")
-        +(b.sprint.next_at?" · Next eligible "+stamp(b.sprint.next_at):"")):null,
+      b.sprint?note("Contention campaign · "+num((b.sprint.attempted||[]).length)+" / "+num(b.sprint.total)+" attempted"):null,
       b.sprint?.pressure?note("Recent contention · "+num(b.sprint.pressure.samples)+" affected samples · "+num(b.sprint.pressure.episodes)+" episodes (unknown if unavailable)"):null,
-      b.progress?.topic?note("Current study · "+b.progress.topic+" · "+num(b.progress.step)+" / "+num(b.progress.total)+" · "+stamp(b.progress.time)+" UTC"):null,
       table("Technical research questions",["Question","Status","Hypothesis","Latest","Decision"],
-        agenda.map(r=>[r.title,r.status,r.hypothesis,stamp(r.latest),r.reason||"Awaiting evidence"]),[0,2,4])));
+        agenda.map(r=>[r.title,evidenceStatus(r),r.hypothesis,stamp(r.latest),r.reason||"Awaiting evidence"]),[0,2,4])));
   if(studies.length){
     const picker=select("databaseStudy","Study",studies.map((s,i)=>[String(i),stamp(s.time)+" · "+s.topic]));
     const item=studies[Number(choice.databaseStudy)]||studies[0],arms=item.arms||[];
@@ -721,9 +719,8 @@ function departmentResearchView(root){
   const m=d.memory||{},ms=(m.studies||[]).slice().reverse();
   root.append(panel("STD-MFE-01 · Adaptive memory-first execution",
     note("Measured temporary workloads only. Resource headroom, evidence equivalence and matched elapsed/CPU/RSS gates are mandatory."),
-    m.progress?.topic?note("Current study · "+m.progress.topic+" · "+num(m.progress.step)+" / "+num(m.progress.total)):null,
     table("Memory-first research agenda",["Question","Status","Hypothesis","Latest","Decision"],
-      (m.agenda||[]).map(r=>[r.title,r.status,r.hypothesis,stamp(r.latest),r.reason]),[0,2,4])));
+      (m.agenda||[]).map(r=>[r.title,evidenceStatus(r),r.hypothesis,stamp(r.latest),r.reason]),[0,2,4])));
   if(ms.length){
     const picker=select("memoryStudy","Memory-first study",ms.map((s,i)=>[String(i),stamp(s.time)+" · "+s.topic]));
     const item=ms[Number(choice.memoryStudy)]||ms[0],arms=item.arms||[];
@@ -742,9 +739,8 @@ function departmentResearchView(root){
     note("Computational elimination, adaptive storage, knowledge reuse, emergent resilience and resource arbitrage. Exact synthetic comparisons; no production changes."),
     n.lab_pin?.revision?note("LAB-004 · "+(n.branch_status||"—")+" · "+n.lab_pin.branch+" · "+n.lab_pin.revision+" · checked "+stamp(n.lab_pins?.["LAB-004"]?.verified_at)):note("LAB-004 · awaiting guarded worktree"),
     n.lab_pins?.["LAB-005"]?.pin?.revision?note("LAB-005 · "+n.lab_pins["LAB-005"].status+" · "+n.lab_pins["LAB-005"].pin.branch+" · "+n.lab_pins["LAB-005"].pin.revision+" · checked "+stamp(n.lab_pins["LAB-005"].verified_at)):note("LAB-005 · awaiting guarded offline worktree"),
-    n.progress?.topic?note("Current study · "+n.progress.topic+" · "+num(n.progress.step)+" / "+num(n.progress.total)):null,
     table("Research agenda",["Programme","Question","Status","Last study","Decision"],
-      (n.agenda||[]).map(r=>[r.programme,r.title,r.status,stamp(r.latest),r.reason||"Awaiting evidence"]),[1,4])));
+      (n.agenda||[]).map(r=>[r.programme,r.title,evidenceStatus(r),stamp(r.latest),r.reason||"Awaiting evidence"]),[1,4])));
   representationPanel(root,n);
   comparisonPanel(root,ns,"phaseStudy");
   root.append(panel("Knowledge reuse contracts",note("Advisory evidence only; receiving projects must validate the applicability and qualify changes."),
@@ -859,7 +855,7 @@ function refresh(payload){
   totals=historyData.totals||{};labs=historyData.labs||[];
   $("summary").hidden=false;
   $("summary").replaceChildren(row(el("span","tag","Director · "+(health.state||"Awaiting status")),el("span","hint",num(health.workers)+" workers · "+num(health.busy)+" / "+num(health.slots)+" slots"+(health.outstanding?" · "+num(health.outstanding)+" claims awaiting recovery":""))),
-    metrics([["Completed trials",num(health.done??totals.done)],["Queued",num(health.queued)],["Negative share",pct(frac(totals.negative,totals.done))],["Cross-lab trials",num(totals.transfers)],["Dead ends",num(totals.dead_ends)],["Open incidents",num(health.open)]]));
+    metrics([["Completed jobs",num(health.done??totals.done)],["Queued",num(health.queued)],["Negative share",pct(frac(totals.negative,totals.done))],["Cross-lab trials",num(totals.transfers)],["Dead ends",num(totals.dead_ends)],["Open incidents",num(health.open)]]));
   draw();
 }
 let fetching=false;

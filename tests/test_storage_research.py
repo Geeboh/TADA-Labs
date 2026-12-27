@@ -103,15 +103,15 @@ class StorageResearch(unittest.TestCase):
         self.assertEqual(result["rows"],s.NEW)
         self.assertEqual(result["digest"],s._fingerprint(s._fixture(i) for i in range(s.HISTORICAL+s.NEW)))
 
-    def test_sprint_research_cooldown_and_durable_campaign(self):
+    def test_consecutive_sprint_and_durable_campaign(self):
         now=10*s.DAY
         folder=w.private(self.base,"storage-research")
         self.assertEqual(s.plan(self.base,now)["topic"],"writers")
         for i,topic in enumerate(s.SPRINT):
             self.assertEqual(s.plan(self.base,now)["topic"],topic)
-            maintenance.write(folder,f"study-{100+i}.json",json.dumps(dict(topic=topic,time=now,campaign=s.CAMPAIGN)))
-            self.assertIsNone(s.plan(self.base,now+1)["topic"])
-            now+=s.COOLDOWN
+            maintenance.write(folder,f"study-{100+i}.json",json.dumps(dict(topic=topic,time=now,mode="sprint",campaign=s.CAMPAIGN)))
+            self.assertEqual(s.plan(self.base,now+1)["topic"],s.SPRINT[i+1] if i+1<len(s.SPRINT) else s.due(self.base,now+1))
+            now+=1
         maintenance.write(folder,"campaign.json",json.dumps(dict(campaign=s.CAMPAIGN,attempted=list(s.SPRINT))))
         for path in folder.glob("study-*.json"):
             path.unlink()
