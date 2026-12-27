@@ -2,11 +2,13 @@
 """Install from an existing Geeboh/TADA-Labs checkout. No checkout or system Python changes."""
 import argparse
 import fcntl
+import json
 import os
 from pathlib import Path
 import re
 import socket
 import sqlite3
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -52,6 +54,61 @@ def check_origin(root):
         raise ValueError("Run inside the Geeboh/TADA-Labs checkout")
 
 
+def qualify_stage(root, versions, stage, checks):
+    environment = dict(ENV, TMPDIR=str(stage))
+    for key in ("ATHENA_QUALIFICATION_REPORT", "ATHENA_QUALIFICATION_HISTORY"):
+        environment.pop(key, None)
+    # Only the canonical installation may append operational history.
+    history = None
+    if (versions == root/".runtime"/"athena"/"versions"
+            and checks == ["athena.qualification"]):
+        try:
+            history = folder(versions.parent, "qualification-history")
+            prior = sorted(history.glob("install-*.json"), reverse=True)
+            if prior and prior[0].is_file() and not prior[0].is_symlink():
+                environment["ATHENA_QUALIFICATION_HISTORY"] = str(prior[0])
+            lesson = history/"policy.json"
+            if lesson.is_file() and not lesson.is_symlink() and lesson.stat().st_size < 4096:
+                policy = json.loads(lesson.read_text())
+                if time.time()-604800 < policy["time"] <= time.time():
+                    if type(policy["workers"]) is int and 1 <= policy["workers"] <= 1024:
+                        environment.setdefault("ATHENA_QUALIFICATION_WORKERS",str(policy["workers"]))
+                    if policy["tmpfs"] in ("disk","auto","ram"):
+                        environment.setdefault("ATHENA_QUALIFICATION_TMPFS",policy["tmpfs"])
+        except (OSError,ValueError,TypeError,KeyError) as exc:
+            print("Qualification history unavailable",type(exc).__name__,flush=True)
+        environment.setdefault("ATHENA_QUALIFICATION_TMPFS","auto")
+    if history is None:
+        subprocess.run([sys.executable,"-B","-S","-m",*checks],cwd=stage,env=environment,
+                       check=True,timeout=1800)
+        return
+    # The runner writes outside the immutable staged revision. A failed check
+    # is still recorded, but neither timing nor report availability can pass it.
+    try:
+        scratch = tempfile.TemporaryDirectory(dir=history)
+    except OSError:
+        subprocess.run([sys.executable,"-B","-S","-m",*checks],cwd=stage,env=environment,
+                       check=True,timeout=1800)
+        return
+    with scratch as run:
+        report = Path(run)/"report.json"
+        environment["ATHENA_QUALIFICATION_REPORT"] = str(report)
+        started = time.time()
+        try:
+            subprocess.run([sys.executable,"-B","-S","-m",*checks],cwd=stage,env=environment,
+                           check=True,timeout=1800)
+        finally:
+            try:
+                if report.is_file() and not report.is_symlink() and report.stat().st_size <= 2**20:
+                    report.replace(history/f"install-{time.time_ns()}-{secrets.token_hex(4)}.json")
+                else:
+                    # Older runners do not emit structured reports. Do not
+                    # invent per-test metrics or a successful qualification.
+                    print(f"Qualification telemetry unavailable after {time.time()-started:.1f}s",flush=True)
+            except OSError as exc:
+                print("Qualification telemetry not retained",type(exc).__name__,flush=True)
+
+
 def materialize(root, versions, ref):
     sha = git(root, "rev-parse", "--verify", ref + "^{commit}")
     path = versions / sha
@@ -88,8 +145,7 @@ def materialize(root, versions, ref):
             raise ValueError("Missing director tests")
         checks = (["athena.qualification"] if (stage/"athena/qualification.py").is_file()
                   else ["unittest", "discover", "-s", "tests", "-v"])
-        subprocess.run([sys.executable, "-B", "-S", "-m", *checks],
-                       cwd=stage, env=dict(ENV, TMPDIR=str(stage)), check=True, timeout=1800)
+        qualify_stage(root, versions, stage, checks)
         if path.is_symlink():
             raise ValueError("Linked runtime")
         if path.exists():

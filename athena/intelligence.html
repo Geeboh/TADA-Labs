@@ -546,6 +546,21 @@ function engineeringView(root){
     panel("Investigation priorities",note("Recurring and widespread failures receive more investigation. A shared symptom can justify testing a common cause. It cannot prove one."),
       table("Investigation priorities",["Priority","Level","Department","Symptom","Episodes","Attempts","Latest","Hypothesis"],
         agenda.map(r=>[num(r.score),num(r.level),r.lab,r.kind,num(r.episodes),num(r.attempts),stamp(r.latest),r.hypothesis]),[2,3,7])));
+  const q=data.qualification||{},p=q.policy||{},runs=q.installs||[],study=q.studies||[];
+  const install=panel("Installer qualification",
+    note("Every staged revision runs all required checks. Timing history stays on this host."),
+    q.progress?.step?note("Study "+num(q.progress.step)+" / 4 · "+q.progress.storage+" · updated "+stamp(q.progress.time)+" UTC"):null,
+    metrics([["Latest wall time",runs.length?val(runs.at(-1).elapsed," s"):"—"],
+             ["Latest workers",runs.length?num(runs.at(-1).workers):"—"],
+             ["Test storage",runs.length?runs.at(-1).storage:"—"],
+             ["Qualified resource cap",p.workers?num(p.workers):"Automatic"]]));
+  root.append(install);
+  lineChart(install,"qualification",runs,[["elapsed","Qualification seconds",colors[0]]],["elapsed"]);
+  install.append(table("Slowest checks in latest installation",["Test","Wall (s)","CPU (s)","Physical read","Physical write","Result"],
+    (q.slow||[]).map(t=>[t.id,num(t.wall,2),num(t.cpu,2),num(t.read_bytes),num(t.write_bytes),t.outcome]),[0]),
+    table("Installer A/B studies",["Date","Revision","A mean (s)","B mean (s)","Adopted","Decision"],
+    study.map(s=>[stamp(s.time),commit(s.revision),num(s.decision?.baseline,2),num(s.decision?.candidate,2),
+      onOff(s.decision?.adopted),s.decision?.reason||"Pending"]),[5]));
   if(work.length){
     const list=select("engineeringRun","Investigation",work.map(r=>[String(r.id),[stamp(r.created),r.lab,r.kind,"Attempt "+num(r.attempt)].join(" · ")]));
     const item=work.find(r=>String(r.id)===choice.engineeringRun)||work[0];
