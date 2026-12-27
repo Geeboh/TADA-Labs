@@ -9,6 +9,7 @@ import secrets
 import shutil
 import sqlite3
 import stat
+import sys
 from threading import Lock
 
 from . import ledger, network, workspace
@@ -185,7 +186,13 @@ def server(base: Path, port: int, start_callback, *, lan=None):
                 return self.reply(503, error="Control failed. Check director status.")
             self.reply(200, ok=True)
 
-    return ThreadingHTTPServer((address, port), Dashboard)
+    class Server(ThreadingHTTPServer):
+        def handle_error(self, request, client_address):
+            if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+                return
+            super().handle_error(request, client_address)
+
+    return Server((address, port), Dashboard)
 
 
 def serve(base: Path, port: int, start_callback, *, lan=None):

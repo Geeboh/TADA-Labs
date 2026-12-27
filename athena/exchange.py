@@ -2,6 +2,7 @@
 import json
 import time
 
+from . import resilience
 from . import fieldwork, interests, research as r, science, highlights, rules
 
 SCHEMA = """
@@ -132,6 +133,7 @@ def _transfer(db, recipient):
                    (recipient, reason, rows["source"], target, time.time()))
 
 
+@resilience.transaction
 def advance(db):
     """One new field per pass. Keep setup independent from active assignments."""
     with db:

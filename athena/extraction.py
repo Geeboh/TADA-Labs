@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 
+from . import resilience
 from . import extractors, research, science, workspace
 
 LAB = "EXTRACTION"
@@ -65,6 +66,7 @@ def initialize(db):
                       SELECT id,lab,number,review FROM trials WHERE state='done' ORDER BY rowid""")
 
 
+@resilience.transaction
 def check_engine(db):
     """When the interpreter changes, keep the audit and requalify from scratch."""
     with db:
@@ -112,6 +114,7 @@ def high_water(db):
     return db.execute("SELECT coalesce(max(seq),0) FROM extraction_sources").fetchone()[0]
 
 
+@resilience.transaction
 def scan(db, batch=BATCH):
     """Scan the oldest pending range once for all detectors sharing that position.
 

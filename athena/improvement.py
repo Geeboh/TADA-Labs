@@ -3,6 +3,7 @@ from contextlib import closing
 import json
 import time
 
+from . import resilience
 from . import calibration, performance, workspace as w
 from .research import dump, digest
 
@@ -36,6 +37,7 @@ def reserve(db, lab, weight):
     return value
 
 
+@resilience.transaction
 def due(db):
     previous = db.execute("SELECT time,decision,incidents,sample FROM improvements ORDER BY rowid DESC LIMIT 1").fetchone()
     if previous and previous["decision"] == "running":
@@ -48,7 +50,7 @@ def due(db):
     if previous and previous["decision"] == "blocked" and time.time()-previous["time"] < 60:
         return None
     if incidents > prior and db.execute("""SELECT 1 FROM lessons WHERE rowid>? AND status='open'
-             AND kind IN ('Timeout','Integrity or identity','Interrupted')""", (prior,)).fetchone():
+             AND kind IN ('Timeout','Integrity or identity','Interrupted','Database contention','Department error')""", (prior,)).fetchone():
         trigger = "New unresolved operational incident"
     elif (queue >= 64 and delta >= 96) or (previous and previous["decision"] == "blocked"):
         trigger = f"Backlog of {queue} trials"
@@ -69,6 +71,7 @@ def due(db):
                           (time.time(), trigger, policy(db)[0], sample, incidents)).lastrowid
 
 
+@resilience.transaction
 def assess(db, run_id, sha):
     version, current = policy(db)
     # Never re-activate a rolled-back change on the same observations.

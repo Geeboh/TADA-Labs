@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 
+from . import resilience
 from . import extraction as x, extractors, ledger, methods, research, science, workspace
 
 WORKER = Path(__file__).with_name("extraction_worker.py")
@@ -112,6 +113,7 @@ def _check_tree(tree, pin):
         raise ValueError("extraction lab moved")
 
 
+@resilience.transaction
 def study(db, tree, revision):
     """A worker never sees validation inputs. Admission and a fresh cursor commit together."""
     if not x.running(db):

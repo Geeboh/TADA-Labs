@@ -9,8 +9,9 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
-from . import advisory, director, ledger, research, web, workspace, frontier, pages, maintenance, exchange
+from . import advisory, director, ledger, research, web, workspace, frontier, pages, maintenance, exchange, resilience
 
 
 def show(data):
@@ -80,66 +81,101 @@ def dashboard(base, args, shutdown):
     ready = threading.Event()
     scheduler = None
 
-    def background(supervisor):
+    launch_lock = threading.Lock()
+
+    def supervise():
+        delay = 1
+        while not shutdown.is_set() and not (args.managed and (base / "shutdown").exists()):
+            started = time.monotonic()
+            try:
+                director.run(base, continuous=True, start=False, shutdown=shutdown, ready=ready)
+                return
+            except Exception as exc:
+                resilience.incident(base, "Director", exc)
+                if time.monotonic() - started >= 60:
+                    delay = 1
+                if shutdown.wait(delay):
+                    return
+                delay = min(delay * 2, 60)
+                try:
+                    with closing(ledger.connect(base)) as db:
+                        if ledger.settings(db)["mode"] == "stopped":
+                            return
+                except sqlite3.Error as exc:
+                    resilience.incident(base, "Director restart", exc)
+                if workspace.active(base):
+                    return
+
+    def background():
+        nonlocal scheduler
         try:
-            director.run(base, continuous=True, start=False, shutdown=shutdown, ready=ready)
-        except (ValueError, RuntimeError, OSError, sqlite3.Error) as exc:
-            with closing(ledger.connect(base)) as db, db:
-                ledger.event(db, f"Director error · {exc}")
+            supervise()
         finally:
-            if supervisor:
-                supervisor.close()
+            with launch_lock:
+                if scheduler:
+                    try:
+                        scheduler.close()
+                    except OSError as exc:
+                        resilience.incident(base, "Updater scheduling", exc)
+                    scheduler = None
 
     def launch():
         nonlocal scheduler
-        if not any(t.is_alive() for t in threads):
-            if args.managed and args.start:
-                try:
-                    scheduler = maintenance.Scheduler(base)
-                except OSError:
-                    scheduler = None
-                    print("Could not schedule updates for this session", flush=True)
-            thread = threading.Thread(target=background, args=(scheduler,))
-            threads[:] = [thread]
-            thread.start()
+        with launch_lock:
+            if not any(t.is_alive() for t in threads) and not workspace.active(base):
+                if args.managed and args.start and scheduler is None:
+                    try:
+                        scheduler = maintenance.Scheduler(base)
+                    except OSError as exc:
+                        resilience.incident(base, "Updater scheduling", exc)
+                ready.clear()
+                thread = threading.Thread(target=background)
+                threads[:] = [thread]
+                thread.start()
 
     endpoint = base / "dashboard.url"
     endpoint.unlink(missing_ok=True)
     with web.server(base, args.port, launch, lan=args.lan) as httpd:
-        if args.handover and workspace.active(base):
-            raise RuntimeError("A separate director owns this ledger")
-        if not workspace.active(base):
-            director.render(base)
-        if args.start:
-            with closing(ledger.connect(base)) as db:
-                ledger.control(db, {"mode": "running"})
-            if not workspace.active(base):
-                launch()
-            if args.handover:
-                while not ready.wait(.1):
-                    if shutdown.is_set() or not any(t.is_alive() for t in threads):
-                        raise RuntimeError("Director did not start")
-        address = web.url(httpd)
-        with tempfile.TemporaryDirectory(dir=base) as tmp:
-            record = Path(tmp) / "url"
-            record.write_text(address + "\n", encoding="ascii")
-            record.replace(endpoint)
-        if args.lan:
-            print("LAN dashboard · Full control without sign-in on this private network.", flush=True)
-        print(address, flush=True)
-        httpd.timeout = 0.5
         try:
+            if args.handover and workspace.active(base):
+                raise RuntimeError("A separate director owns this ledger")
+            if not workspace.active(base):
+                director.department(base, "Documentation", director.render, base)
+            if args.start:
+                with closing(ledger.connect(base)) as db:
+                    ledger.control(db, {"mode": "running"})
+                if not workspace.active(base):
+                    launch()
+                if args.handover:
+                    deadline = time.monotonic() + 30
+                    while not ready.wait(.1):
+                        if shutdown.is_set() or not any(t.is_alive() for t in threads) or time.monotonic() >= deadline:
+                            raise RuntimeError("Director did not start")
+            address = web.url(httpd)
+            with tempfile.TemporaryDirectory(dir=base) as tmp:
+                record = Path(tmp) / "url"
+                record.write_text(address + "\n", encoding="ascii")
+                record.replace(endpoint)
+            if args.lan:
+                print("LAN dashboard · Full control without sign-in on this private network.", flush=True)
+            print(address, flush=True)
+            httpd.timeout = 0.5
             while not shutdown.is_set():
                 if args.managed and (base / "shutdown").exists():
                     break
                 httpd.handle_request()
-                if scheduler and not shutdown.is_set() and any(t.is_alive() for t in threads):
-                    scheduler.tick()
+                with launch_lock:
+                    if scheduler and not shutdown.is_set() and (any(t.is_alive() for t in threads) or not workspace.active(base)):
+                        scheduler.tick()
         finally:
             shutdown.set()
-            endpoint.unlink(missing_ok=True)
-            for thread in threads:
-                thread.join()
+            try:
+                if scheduler:
+                    scheduler.close()
+                endpoint.unlink(missing_ok=True)
+            finally:
+                for thread in threads:
+                    thread.join()
 
 
 def main():
@@ -166,6 +202,8 @@ def main():
     if cmd == "doctor" and args.read_only:
         connection = sqlite3.connect((base / "director.db").as_uri() + "?mode=ro", uri=True)
         connection.row_factory = sqlite3.Row
+    elif cmd in ("status", "history", "rules", "brief") and (base / "director.db").is_file():
+        connection = ledger.connect(base)
     else:
         connection = ledger.initialize(base)
     with closing(connection) as db:
