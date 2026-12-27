@@ -55,7 +55,7 @@ def server(base: Path, port: int, start_callback, *, lan=None):
     archive_html = (ASSETS / "archive.html").read_text(encoding="utf8")
     archive_html = archive_html.replace("/*REPORT_STYLE*/", css).replace("<!-- NETWORK -->", banner).encode()
     intelligence_html = (ASSETS / "intelligence.html").read_text(encoding="utf8")
-    intelligence_html = intelligence_html.replace("/*REPORT_STYLE*/", css).replace("<!-- NETWORK -->", banner).encode()
+    intelligence_html = intelligence_html.replace("/*REPORT_STYLE*/", css).replace("<!-- NETWORK -->", banner).replace("__TOKEN__",token).encode()
     controls = Lock()
 
     class Dashboard(BaseHTTPRequestHandler):
@@ -107,6 +107,16 @@ def server(base: Path, port: int, start_callback, *, lan=None):
             if route == "/athena":
                 self.headers_for(200, "text/html", len(intelligence_html))
                 return self.wfile.write(intelligence_html)
+            match_dive=re.fullmatch(r"/api/deep-dives/([0-9a-f]{24})",route)
+            if match_dive:
+                from . import deep_dive
+                try:
+                    result=deep_dive.report(base,match_dive[1])
+                except (OSError,ValueError,RuntimeError):
+                    return self.reply(503,error="Deep-dive report unavailable")
+                if result is None:
+                    return self.reply(404,error="No completed deep-dive report")
+                return self.reply(200,**result)
             if route == "/api/athena":
                 try:
                     payload = intelligence.dashboard(base)
@@ -176,7 +186,7 @@ def server(base: Path, port: int, start_callback, *, lan=None):
         def do_POST(self):
             if not self.allowed() or self.headers.get_all("X-Athena") != [token]:
                 return self.reply(403, error="Reload the dashboard at its printed URL")
-            if self.path != "/api/control":
+            if self.path not in ("/api/control","/api/deep-dives"):
                 return self.reply(404, error="Unknown control")
             if (len(self.headers.get_all("Content-Type", [])) != 1
                     or self.headers.get_content_type() != "application/json"):
@@ -190,6 +200,10 @@ def server(base: Path, port: int, start_callback, *, lan=None):
                 if len(body) != int(sizes[0]):
                     raise ValueError("Incomplete request")
                 change = json.loads(body.decode("utf8"))
+                if self.path=="/api/deep-dives":
+                    from . import deep_dive
+                    row=deep_dive.control(base,change)
+                    return self.reply(200,ok=True,opportunity=row)
                 with controls, closing(ledger.connect(base)) as db:
                     ledger.control(db, change)
                     if change.get("mode") == "running" and not workspace.active(base):
