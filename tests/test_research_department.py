@@ -51,6 +51,8 @@ class ResearchDepartmentTests(unittest.TestCase):
         altered=[dict(a,elapsed=10,writer_seconds=10) for a in arms]
         (folder/"study-103.json").write_text(json.dumps(dict(record,id="study-103",time=now-1,arms=altered)))
         self.assertEqual(engineering_history.analyze(self.base,[],now)["agenda"][0]["score"],before["score"])
+        (folder/"study-104.json").write_text(json.dumps(dict(record,id="study-104",time=now,arms=[None]*4)))
+        self.assertEqual(engineering_history.analyze(self.base,[],now)["agenda"][0]["score"],before["score"])
 
     def test_memory_handoff_does_not_raise_unrelated_database_priority(self):
         from athena import memory_research

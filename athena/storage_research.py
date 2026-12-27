@@ -244,7 +244,8 @@ def bounded_probe(root, topic, arm):
 
 def compare(topic, arms):
     metric = NAMES[topic][3]
-    if ([a.get("arm") for a in arms] != ["A","B","B","A"] or not arms[0].get("digest")
+    if (not isinstance(arms,list) or not all(isinstance(a,dict) for a in arms)
+            or [a.get("arm") for a in arms] != ["A","B","B","A"] or not arms[0].get("digest")
             or any(a.get("digest")!=arms[0]["digest"] or a.get("rows")!=arms[0].get("rows")
                    or a.get("historical")!=arms[0].get("historical") or a.get("writer_count")!=arms[0].get("writer_count")
                    or a.get("synchronous")!=2 or a.get("journal_mode")!="wal" for a in arms)):
@@ -274,7 +275,9 @@ def _records(base):
         return []
     return [r for path in sorted(parent.glob("study-*.json"),reverse=True)[:64]
             if (r:=qualification_study.read_report(path)) and r.get("topic") in NAMES
-            and type(r.get("time")) in (int,float) and math.isfinite(r["time"])]
+            and type(r.get("time")) in (int,float) and math.isfinite(r["time"])
+            and isinstance(r.get("decision",{}),dict) and isinstance(r.get("arms",[]),list)
+            and all(isinstance(a,dict) for a in r.get("arms",[]))]
 
 
 def campaign(base, records):

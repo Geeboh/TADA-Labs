@@ -44,6 +44,8 @@ class StorageResearch(unittest.TestCase):
         arms = [report(arm,value) for arm,value in zip("ABBA",(10,5,5,10))]
         self.assertTrue(s.compare("batch",arms)["supported"])
         self.assertFalse(s.compare("batch",arms[:3])["supported"])
+        self.assertFalse(s.compare("batch",[None]*4)["supported"])
+        self.assertFalse(s.compare("batch",None)["supported"])
         altered = [dict(r) for r in arms]
         altered[2]["digest"]="different"
         self.assertFalse(s.compare("batch",altered)["supported"])
