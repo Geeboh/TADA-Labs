@@ -20,12 +20,15 @@ def sources():
     return result
 
 
-def measure(topic):
+def measure(topic, lock):
     arms = []
     for arm in "ABBA":
         cmd = [sys.executable,"-B","-S",str(w.ROOT/"athena/deep_dive_guard.py"),
                str(time.monotonic()+20),sys.executable,"-B","-S","-m","athena.next_phase","--probe",topic,arm]
-        result = subprocess.run(cmd,cwd=w.ROOT,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,timeout=25)
+        # Keep qualification excluded even if the caller is interrupted.
+        # The independent guardian owns the deadline and the inherited lock.
+        result = subprocess.run(cmd, cwd=w.ROOT, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                start_new_session=True, pass_fds=(lock.fileno(),))
         if result.returncode:
             raise RuntimeError(f"{topic} arm {arm} failed")
         arms.append(json.loads(result.stdout))
@@ -40,10 +43,10 @@ def measure(topic):
                 recipients=atlas.TOPICS[topic][3])
 
 
-def replay(topics):
+def replay(topics, lock):
     before = sources()
     try:
-        rows = {k:measure(k) for k in topics}
+        rows = {k:measure(k, lock) for k in topics}
     finally:
         if sources()!=before:
             raise RuntimeError("Source changed during structural replay. Discard the run.")
@@ -60,8 +63,8 @@ def main():
     # Take both normal locks, without requiring a director session or
     # writing to the managed evidence store. No comparative timing claims.
     base = w.home()
-    with w.exclusive(base,"next-phase-research"),w.exclusive(base,"qualification-study"):
-        result = replay([args.topic] if args.topic else atlas.TOPICS)
+    with w.exclusive(base,"next-phase-research"),w.exclusive(base,"qualification-study") as lock:
+        result = replay([args.topic] if args.topic else atlas.TOPICS, lock)
     if args.check:
         expected = json.loads((w.ROOT/"docs/representation/v1/evidence.json").read_bytes())
         if args.topic:

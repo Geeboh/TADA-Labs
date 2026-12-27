@@ -95,6 +95,15 @@ class RepresentationStudies(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     layers._decode(atlas_radix._frame(4,3,256,broken))
 
+    def test_offline_guard_inherits_qualification_lock(self):
+        with tempfile.TemporaryFile() as lock, patch.object(atlas_replay.subprocess,"run") as run:
+            run.return_value.returncode = 1
+            with self.assertRaisesRegex(RuntimeError,"BIT-11 arm A failed"):
+                atlas_replay.measure("BIT-11",lock)
+            self.assertTrue(run.call_args.kwargs["start_new_session"])
+            self.assertEqual(run.call_args.kwargs["pass_fds"],(lock.fileno(),))
+            self.assertNotIn("timeout",run.call_args.kwargs)
+
     def test_inventory_and_changed_source_fail_closed(self):
         key = ("main","docs/ATHENA-REPRESENTATION.md")
         ids = [f"{family}-{i:02}" for family in ("BIT","RAD","NUM","CON")
@@ -105,4 +114,4 @@ class RepresentationStudies(unittest.TestCase):
         self.assertTrue(all(r["kind"]=="representation work package" for r in records))
         with patch.object(atlas_replay,"sources",side_effect=[{},{"changed":1}]):
             with self.assertRaisesRegex(RuntimeError,"Source changed"):
-                atlas_replay.replay([])
+                atlas_replay.replay([],None)
