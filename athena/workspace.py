@@ -162,7 +162,7 @@ def check_tree(tree, lab, root=ROOT):
 
 def prepare(base, lab, root=ROOT):
     spec = branch_spec(lab)
-    if spec["mode"] not in ("active", "eligible"):
+    if spec["mode"] not in ("active", "eligible") and not (lab=="LAB-004" and spec["mode"]=="active technical research"):
         raise ValueError(f"{lab} is {spec['mode']}")
     branch, pin = _assignment(base, lab)
     tree = private(base, "trees") / lab

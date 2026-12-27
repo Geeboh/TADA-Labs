@@ -1,0 +1,3 @@
+# Adaptive Storage Intelligence
+
+Initial executable topics: adaptive raw/compressed blocks and independent indexed range access. Compare exact output, representation overhead, read amplification, CPU, memory, and known resource tradeoffs on bounded deterministic fixtures. Next: explore layout and addressing, workload-aware placement, compute-on-compressed representations, recovery-aware chunking and intersections with CE/ER/RA. All are research, not production admission. Preserve original overlooked-correlations questions and avoid duplicating LAB-001/002/003/FRA-01. ASI-01–08 identifiers reserved pending authoritative item-level reconciliation.

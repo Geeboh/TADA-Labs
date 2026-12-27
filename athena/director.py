@@ -217,6 +217,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         prepared, running = {}, {}
         pending = edition = study = publication = None
         side = relationship_lab.Service()
+        from . import next_phase
+        phase = next_phase.Provisioner()
         next_check = next_frontier = 0
         rendered, next_edition, previous_selection = -1, 0, None
         # Provisioning, experiments and documentation have independent lifetimes.
@@ -265,6 +267,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         next_frontier = time.monotonic() + 5
                     pending = observed("Provisioning", prepare_ready, base, db, prepared, pending, setup)
                     if continuous:
+                        if w.ROOT.parent==base/"versions":
+                            observed("LAB-004 provisioning", phase.tick, base, setup)
                         department(base, "Extraction", side.tick, base, db, setup, analyst)
                     if (pending is None and (study is None or study.done())
                             and time.monotonic() >= next_check):
