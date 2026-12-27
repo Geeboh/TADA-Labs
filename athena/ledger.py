@@ -7,7 +7,7 @@ import time
 
 from . import research as r, interests, documentation, funding, trends, reflection, improvement, frontier, pages
 from .science import LABS
-from . import resilience, experiment
+from . import resilience, experiment, operating_policy
 from . import maintenance, exchange, fieldwork, highlights, rules, extraction
 from .workspace import PORTFOLIO, active, assigned_branch, portfolio
 
@@ -202,6 +202,11 @@ def claim(db, allowed, plan=None):
             if trial is None:
                 continue
             demand = improvement.reserve(db, lab, trial["weight"])
+            if (operating_policy.DESIGN[2] != "original" and not retry and not trial["attempts"]
+                    and trial["weight"] == 1):
+                from .engineering_forge import timeout_weights
+                if timeout_weights(db, lab, time.time()):
+                    demand = operating_policy.reserve(demand, spec["cap"], cfg["slots"])
             cost = min(spec["cap"] if retry else demand, spec["cap"], cfg["slots"])
             if used.get(lab, 0) + cost > spec["cap"]:
                 continue

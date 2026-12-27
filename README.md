@@ -14,6 +14,8 @@ The dashboard’s [Foundational Rules](docs/ATHENA.md#foundational-rules) page g
 
 Open **[ATHENA](docs/ATHENA-INTELLIGENCE.md)** on the dashboard to explore research over time, cross-lab transfers, dead ends, efficiency, system health and repair priorities. ATHENA-META checks proposed directions against later evidence and runs bounded A/B comparisons on eligible queued work. Recurring operational failures move up the improvement queue. The telemetry stays on your installation.
 
+[ATHENA-ENGINEERING](docs/ATHENA-ENGINEERING.md) investigates recurring operational faults while labs continue working. It compares bounded source repairs, requests independent OMP review and publishes qualifying changes through GitHub. The **Engineering** tab tracks each investigation and its outcome. Managed engineering can incur model charges.
+
 Managed ATHENA [updates itself](docs/ATHENA.md#automatic-software-updates) by default. It tests compatible changes from main while labs run, lets active assignments finish and resumes the saved queue on the same dashboard address. Use `athena updates` for status or `athena launch --no-auto-update` to opt out.
 
 When several programmes expose a new question, ATHENA can [commission a field lab](docs/ATHENA.md#new-fields-and-cross-lab-checks) on its own branch. All labs share evidence and compatible experiments can be repeated under another lab’s protocol. Performance reviews compare like workloads and check proposed scheduling changes before applying them.

@@ -40,8 +40,10 @@ def status(base):
     return dict(data, enabled=enabled(base), interval_seconds=INTERVAL)
 
 
-def report(base, result, revision=None):
+def report(base, result, revision=None, timings=None):
     data = dict(checked=int(time.time()), result=result, revision=revision)
+    if timings is not None:
+        data["timings"] = timings
     write(base, "updates.json", json.dumps(data))
     print("ATHENA software update", result, revision or "", flush=True)
 
@@ -56,15 +58,30 @@ class Scheduler:
     def __init__(self, base):
         self.base = base
         self.session = secrets.token_hex(16)
-        self.child = None
+        self.child = self.engineer = None
+        self.study_due = self.urgent_due = 0
         self.due = time.monotonic() + 30
         write(base, "dashboard.session", self.session)
 
+    def engineering_tick(self):
+        now = time.monotonic()
+        if now < self.study_due or (self.engineer and self.engineer.poll() is None):
+            return
+        self.study_due = now+60
+        if (w.ROOT.parent != self.base/"versions" or not enabled(self.base)
+                or (self.base/"shutdown").exists() or not running(self.base)):
+            return
+        self.engineer = subprocess.Popen(
+            [sys.executable,"-B","-S","-m","athena.engineering",self.session],
+            cwd=w.ROOT,stdin=subprocess.DEVNULL,start_new_session=True)
+
     def tick(self):
         now = time.monotonic()
-        if now < self.due or (self.child and self.child.poll() is None):
+        urgent = now>=self.urgent_due and (self.base/"engineering.update").is_file()
+        if (now < self.due and not urgent) or (self.child and self.child.poll() is None):
             return
         self.due = now + INTERVAL
+        self.urgent_due = now+90
         try:
             if (w.ROOT.parent != self.base / "versions" or not enabled(self.base)
                     or not running(self.base) or (self.base / "shutdown").exists()):
@@ -97,21 +114,43 @@ def upgrade(base, session):
     if not eligible():
         return
     root = base.parent.parent
-    sha = updates.candidate(root, w.ROOT.name)
-    if not sha:
-        report(base, "No eligible update")
-        return
-    if read(base, "updates.failed") == sha:
-        report(base, "Waiting for a newer build after failed startup", sha)
-        return
-    report(base, "Testing", sha)
+    from . import engineering
+    timings = {}
+    start = time.monotonic()
+    def phase(name,previous=None,revision=None):
+        nonlocal start
+        now = time.monotonic()
+        if previous:
+            timings[previous] = round(now-start,2)
+        report(base,name,revision,timings)
+        start = now
+
+    phase("Checking release")
+    rollback = engineering.rollback_request(base,w.ROOT.name)
+    if rollback:
+        sha = rollback["base"]
+        previous = versions/"previous"
+        if (not previous.is_symlink() or previous.resolve()!=versions/sha/"athena-install"
+                or w.git(root,"show","-s","--format=%P",w.ROOT.name)!=rollback["parent"]
+                or w.git(root,"diff","--no-renames","--name-only",sha,w.ROOT.name)!=rollback["path"]):
+            raise ValueError("Unexpected previous release")
+    else:
+        sha = updates.candidate(root, w.ROOT.name)
+        if not sha:
+            phase("No eligible update","Fetch and CI")
+            return
+        if read(base, "updates.failed") == sha or engineering.quarantined(root,base,sha):
+            phase("Waiting for a newer build after failed startup or regression","Fetch and CI",sha)
+            return
+    phase("Testing previous release" if rollback else "Testing","Fetch and CI",sha)
     target = app["materialize"](root, versions, sha)
+    phase("Checking ledger and branches","Staging and tests",sha)
     app["compatible"](base, target)
     subprocess.run([sys.executable, "-B", "-S", "-m", "athena", "doctor", "--read-only"],
                    cwd=target.parent, check=True, timeout=600)
     # An operator can stop, opt out or replace the session throughout staging.
     with w.exclusive(base, "installation"):
-        if not eligible() or w.git(root, "rev-parse", updates.REMOTE) != sha:
+        if not eligible() or (not rollback and w.git(root, "rev-parse", updates.REMOTE) != sha):
             report(base, "Session or revision changed during checks", sha)
             return
         endpoint = read(base, "dashboard.url")
@@ -121,10 +160,14 @@ def upgrade(base, session):
         mode = "local" if address == "127.0.0.1" else address
         if app["selected_address"](target.parent, mode) != address or not eligible():
             return
-        report(base, "Draining workers", sha)
+        if rollback and engineering.rollback_request(base,w.ROOT.name)!=rollback:
+            return
+        phase("Draining workers","Compatibility and doctor",sha)
         app["drain"](base, address, managed=True)
         (base / "shutdown").unlink(missing_ok=True)
         try:
+            phase("Starting verified release","Drain",sha)
+            write(base,"engineering.activation",json.dumps(dict(revision=sha,time=time.time())))
             app["switch"](link, target)
             app["launch"](target.parent, base, address, supervised=True)
         except Exception:
@@ -133,10 +176,20 @@ def upgrade(base, session):
                 app["switch"](link, current)
             app["launch"](current.parent, base, address, supervised=True)
             write(base, "updates.failed", sha)
+            if not rollback:
+                (base/"engineering.update").unlink(missing_ok=True)
+                repair = engineering.revision_record(base,sha,"merged")
+                if repair and repair["base"]==w.ROOT.name:
+                    write(base,"engineering.quarantine",json.dumps(repair))
             report(base, "Startup failed, previous version restored", sha)
             return
-        app["switch"](versions / "previous", current)
-        report(base, "Installed and resumed", sha)
+        if rollback:
+            write(base,"updates.failed",w.ROOT.name)
+            write(base,"engineering.quarantine",json.dumps(rollback))
+        else:
+            app["switch"](versions / "previous", current)
+        (base/"engineering.update").unlink(missing_ok=True)
+        phase("Rolled back and resumed" if rollback else "Installed and resumed","Restart",sha)
 
 
 def main(session):

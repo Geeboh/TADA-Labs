@@ -34,6 +34,8 @@ The managed dashboard schedules its first check after 30 seconds and checks ever
 
 The Activity panel and `athena updates` show the latest check. Use `athena version` for the installed commit. The local log is `.runtime/athena/dashboard.log`. Update choices are local to the host. Use `athena launch --no-auto-update` to opt out persistently or `athena launch --auto-update` to resume automatic checks. These switches work on a running managed dashboard without a restart. Explicit `--revision` pins and manual `rollback` also disable automatic checks so the selection persists.
 
+[ATHENA-ENGINEERING](ATHENA-ENGINEERING.md) runs with managed automatic updates. It can use paid OMP calls and submit independently reviewed operational repairs to GitHub. Open **ATHENA Intelligence → Engineering** to follow candidates and **System health** for the latest update timings. See [host access and model costs](ATHENA-ENGINEERING.md#host-access-and-model-costs) before relying on unattended repair.
+
 ## LAN dashboard
 
 Run this in the TADA-Labs checkout on the research host, including when upgrading a previous managed installation.
@@ -99,6 +101,7 @@ A single director holds a lock in the canonical checkout’s ignored `.runtime/a
 | LAB-003 · `research/lab-003` | Reversible two-band prediction. |
 | INV-LAB-001, INV-FRA-01, INV-LAB-003 | Evidence can open a separate `investigation/row-alignment-*` branch for each predictor. |
 | EXTRACTION · `research/athena-extraction` | Develop and test mathematical relationship detectors alongside the research labs. Revisit the full ledger with every new method. |
+| [ATHENA-ENGINEERING](ATHENA-ENGINEERING.md) · `engineering/<investigation>/<candidate>` | Investigate operational faults and qualify bounded changes in separate worktrees. |
 | METHODS · `research/athena-methods` | Develop and qualify new synthetic research methods in a separate worktree. |
 | LAB-002 · TESSERA | Queued after LAB-001, starting with IDEA-042N and O. |
 | LAB-004 and LAB-005 · ARGUS | Await adapters. ARGUS also needs an offline fixture. No hardware access. |

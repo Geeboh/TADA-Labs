@@ -493,6 +493,8 @@ function runtimeView(root){
       table("Recent incidents",["Time","Lab","Incident","Status"],(health.latest||[]).map(r=>[stamp(r.time),r.lab,r.kind,r.status]))),
     pair(panel("Public library",el("p","kicker",pub.status||"—"),note("Automatic publication "+onOff(pub.enabled)+" · Checked "+stamp(pub.checked||null)+" · Last publication "+stamp(pub.published||null))),
       panel("Software updates",el("p","kicker",upgrades.result||"—"),note("Automatic updates "+onOff(upgrades.enabled)+" · Checked "+stamp(upgrades.checked||null)),el("code","",health.version||"—"))),
+    panel("Update timing",note((upgrades.result||"Awaiting update")+" · Checked "+stamp(upgrades.checked||null)+" UTC"),
+      bars(Object.entries(upgrades.timings||{}),null,duration)),
     panel("Daily activity",note("UTC totals from recorded samples only. The current day is partial."),
       table("Daily telemetry",["Day","Jobs","Transactions","Retries","Errors","Samples"],
         [...(telemetry.daily||[])].reverse().map(r=>[stamp(r.time).slice(0,10),num(r.jobs),num(r.transactions),num(r.retries),num(r.errors),num(r.samples)]))),
@@ -531,9 +533,59 @@ function metaView(root){
     panel("Scheduling experiments",note("Reservation policy version "+num(health.improvements?.version)),
       table("Scheduling studies",["Time","Trigger","Decision","Reason","Policy"],(health.improvements?.runs||[]).map(r=>[stamp(r.time),r.trigger,r.decision,r.reason,num(r.version)]),[1,3])));
 }
+function engineeringView(root){
+  const e=data.engineering||{},work=e.records||[],agenda=e.agenda||[],f=e.forecast||{},t=e.telemetry||{};
+  const recent=work.filter(r=>r.stage==="verified"||r.stage==="rolled back");
+  const stable=recent.filter(r=>r.stage==="verified").length;
+  const pr=n=>Number.isSafeInteger(n)&&n>0?anchor("https://github.com/Geeboh/TADA-Labs/pull/"+n,"#"+n):"—";
+  const commit=h=>typeof h==="string"&&/^[0-9a-f]{40}$/.test(h)?anchor("https://github.com/Geeboh/TADA-Labs/commit/"+h,h.slice(0,10)):"—";
+  root.append(panel("ATHENA-ENGINEERING",
+    row(el("p","kicker",e.status||"Awaiting the engineering monitor"),el("span","tag",e.phase||"—")),
+    note("Last engineering check · "+stamp(e.updated)+" UTC"),
+    metrics([["Repair priorities",num(agenda.length)],["Recorded attempts",num(work.length)],["Verified",num(stable)],["Rolled back",num(recent.length-stable)]])),
+    panel("Investigation priorities",note("Recurring and widespread failures receive more investigation. A shared symptom can justify testing a common cause. It cannot prove one."),
+      table("Investigation priorities",["Priority","Level","Department","Symptom","Episodes","Attempts","Latest","Hypothesis"],
+        agenda.map(r=>[num(r.score),num(r.level),r.lab,r.kind,num(r.episodes),num(r.attempts),stamp(r.latest),r.hypothesis]),[2,3,7])));
+  if(work.length){
+    const list=select("engineeringRun","Investigation",work.map(r=>[String(r.id),[stamp(r.created),r.lab,r.kind,"Attempt "+num(r.attempt)].join(" · ")]));
+    const item=work.find(r=>String(r.id)===choice.engineeringRun)||work[0];
+    root.append(panel("Repair history",controls(list),
+      row(el("p","kicker",item.stage),el("span","tag",item.strategy||"Diagnosis")),
+      note(item.detail||"No decision recorded."),
+      table("Release evidence",["Level","Started","Updated","Base","Branch","Head","Review","Approved","Merged"],
+        [[num(item.level),stamp(item.created),stamp(item.updated),commit(item.base),item.branch,commit(item.head),pr(item.pr),commit(item.approved),commit(item.merged)]]),
+      table("Competing repairs",["Strategy","Original cost","Replay cost","Improved","Verified","Diagnosis","Result"],
+        (item.candidates||[]).map(c=>[c.strategy,num(c.baseline),num(c.score),onOff(c.qualified),onOff(c.passed),c.diagnosis,c.reason]),[5,6]),
+      note("Lower synthetic replay cost is better within this investigation. Verification tests separate cases. Release and observation remain distinct steps."),
+      table("Engineering events",["Time","Stage","Observation"],(item.events||[]).map(r=>[stamp(r.time),r.stage,r.detail]),[1,2])));
+  }
+  const history=panel("Operational incidents over time",
+    note("Each point counts new episodes in a 15-minute UTC interval with measurements in at least ten distinct minutes. Missing intervals are excluded."));
+  root.append(history);
+  // Place a gap at each break in coverage, including across stopped sessions.
+  const observed=f.series||[],points=[];
+  for(const r of observed){
+    const last=points.at(-1);
+    if(last&&r.time-last.time>900)points.push({time:last.time+900,episodes:null});
+    points.push(r);
+  }
+  lineChart(history,"engineering",points,[["episodes","Episodes",colors[0]]],["episodes"]);
+  root.append(pair(panel("Failure forecast",metrics([["Estimated risk",pct(f.risk)],["Baseline",pct(f.baseline)],["Held out",num(f.held)],["Brier score",num(f.loss,4)],["Baseline Brier",num(f.base_loss,4)]]),
+      note(f.reason||"Waiting for the first analysis."),
+      f.start?note(stamp(f.start)+" – "+stamp(f.start+900)+" UTC"):null,
+      note("The forecast uses the preceding interval to predict any new episode. A lower Brier score means better probability estimates. The final third of consecutive pairs tests accuracy.")),
+    panel("Transaction pressure",note("Recorded over the last 15 minutes."),
+      bars([["Transaction calls",t.transactions],["Lock conflicts",t.conflicts],["Retries",t.retries]]),
+      metrics([["Affected intervals",num(t.affected)],["Median affected p95",val(t.p95_ms," ms")]]))),
+    panel("Shared symptoms",note("Episodes in two or more departments within two minutes of the first episode. Associations cover the past seven days."),
+      table("Shared symptoms",["Symptom","Departments","Clusters","Latest cluster"],(e.correlations||[]).map(r=>[r.kind,r.labs.join(", "),num(r.groups),stamp(r.latest)]),[0,1])),
+    panel("Repair strategy outcomes",note("The rate uses verified and rolled-back attempts only. Workloads and fault severity vary across strategies."),
+      table("Strategy outcomes",["Symptom","Strategy","Attempts","Deferred","Verified","Rolled back","Verified share"],
+        (e.strategies||[]).map(r=>[r.kind,r.strategy,num(r.attempts),num(r.deferred),num(r.verified),num(r.reverted),pct(r.rate)]),[0,1])));
+}
 const tabs=[
   ["research","Research",researchView],["exchange","Cross-lab flow",exchangeView],["lineage","Lineage",lineageView],
-  ["compare","Lab profiles",compareView],["health","System health",runtimeView],["meta","ATHENA-META",metaView],["ab","A/B study",abView]
+  ["compare","Lab profiles",compareView],["health","System health",runtimeView],["meta","ATHENA-META",metaView],["ab","A/B study",abView],["engineering","Engineering",engineeringView]
 ];
 function viewKey(){return tabs.find(t=>t[0]===location.hash.slice(1))||tabs[0]}
 for(const [key,label] of tabs)$("tabs").append(anchor("#"+key,label));
@@ -546,7 +598,7 @@ function draw(){
     if(a.hash==="#"+key)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");
   }
   const root=$("view");root.replaceChildren();
-  if(!data.generated&&key!=="health")root.append(empty("Waiting for ATHENA’s first research snapshot."));else render(root);
+  if(!data.generated&&key!=="health"&&key!=="engineering")root.append(empty("Waiting for ATHENA’s first research snapshot."));else render(root);
   for(const n of root.querySelectorAll(".scroll")){
     if(positions.has(n.dataset.scroll))n.scrollTo(...positions.get(n.dataset.scroll));
   }

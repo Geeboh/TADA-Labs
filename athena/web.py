@@ -1,6 +1,7 @@
 """Single-address dashboard with same-origin controls and a read-only discovery library."""
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import errno
 import json
 import os
 from pathlib import Path
@@ -12,7 +13,7 @@ import stat
 import sys
 from threading import Lock
 
-from . import ledger, network, workspace, intelligence, instrument
+from . import ledger, network, workspace, intelligence, instrument, operating_policy
 
 LIBRARY = re.compile(r"/library/(index\.html|register\.json|q-[0-9a-f]{20}\.html)")
 TRIAL = re.compile(r"/trial/([A-Z][A-Z0-9-]{0,63}-[0-9]{5,19})")
@@ -201,8 +202,20 @@ def server(base: Path, port: int, start_callback, *, lan=None):
 
     class Server(ThreadingHTTPServer):
         def handle_error(self, request, client_address):
-            if isinstance(sys.exc_info()[1], (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
+            error = sys.exc_info()[1]
+            if isinstance(error, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):
                 return
+            # Apply extended disconnect handling only at the socket boundary.
+            # Internal I/O and application timeouts must retain diagnostics.
+            trace = error.__traceback__
+            while trace and trace.tb_next:
+                trace = trace.tb_next
+            if (trace and trace.tb_frame.f_globals.get("__name__") in ("socket", "socketserver")
+                    and isinstance(error, OSError) and error.errno in
+                    (errno.ENOTCONN, errno.ETIMEDOUT, errno.ESHUTDOWN)):
+                if operating_policy.disconnected(error):
+                    return
+                instrument.emit("HTTP disconnect", 0, error=True)
             super().handle_error(request, client_address)
 
     return Server((address, port), Dashboard)
