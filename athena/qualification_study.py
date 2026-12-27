@@ -118,7 +118,7 @@ def dashboard(base):
                   key=lambda x:x["wall"],reverse=True)[:15]
     series = [{k:r.get(k) for k in ("time","elapsed","workers","storage","revision","passed","expected")}
               for r in reversed(installs)]
-    recent = [{k:r.get(k) for k in ("time","revision","decision","arms")} for r in studies[:8]]
+    recent = [{k:r.get(k) for k in ("time","revision","decision","arms","mfe_evidence")} for r in studies[:8]]
     return dict(installs=series,slow=slow,studies=recent,
                 progress=read_report(base/"qualification-history"/"progress.json") or {},
                 policy=policy(base))
@@ -155,6 +155,24 @@ def due(base,version,now=None):
             or not any(r.get("revision")==version for r in studies))
 
 
+def mfe_lead(base,revision,pinned_storage):
+    """Supported synthetic MFE evidence may prioritize an actual slow disk installer.
+    It never changes policy, bypasses the daily cooldown, or qualifies a release.
+    """
+    if pinned_storage:
+        return None
+    install=next((r for r in history(base,"install") if r.get("revision")==revision),None)
+    if (not install or install.get("storage")!="disk" or not signature(install)
+            or type(install.get("elapsed")) not in (int,float) or not math.isfinite(install["elapsed"])
+            or install["elapsed"]<30):
+        return None
+    from . import memory_research
+    used={r.get("mfe_evidence") for r in history(base,"study")}
+    return next((r["evidence_id"] for r in memory_research.evidence(base)
+                 if r["revision"]==revision and r["topic"] in ("ram-fixtures","adaptive-placement")
+                 and r["evidence_id"] not in used),None)
+
+
 def study(base,session):
     if not live(base,session) or not due(base,w.ROOT.name):
         return
@@ -177,6 +195,11 @@ def study(base,session):
     storage_study = not pinned_storage and (not last or last[0].get("axis")!="storage")
     axis = "storage" if storage_study else "workers"
     options = {"A":(cap,tmpfs),"B":(cap,"disk" if tmpfs!="disk" else "auto")}
+    lead=mfe_lead(base,revision,pinned_storage)
+    if lead:
+        # Real complete installer comparison remains the only adoption gate.
+        axis="storage"
+        options={"A":(cap,"disk"),"B":(cap,"auto")}
     if axis=="workers":
         options["B"] = (max(1,cap//2),tmpfs)
     runs = []
@@ -221,7 +244,7 @@ def study(base,session):
         arms = [dict(arm=r["arm"],**{k:r["report"].get(k) for k in ("elapsed","storage","workers")})
                 for r in runs]
         maintenance.write(parent,f"study-{start}.json",json.dumps(dict(
-            revision=revision,axis=axis,decision=decision,arms=arms, reports=runs)))
+            revision=revision,axis=axis,decision=decision,arms=arms, reports=runs,mfe_evidence=lead)))
         (parent/"progress.json").unlink(missing_ok=True)
 
 

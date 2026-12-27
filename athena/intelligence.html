@@ -661,8 +661,8 @@ function departmentResearchView(root){
     root.append(panel("Memory-first experimental results",controls(picker),note(item.decision?.reason||"Awaiting comparison"),
       metrics([["Supported",item.decision?.supported?"Yes":"No"],["Worst matched gain",pct(item.decision?.gain)]]),
       bars(arms.map((a,i)=>[a.arm+" · "+a.method+" · "+(i+1),a.elapsed]),null,v=>val(v," s")),
-      table("Matched resources",["Arm","Method","Filesystem","Wall (s)","CPU (s)","Peak RSS (KiB)","Physical writes (bytes)"],
-        arms.map(a=>[a.arm,a.method,a.filesystem,num(a.elapsed,3),num(a.cpu_seconds,3),num(a.peak_rss_kib),num(a.physical_write_bytes)]))));
+      table("Matched resources",["Arm","Method","Filesystem","Wall (s)","CPU (s)","Workers","Peak RSS (KiB)","Physical writes (bytes)"],
+        arms.map(a=>[a.arm,a.method,a.filesystem,num(a.elapsed,3),num(a.cpu_seconds,3),num(a.threads),num(a.peak_rss_kib),num(a.physical_write_bytes)]))));
   }
   root.append(panel("STD-KTR-01 · Transfer candidates",
     note("Current revision supported results are investigation candidates only. Receiving projects independently qualify and admit changes; reports stay local."),
@@ -699,9 +699,9 @@ function engineeringView(root){
   lineChart(install,"qualification",runs,[["elapsed","Qualification seconds",colors[0]]],["elapsed"]);
   install.append(table("Slowest checks in latest installation",["Test","Wall (s)","CPU (s)","Physical read","Physical write","Result"],
     (q.slow||[]).map(t=>[t.id,num(t.wall,2),num(t.cpu,2),num(t.read_bytes),num(t.write_bytes),t.outcome]),[0]),
-    table("Installer A/B studies",["Date","Revision","A mean (s)","B mean (s)","Adopted","Decision"],
+    table("Installer A/B studies",["Date","Revision","A mean (s)","B mean (s)","Adopted","Decision","MFE lead"],
     study.map(s=>[stamp(s.time),commit(s.revision),num(s.decision?.baseline,2),num(s.decision?.candidate,2),
-      onOff(s.decision?.adopted),s.decision?.reason||"Pending"]),[5]));
+      onOff(s.decision?.adopted),s.decision?.reason||"Pending",s.mfe_evidence||"—"]),[5,6]));
   if(work.length){
     const list=select("engineeringRun","Investigation",work.map(r=>[String(r.id),[stamp(r.created),r.lab,r.kind,"Attempt "+num(r.attempt)].join(" · ")]));
     const item=work.find(r=>String(r.id)===choice.engineeringRun)||work[0];

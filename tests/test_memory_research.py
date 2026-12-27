@@ -19,7 +19,7 @@ class MemoryResearch(unittest.TestCase):
         reference=m.SHARED_DIGEST if topic=="shared-fixtures" else m.BYTE_DIGEST
         return [dict(arm=a,method=methods[a=="B"],bytes=m.SIZE,digest=reference,expected=reference,
                      filesystem="tmpfs" if methods[1]=="ram" and a=="B" else "ext4",
-                     elapsed=1 if a=="B" else 2,cpu_seconds=.5,peak_rss_kib=30000,physical_write_bytes=0)
+                     elapsed=1 if a=="B" else 2,cpu_seconds=.5,threads=1,peak_rss_kib=30000,physical_write_bytes=0)
                 for a in "ABBA"]
 
     def test_equivalence_and_resource_gates(self):
@@ -30,7 +30,7 @@ class MemoryResearch(unittest.TestCase):
                 self.assertFalse(m.compare(topic,arms[:3])["supported"])
                 for field,value in (("digest","other"),("expected","other"),("elapsed",2),
                                     ("cpu_seconds",1),("peak_rss_kib",999999),("method","unknown"),
-                                    ("filesystem","ramfs"),("bytes",0)):
+                                    ("filesystem","ramfs"),("threads",3),("bytes",0)):
                     bad=[dict(a) for a in arms];bad[1][field]=value
                     self.assertFalse(m.compare(topic,bad)["supported"],field)
                 self.assertFalse(m.compare(topic,[None]*4)["supported"])
@@ -51,7 +51,7 @@ class MemoryResearch(unittest.TestCase):
         # Independent synthetic operations are small; use known test resource
         # admission to exercise the algorithms even in CI without cgroup mounts.
         # Do not claim that the test host admitted a managed production study.
-        if qualification.available_memory() is None or qualification.available_memory()<m.RESERVE+m.MEMORY_BUDGET:
+        if qualification.available_memory() is None or qualification.available_memory()<m.RESERVE+m.PROCESS_CAP+m.MEMORY_BUDGET:
             self.skipTest("Insufficient host memory for bounded real fixture comparison")
         with patch.object(m,"memory_headroom",return_value=qualification.available_memory()):
             if m.filesystem(self.base) in (None,"tmpfs","ramfs"):

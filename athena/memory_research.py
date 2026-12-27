@@ -19,6 +19,7 @@ DAY = 86400
 SIZE = 4 << 20
 CHUNK = 128 << 10
 MEMORY_BUDGET = 64 << 20
+PROCESS_CAP = 256 << 20
 RESERVE = 512 << 20
 ARM_SECONDS = 20
 RAM = Path("/dev/shm")
@@ -80,7 +81,7 @@ def filesystem(path):
 
 def resources(folder):
     available = memory_headroom()
-    if available is None or available < RESERVE + MEMORY_BUDGET:
+    if available is None or available < RESERVE + PROCESS_CAP + MEMORY_BUDGET:
         raise RuntimeError("Insufficient known memory headroom")
     if shutil.disk_usage(folder).free < RESERVE + MEMORY_BUDGET:
         raise RuntimeError("Insufficient scratch space")
@@ -98,7 +99,7 @@ def choose_scratch(disk, *, disposable, supported, required=MEMORY_BUDGET):
     try:
         if (not RAM.is_symlink() and filesystem(RAM)=="tmpfs"
                 and os.access(RAM,os.W_OK)
-                and (available:=memory_headroom()) is not None and available >= RESERVE + required
+                and (available:=memory_headroom()) is not None and available >= RESERVE + PROCESS_CAP + required
                 and shutil.disk_usage(RAM).free >= RESERVE + required):
             return RAM,"Measured benefit and resource headroom"
     except (OSError,ValueError):
@@ -157,7 +158,7 @@ def _copy_work(folder,data,candidate):
         return _digest_file(target)
 
 
-def _shared_work(folder,data,candidate):
+def _shared_work(folder,data,candidate,threads=1):
     # Identical immutable source and independent per-task result bytes. No
     # writable aliases, skipped comparisons or shared mutable test state.
     with tempfile.TemporaryFile(dir=folder) as source:
@@ -171,11 +172,11 @@ def _shared_work(folder,data,candidate):
                 view.release()
         if candidate:
             with mmap.mmap(source.fileno(),0,access=mmap.ACCESS_READ) as mapping:
-                with ThreadPoolExecutor(4) as pool:
+                with ThreadPoolExecutor(threads) as pool:
                     results=list(pool.map(lambda i:task(i,mapping),range(4)))
         else:
             # pread returns an independent bytes buffer without shared offsets.
-            with ThreadPoolExecutor(4) as pool:
+            with ThreadPoolExecutor(threads) as pool:
                 results=list(pool.map(lambda i:task(i,os.pread(source.fileno(),len(data),0)),range(4)))
         if _digest_file(source)!=sha256(data).hexdigest():
             raise ValueError("Source fixture mutated")
@@ -200,13 +201,14 @@ def probe(folder,topic,arm,supported=False):
     expected=sha256(data).hexdigest()
     if topic=="shared-fixtures":
         expected=sha256("".join(sha256(data[i*CHUNK:]).hexdigest() for i in range(4)).encode()).hexdigest()
+    threads=max(1,qualification.workers(4)//2) if topic=="shared-fixtures" else 1
     before_io=_io()
     before_cpu=time.process_time()
     start=time.monotonic()
     if topic=="zero-copy":
         actual=_copy_work(target,data,arm=="B")
     elif topic=="shared-fixtures":
-        actual=_shared_work(target,data,arm=="B")
+        actual=_shared_work(target,data,arm=="B",threads)
     else:
         actual=_file_work(target,data)
     elapsed=time.monotonic()-start
@@ -217,7 +219,7 @@ def probe(folder,topic,arm,supported=False):
     method=({"zero-copy":("buffered","sendfile"),"shared-fixtures":("private reads","read-only mapping")}
             .get(topic,("disk","ram")))[arm=="B"]
     return dict(arm=arm,method=method,filesystem=filesystem(target),bytes=SIZE,digest=actual,expected=expected,
-                elapsed=elapsed,cpu_seconds=cpu,peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
+                elapsed=elapsed,cpu_seconds=cpu,threads=threads,peak_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
                 physical_write_bytes=None if before_io is None or after_io is None else max(0,after_io-before_io))
 
 
@@ -235,6 +237,9 @@ def compare(topic, arms):
         if a.get("filesystem") in (None,"tmpfs","ramfs") or d.get("filesystem")!=a.get("filesystem") or b.get("filesystem")!="tmpfs" or c.get("filesystem")!="tmpfs":
             return incomplete
     elif a.get("filesystem") in (None,"tmpfs","ramfs") or any(x.get("filesystem")!=a.get("filesystem") for x in arms):
+        return incomplete
+    threads=a.get("threads")
+    if type(threads) is not int or not 1<=threads<=2 or any(x.get("threads")!=threads for x in arms):
         return incomplete
     reference=SHARED_DIGEST if topic=="shared-fixtures" else BYTE_DIGEST
     if any(x.get("digest")!=reference or x.get("expected")!=reference or x.get("bytes")!=SIZE for x in arms):
@@ -380,7 +385,7 @@ if __name__=="__main__":
             raise SystemExit("Invalid memory probe arguments")
         # Per-process address-space ceiling; do not alter host-wide limits.
         soft,hard=resource.getrlimit(resource.RLIMIT_AS)
-        cap=256<<20
+        cap=PROCESS_CAP
         if soft!=resource.RLIM_INFINITY:
             cap=min(cap,soft)
         resource.setrlimit(resource.RLIMIT_AS,(cap,hard))
