@@ -162,11 +162,12 @@ def analyze(base, records, now=None):
                              score=55+min(20,telemetry["affected"])))
     # Controlled database comparisons are evidence for investigation, not
     # permission to deploy a tuning setting or change the scientific store.
-    from . import storage_research
+    from . import memory_research, storage_research
     technical = storage_research.dashboard(base)
     findings = [dict(topic=r["topic"],time=r["time"],decision=r["decision"])
                 for r in technical["studies"] if r.get("decision",{}).get("supported")
                 and 0 <= now-r["time"] <= 7*86400]
+    memory_findings = memory_research.evidence(base,now)
     signals = {}
     for problem in problems:
         lab,kind = problem["lab"],problem["kind"]
@@ -184,7 +185,9 @@ def analyze(base, records, now=None):
             eligible = problem["occurrences"]>=3
         if kind=="Timeout" and lab in weights:
             eligible = True
-        applicable = findings if kind in ("Database contention","Performance") else []
+        applicable = list(findings) if kind in ("Database contention","Performance") else []
+        if lab in ("Installer","Qualification","ATHENA-ENGINEERING") and kind in ("Timeout","Performance"):
+            applicable += memory_findings
         score = problem["score"] + 20*min(5,len(failures)) + 35*recurrence + min(20,5*len(applicable))
         if affected:
             score += 15*min(4,peers["groups"])
@@ -205,7 +208,9 @@ def analyze(base, records, now=None):
         if affected:
             hypothesis += " Test a shared cause across the affected departments."
         if applicable:
-            hypothesis += " Compare recent ATHENA-RESEARCH synthetic database findings before proposing a repair."
+            hypothesis += " Compare matching ATHENA-RESEARCH synthetic findings before proposing a repair."
+        if any(r.get("programme")=="MFE" for r in applicable):
+            hypothesis += " Preserve durability and independently qualify STD-MFE-01 resource changes."
         if key in signals and signals[key]["score"]>=score:
             signals[key]["latest"] = max(signals[key]["latest"],problem["latest"])
             continue
@@ -219,5 +224,5 @@ def analyze(base, records, now=None):
             signals[key]["workload_weight"] = weights[lab]
     ordered = sorted(signals.values(),key=lambda r:(-r["score"],-r["latest"]))
     return dict(agenda=[r for r in ordered if r["eligible"]],signals=ordered,
-                telemetry=telemetry,forecast=prediction,strategies=strategies,research_evidence=findings,
+                telemetry=telemetry,forecast=prediction,strategies=strategies,research_evidence=findings+memory_findings,
                 correlations=sorted(shared.values(),key=lambda r:(-r["groups"],r["kind"])))

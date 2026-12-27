@@ -21,8 +21,9 @@ class ResearchDepartmentTests(unittest.TestCase):
         before = self.db.total_changes
         result = r.dashboard(self.base)
         self.assertEqual(result["department"],"ATHENA-RESEARCH")
-        self.assertEqual({p["id"] for p in result["programmes"]},{"DATA","METHODS","META","QUALIFICATION"})
+        self.assertEqual({p["id"] for p in result["programmes"]},{"DATA","MFE","METHODS","META","QUALIFICATION"})
         self.assertGreaterEqual(len(result["database"]["agenda"]),7)
+        self.assertEqual(len(result["memory"]["agenda"]),4)
         self.assertEqual(self.db.total_changes,before)
 
     def test_supported_database_study_informs_matching_engineering_priority(self):
@@ -38,6 +39,21 @@ class ResearchDepartmentTests(unittest.TestCase):
         after = engineering_history.analyze(self.base,[],now)["agenda"][0]
         self.assertGreater(after["score"],before["score"])
         self.assertEqual(after["research_evidence"][0]["topic"],"batch")
+
+    def test_memory_handoff_does_not_raise_unrelated_database_priority(self):
+        from athena import memory_research
+        now=time.time()
+        with self.db:
+            self.db.executemany("INSERT INTO lessons VALUES(?,'Extraction','','Database contention','fixture','open',NULL)",
+                                [(now-300,),(now-100,)])
+        before=engineering_history.analyze(self.base,[],now)["agenda"][0]
+        handoff=dict(programme="MFE",topic="ram-fixtures",time=now,decision=dict(supported=True,gain=.3),
+                     evidence_id="study-fixture",transfer="SPECTRE",standard="STD-MFE-01 / STD-KTR-01")
+        with patch.object(memory_research,"evidence",return_value=[handoff]):
+            result=engineering_history.analyze(self.base,[],now)
+        self.assertIn(handoff,result["research_evidence"])
+        self.assertEqual(result["agenda"][0]["score"],before["score"])
+        self.assertNotIn(handoff,result["agenda"][0]["research_evidence"])
 
     def test_session_and_benchmark_isolation(self):
         with (patch.object(workspace,"ROOT",self.base/"versions"/("a"*40)),

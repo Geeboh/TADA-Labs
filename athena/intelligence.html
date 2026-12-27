@@ -649,6 +649,25 @@ function departmentResearchView(root){
         arms.map(a=>[a.arm,num(a.rows),num(a.elapsed,2),num(a.writer_seconds,2),num(a.retries),num(a.reader_p95_ms,2),
                      num(a.wal_bytes),num(a.checkpoint_frames),num(a.physical_write_bytes)]))));
   }
+  const m=d.memory||{},ms=(m.studies||[]).slice().reverse();
+  root.append(panel("STD-MFE-01 · Adaptive memory-first execution",
+    note("Measured temporary workloads only. Resource headroom, evidence equivalence and matched elapsed/CPU/RSS gates are mandatory."),
+    m.progress?.topic?note("Current study · "+m.progress.topic+" · "+num(m.progress.step)+" / "+num(m.progress.total)):null,
+    table("Memory-first research agenda",["Question","Status","Hypothesis","Latest","Decision"],
+      (m.agenda||[]).map(r=>[r.title,r.status,r.hypothesis,stamp(r.latest),r.reason]),[0,2,4])));
+  if(ms.length){
+    const picker=select("memoryStudy","Memory-first study",ms.map((s,i)=>[String(i),stamp(s.time)+" · "+s.topic]));
+    const item=ms[Number(choice.memoryStudy)]||ms[0],arms=item.arms||[];
+    root.append(panel("Memory-first experimental results",controls(picker),note(item.decision?.reason||"Awaiting comparison"),
+      metrics([["Supported",item.decision?.supported?"Yes":"No"],["Worst matched gain",pct(item.decision?.gain)]]),
+      bars(arms.map((a,i)=>[a.arm+" · "+a.method+" · "+(i+1),a.elapsed]),null,v=>val(v," s")),
+      table("Matched resources",["Arm","Method","Filesystem","Wall (s)","CPU (s)","Peak RSS (KiB)","Physical writes (bytes)"],
+        arms.map(a=>[a.arm,a.method,a.filesystem,num(a.elapsed,3),num(a.cpu_seconds,3),num(a.peak_rss_kib),num(a.physical_write_bytes)]))));
+  }
+  root.append(panel("STD-KTR-01 · Transfer candidates",
+    note("Current revision supported results are investigation candidates only. Receiving projects independently qualify and admit changes; reports stay local."),
+    table("Eligible memory-first handoffs",["Study","Evidence ID","Gain","Possible recipients"],
+      (m.transfers||[]).map(r=>[r.topic,r.evidence_id,pct(r.decision?.gain),r.transfer]),[1,3])));
   deepDives(root,d.deep_dives||{});
   root.append(panel("Research boundaries",note("All database experiments use disposable synthetic data. Claims remain limited to measured workloads. No database configuration, evidence store, research branch or production backend is changed by this department.")));
 }
@@ -664,7 +683,7 @@ function engineeringView(root){
     metrics([["Repair priorities",num(agenda.length)],["Recorded attempts",num(work.length)],["Verified",num(stable)],["Rolled back",num(recent.length-stable)]])),
     panel("Technical research",note("Database and architecture studies are coordinated by ATHENA-RESEARCH. Qualified findings inform engineering decisions."),
       anchor("#athena-research","Open the research department"),
-      table("Supported technical studies",["Programme","Time","Synthetic gain","Decision"],(e.research_evidence||[]).map(s=>[s.topic,stamp(s.time),pct(s.decision?.gain),s.decision?.reason]),[3])),
+      table("Supported technical studies",["Programme","Time","Synthetic gain","Decision","Evidence / handoff"],(e.research_evidence||[]).map(s=>[s.programme?(s.programme+" · "+s.topic):s.topic,stamp(s.time),pct(s.decision?.gain),s.decision?.reason,s.evidence_id?(s.evidence_id+" · "+(s.transfer||"")):null]),[3,4])),
     panel("Investigation priorities",note("Recurring and widespread failures receive more investigation. A shared symptom can justify testing a common cause. It cannot prove one."),
       table("Investigation priorities",["Priority","Level","Department","Symptom","Episodes","Attempts","Latest","Hypothesis"],
         agenda.map(r=>[num(r.score),num(r.level),r.lab,r.kind,num(r.episodes),num(r.attempts),stamp(r.latest),r.hypothesis]),[2,3,7])));
