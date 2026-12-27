@@ -57,6 +57,11 @@ def _git(root, *args, data=None):
 
 def _refs(root):
     installed = root.parent.name == "versions" and _SHA.fullmatch(root.name)
+    # Disk-backed installer fixtures and unpacked copies can sit under a
+    # checkout. Git must not silently attribute the parent's HEAD to them.
+    # A linked worktree has a .git file. Managed runtimes use the exact SHA.
+    if not installed and not (root / ".git").exists():
+        raise ValueError("Not an inventory source root")
     main = _git(root, "rev-parse", "--verify",
                 (root.name if installed else "HEAD")+"^{commit}").decode().strip()
     refs = _git(root, "for-each-ref", "--format=%(refname) %(objectname)",

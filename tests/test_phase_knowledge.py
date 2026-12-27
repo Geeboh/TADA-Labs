@@ -56,6 +56,26 @@ class PhaseKnowledge(unittest.TestCase):
         self.assertFalse(result["directions"])
         self.assertTrue(all(r["status"]=="unavailable" for r in result["source_status"]))
 
+    def test_only_source_roots_and_installed_revisions_may_resolve_inventory(self):
+        sha = "1"*40
+        def git(root, *args):
+            return (sha+"\n").encode() if args[0]=="rev-parse" else b""
+        with patch.object(knowledge, "_git", side_effect=git) as reader:
+            # An empty directory under an enclosing checkout must not inherit it.
+            with self.assertRaises(ValueError):
+                knowledge._refs(self.base)
+            reader.assert_not_called()
+            for name in ("checkout", "linked", "versions/"+sha):
+                root = self.base/name
+                root.mkdir(parents=True)
+                if name == "checkout":
+                    (root/".git").mkdir()
+                elif name == "linked":
+                    (root/".git").touch()
+                ref = sha if name.startswith("versions/") else "HEAD"
+                self.assertEqual(knowledge._refs(root)["main"], (ref, sha))
+                reader.assert_any_call(root,"rev-parse","--verify",ref+"^{commit}")
+
     def test_scorecard_keeps_measured_and_unknown_separate(self):
         history={"totals":dict(done=12,accepted=2,rejected=1,findings=3,unique_conditions=5,
                                repeated_conditions=2,unknown_conditions=5,salvaged=2,
