@@ -706,12 +706,14 @@ function runRow(job, now) {
   const label=job.held ? "Held" : ({queued:"Queued",running:"Running",done:"Completed",failed:"Failed"})[job.state] || job.state;
   origin.append(node("span",label,job.held || job.state==="failed" ? "tag warning" : "tag"));
   origin.append(node("strong",job.lab || job.topic));
-  if (job.programme) origin.append(node("span",(isUro(job)?"URO · ":isAtlas(job)?"FRA-01 · ":"")+job.programme,"muted"));
+  if (job.programme) origin.append(node("span",(isUro(job)?"URO · ":job.topic==="DISCOVERY"?"":isAtlas(job)?"FRA-01 · ":"")+job.programme,"muted"));
   if (job.depth) origin.append(node("span","Follow-up · depth "+job.depth,"muted"));
   const heading=job.title || job.question || job.hypothesis || job.id;
   method.append(node("strong",heading));
   const question=job.question || job.hypothesis;
   if (question && question!==heading) method.append(node("span",question,"muted"));
+  if (job.motive) method.append(node("span",job.motive,"muted"));
+  if (job.sources?.length) method.append(node("code","Evidence · "+job.sources.map(x=>x.id).join(" · "),"muted"));
   const parameters=settingsText(job);
   if (parameters) method.append(node("code",parameters));
   const lineage=[job.id!==job.topic && job.id,job.parent && "From "+job.parent].filter(Boolean);
@@ -730,8 +732,8 @@ function runRow(job, now) {
     result.append(node("strong",job.waiting+" queued in lab"));
   } else if (done && Array.isArray(job.values) && job.values.length===2 && job.values.every(Number.isFinite)) {
     const [a,b]=job.values;
-    const unit=({Bs:"bytes",touched:"logical visits",undetected:"undetected flips",
-      unrecovered:"failed recoveries",compute:isUro(job)?"reductions":"operations",
+    const unit=({Bs:"bytes",touched:job.topic==="DISCOVERY"?"logical bytes accessed / decoded":"logical visits",undetected:"undetected flips",
+      unrecovered:job.topic==="DISCOVERY"?"unrecovered bytes":"failed recoveries",compute:isUro(job)?"reductions":"operations",
       elapsed:"seconds",reader_p95_ms:"ms read latency (p95)"})[job.metric] || job.metric;
     const measure=v=>Number.isInteger(v) ? v.toLocaleString() : v.toLocaleString(undefined,{maximumSignificantDigits:5});
     result.append(node("strong",measure(a)+" → "+measure(b)+" "+unit,"outcome"));
@@ -739,6 +741,13 @@ function runRow(job, now) {
   } else if (job.outcome) result.append(node("strong",job.outcome));
   else if (job.state==="queued" && !job.held && !job.reason)
     result.append(node("span",job.depth ? "Awaiting follow-up run" : "Awaiting first run","muted"));
+  if (job.objectives?.length===2) {
+    const [a,b]=job.objectives;
+    for (const [key,label] of [["Bs","Stored bytes"],["touched","Logical bytes accessed/decoded"],["unrecovered","Unrecovered bytes"]]) {
+      if (job.metric!==key && Number.isFinite(a[key]) && Number.isFinite(b[key]))
+        result.append(node("span",label+" · "+a[key]+" → "+b[key],"muted"));
+    }
+  }
   if (job.held) result.append(node("span",job.held,"warning"));
   if (job.finding || job.reason) result.append(node("span",job.finding || job.reason,"muted"));
   const when = live ? now : job.finished;
@@ -772,12 +781,13 @@ function showStudies(s) {
   const fraction=jobs=>jobs.filter(j=>j.state==="done").length+" / "+jobs.length;
   const fra=initial.length ? "FRA-01 · "+fraction(initial)+" initial studies" : "FRA-01 comparisons";
   put($("representationLink"),fra+(pilots.length ? " · URO "+fraction(pilots)+" pilots" : "")+" →");
+  const discovery=r?.discovery;
   put($("studyCount"),r ? (totals.done-r.done).toLocaleString()+" lab trials completed overall · "+
-    r.done.toLocaleString()+" studies completed and "+r.followups.toLocaleString()+" follow-ups generated this build" : "");
+    r.done.toLocaleString()+" studies completed and "+r.followups.toLocaleString()+" follow-ups generated this build"+(discovery?.generated ? " · Discovery "+discovery.generated.toLocaleString()+" questions · reservoir target "+discovery.target+" · "+discovery.leads+" deferred leads · "+discovery.status : "") : "");
   // Search the full supplied lists before limiting the overview to a short sample.
   if (term) for (const k in work) work[k]=work[k].filter(j=>
     [j.lab,j.topic,j.programme,j.id,j.title,j.question,j.hypothesis,j.parent,j.state,j.held,j.reason,
-     j.finding,j.outcome,settingsText(j),isAtlas(j) && !isUro(j)?"FRA-01":"",j.depth?"follow-up":""]
+     j.finding,j.outcome,j.motive,...(j.sources||[]).map(x=>x.id),settingsText(j),isAtlas(j) && !isUro(j)?"FRA-01":"",j.depth?"follow-up":""]
       .join(" ").toLowerCase().includes(term));
   const items=mode==="overview" ? [...preview(work.active,3),...preview(work.queue,2),...preview(work.results,3)] : work[mode];
   const rows=$("studyRows");

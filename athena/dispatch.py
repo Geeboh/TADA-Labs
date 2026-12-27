@@ -6,7 +6,7 @@ import shutil
 import time
 
 from . import memory_research as memory, next_phase as phase, research_worker, resilience
-from . import storage_research as storage, timed_studies, work_queue as queue, workspace as w
+from . import storage_research as storage, timed_studies, work_queue as queue, workspace as w, discovery_frontier
 
 
 def capacity(base):
@@ -57,7 +57,7 @@ class Research(ExitStack):
                 if job["kind"]!="phase":
                     retry = False
             else:
-                queue.finish(db,job,values,reason,children,row["id"])
+                queue.finish(db,job,values,reason,children,row["id"],evidence=row)
                 return
         queue.finish(db,job,None,reason,[],failed=True,retry=retry)
 
@@ -139,6 +139,10 @@ class Research(ExitStack):
                 timed_studies.enqueue(db,self.base)
             except (OSError,ValueError,TypeError,KeyError,RuntimeError) as exc:
                 resilience.incident(self.base,"Timing agenda",exc)
+        pins = {k:phase.pin(self.base,k) for k in ("LAB-004","LAB-005")}
+        # Replenish before dispatch, including when all original topics have
+        # exhausted their finite parameter grids. Scale with usable capacity.
+        discovery_frontier.refill(db,slots,pins)
         pending = dict(db.execute("""SELECT kind,count(*) FROM research_jobs WHERE
                         revision=? AND state='queued' GROUP BY kind""",(w.ROOT.name,)))
         if not pending:
@@ -153,7 +157,6 @@ class Research(ExitStack):
         self.hold = ""
         timed = [kind for kind in timed_studies.KINDS if pending.get(kind)]
         if pending.get("phase") and (not timed or self.admitted < self.WAVE):
-            pins = {k:phase.pin(self.base,k) for k in ("LAB-004","LAB-005")}
             jobs = queue.claim(db,allowed,pins)
             if jobs:
                 self._submit(workers,running,jobs)

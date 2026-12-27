@@ -7,7 +7,7 @@ import sys
 import tempfile
 import time
 
-from . import next_phase as phase, workspace as w
+from . import next_phase as phase, workspace as w, discovery
 from .deep_dive import _save_json
 
 
@@ -28,9 +28,9 @@ def _claim(job):
 
 def _implementation(base, job):
     topic, pin = job["topic"], job.get("lab_pin")
-    if job["revision"] != w.ROOT.name or topic not in phase.TOPICS:
+    if job["revision"] != w.ROOT.name or topic not in phase.TOPICS and topic!=discovery.TOPIC:
         raise RuntimeError("Research revision or question changed")
-    lab = phase.owner_lab(topic)
+    lab = None if topic==discovery.TOPIC else phase.owner_lab(topic)
     if lab:
         if not pin or phase.checked_pin(base, lab) != pin:
             raise RuntimeError(f"{lab} pin changed")
@@ -42,6 +42,8 @@ def _implementation(base, job):
 
 
 def _compare(job, arms):
+    if job["topic"]==discovery.TOPIC:
+        return discovery.compare(job["params"],arms)
     if job["params"]:
         from . import investigations
         return investigations.compare(job["topic"], job["params"], arms)
@@ -74,6 +76,8 @@ def _probe(job, cwd, scratch, arm, lock, deadline):
     params = job["params"]
     args = (["athena.investigations", job["topic"], json.dumps(params, allow_nan=False), arm]
             if params else ["athena.next_phase", "--probe", job["topic"], arm])
+    if job["topic"]==discovery.TOPIC:
+        args=["athena.discovery",json.dumps(params,allow_nan=False),arm]
     now = time.monotonic()
     if now >= deadline:
         raise RuntimeError("Study deadline reached")
