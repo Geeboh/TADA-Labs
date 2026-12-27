@@ -4,6 +4,7 @@ import json
 import os
 import sqlite3
 import time
+from typing import NamedTuple
 
 from . import research as r, interests, documentation, funding, trends, reflection, improvement, frontier, pages
 from .science import LABS
@@ -187,8 +188,13 @@ def control(db, change, *, dashboard=False):
             reflection.success(db, "Dashboard controls", "")
 
 
+class Reservation(NamedTuple):
+    lab: str
+    slots: int
+
+
 @resilience.transaction
-def claim(db, allowed, plan=None):
+def claim(db, allowed, plan=None, *, report_wait=False):
     """Least recently served first. Reserve space for the next heavy trial as others drain."""
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -225,7 +231,7 @@ def claim(db, allowed, plan=None):
             if used.get(lab, 0) + cost > spec["cap"]:
                 continue
             if free < cost:
-                return None
+                return Reservation(lab,cost) if report_wait else None
             # Both alternatives must fit this exact reservation. Protect age and recovery turns.
             if plan and not retry and spec["served"] % 5 == 2 and not trial["attempts"]:
                 db.execute("SAVEPOINT meta_choice")

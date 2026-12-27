@@ -61,11 +61,13 @@ def add(db, topic, params, parent=None, *, kind="phase", spec=None):
         owner = None
     revision = w.ROOT.name
     identity = hashlib.sha256(json.dumps([revision,kind,topic,recipe]).encode()).hexdigest()
+    job_id = "R-"+identity[:24]
     db.execute("""INSERT INTO research_jobs(id,revision,kind,topic,programme,title,metric,question,
         recipe,parent,depth,atlas,owner) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(revision,kind,topic,recipe) DO NOTHING""",
-        ("R-"+identity[:24],revision,kind,topic,programme,title,metric,question,recipe,
+        (job_id,revision,kind,topic,programme,title,metric,question,recipe,
          parent["id"] if parent else None,depth,int(topic in phase.phase_atlas.TOPICS),owner))
+    return job_id
 
 
 @resilience.transaction

@@ -3,7 +3,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event
+from threading import Event, Lock
 import time
 import unittest
 from unittest.mock import patch
@@ -190,6 +190,89 @@ class Unified(unittest.TestCase):
         timed_studies.enqueue(self.db,self.base)
         second, = queue.claim(self.db,1,{},kind="storage")
         self.assertEqual(second["topic"],"batch")
+
+    def test_heavy_trial_reserves_the_draining_pool_before_refill(self):
+        ledger.control(self.db,{"slots":2,"seconds":60})
+        with self.db:
+            self.db.execute("UPDATE trials SET weight=2 WHERE lab='FRA-01'")
+        stop,release,prepared_once = Event(),Event(),Event()
+        entrants, gate = [], Lock()
+
+        def prepare(base,db,prepared,pending,setup):
+            if prepared_once.is_set():
+                prepared["FRA-01"] = base
+            prepared_once.set()
+
+        def compare(base,job,lock,progress):
+            with gate:
+                entrants.append(job["id"])
+                second = len(entrants)==2
+            if second:
+                release.wait(12)
+            return None
+
+        def lab(tree,job,engine):
+            stop.set()
+            return research.investigate(job["lab"],job["number"])
+
+        with (patch.object(director,"prepare_ready",prepare),patch.object(director,"perform",lab),
+              patch.object(research_worker,"perform",compare),
+              patch.object(director.intelligence.Observer,"tick"),
+              patch.object(director.intelligence.Observer,"collect"),
+              patch.object(director.relationship_lab.Service,"tick"),
+              patch.object(director.pages,"due",return_value=False),
+              ThreadPoolExecutor(1) as pool):
+            running = pool.submit(director.run,self.base,continuous=True,shutdown=stop,session="fixture")
+            try:
+                deadline=time.monotonic()+6
+                while time.monotonic()<deadline:
+                    if "Reserving 2" in queue.summary(self.db,details=False).get("hold",""):
+                        break
+                    time.sleep(.02)
+                self.assertIn("Reserving 2",queue.summary(self.db,details=False)["hold"])
+                self.assertEqual(len(entrants),2)
+                release.set()
+                self.assertTrue(stop.wait(6))
+            finally:
+                release.set()
+                stop.set()
+                running.result(timeout=15)
+        self.assertEqual(len(entrants),2)
+        self.assertEqual(self.db.execute("SELECT allocated FROM trials WHERE state='done'").fetchone()[0],2)
+
+    def test_submission_failure_drains_then_recovers_unassigned_claims(self):
+        def reject(self,fn,*args,**kwargs):
+            if fn is research_worker.perform:
+                raise RuntimeError("simulated thread limit")
+            return original(self,fn,*args,**kwargs)
+        original = ThreadPoolExecutor.submit
+        with (patch.object(ThreadPoolExecutor,"submit",reject),patch.object(director,"prepare_ready"),
+              patch.object(director.intelligence.Observer,"tick"),
+              patch.object(director.intelligence.Observer,"collect"),
+              patch.object(director.relationship_lab.Service,"tick"),
+              patch.object(director.pages,"due",return_value=False)):
+            with self.assertRaises(dispatch.SubmissionError):
+                director.run(self.base,continuous=True,session="fixture")
+        self.assertEqual(queue.occupied(self.db),48)
+        self.coordinator.recover(self.db)
+        self.assertEqual(queue.occupied(self.db),0)
+        self.assertEqual(queue.summary(self.db)["failed"],0)
+        self.assertEqual(len(queue.claim(self.db,48,{})),48)
+
+    def test_timed_command_failure_is_bounded_and_reopens_when_still_due(self):
+        self.coordinator.recover(self.db)
+        for attempt in range(queue.ATTEMPTS):
+            timed_studies.enqueue(self.db,self.base)
+            job, = queue.claim(self.db,1,{},kind="storage")
+            queue.finish(self.db,job,None,"No report",[],failed=True,retry=True)
+        timed_studies.enqueue(self.db,self.base)
+        self.assertEqual(queue.claim(self.db,1,{},kind="storage"),[])
+        with self.db:
+            self.db.execute("UPDATE research_jobs SET finished=1 WHERE kind='storage'")
+        timed_studies.enqueue(self.db,self.base)
+        retried, = queue.claim(self.db,1,{},kind="storage")
+        self.assertEqual(retried["id"],job["id"])
+        self.assertEqual(retried["attempts"],1)
 
     def test_failed_retries_are_bounded_and_stale_progress_is_ignored(self):
         with self.db:

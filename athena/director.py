@@ -206,6 +206,10 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         def observed(name, operation, *args, **kwargs):
             try:
                 result = operation(*args, **kwargs)
+            except dispatch.SubmissionError:
+                # Drain before recovery. The executor may already have queued the
+                # task even if creating its underlying thread raised an error.
+                raise
             except Exception as exc:
                 resilience.incident(base, name, exc)
             else:
@@ -217,6 +221,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         last_reopen = None
         count = 0
         prepared, running = {}, {}
+        study_turn = False
         pending = edition = study = publication = None
         side = relationship_lab.Service()
         from . import next_phase
@@ -297,8 +302,14 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     if (limit is not None and not all(k in prepared for k, in db.execute(
                             "SELECT lab FROM labs WHERE enabled AND NOT paused"))):
                         ready.clear()
-                    if ready:
+                    # Alternate first choice under pressure. A heavy trial waiting
+                    # for slots keeps priority as the active cohort drains.
+                    reserved = False
+                    if ready and study_turn:
+                        before = len(running)
                         observed("Research admission", comparisons.fill, db, workers, running, config["slots"], share=True)
+                        if len(running)>before:
+                            study_turn = False
                     while ready and (limit is None or count < limit):
                         if shutil.disk_usage(base).free < 512 << 20:
                             l.control(db, {"mode": "paused"})
@@ -306,18 +317,24 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                                 l.event(db, "Paused at the 512 MiB free-space reserve")
                             break
                         try:
-                            job = l.claim(db, ready, observer.plan)
+                            job = l.claim(db, ready, observer.plan, report_wait=True)
                             successes["Assignment"] = time.time()
                         except sqlite3.OperationalError as exc:
                             if not resilience.busy(exc) or not continuous:
                                 raise
                             resilience.incident(base, "Assignment", exc)
                             break
+                        if isinstance(job,l.Reservation):
+                            reserved, study_turn = True, False
+                            comparisons.hold = f"Reserving {job.slots} slots for {job.lab} as current work finishes"
+                            break
                         if not job:
                             break
+                        study_turn = True
                         running[workers.submit(perform, prepared[job["lab"]], job, engine)] = job
                         count += 1
-                    observed("Research admission", comparisons.fill, db, workers, running, config["slots"])
+                    if not reserved:
+                        observed("Research admission", comparisons.fill, db, workers, running, config["slots"])
                 if running:
                     done, _ = wait(running, timeout=0.2, return_when=FIRST_COMPLETED)
                     for future in done:

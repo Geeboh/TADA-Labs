@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 from . import memory_research as memory, storage_research as storage
 from . import qualification_study as qualification, workspace as w, work_queue as queue, resilience
@@ -37,7 +38,13 @@ def enqueue(db,base):
             # A request is tied to its preceding report, never to a poll.
             previous = (storage._records(base) if kind=="storage" else memory.records(base))
             key = previous[0].get("id",previous[0]["time"]) if previous else None
-            queue.add(db,topic,dict(mode=mode,after=key),kind=kind,spec=spec)
+            identity = queue.add(db,topic,dict(mode=mode,after=key),kind=kind,spec=spec)
+            # A driver that never wrote a report leaves the same plan due.
+            # Reopen only that request, once daily after bounded crash retries.
+            db.execute("""UPDATE research_jobs SET state='queued',attempts=0,step=0,
+                        started=NULL,finished=NULL,reason='Rechecking interrupted benchmark'
+                        WHERE id=? AND state='failed' AND report IS NULL AND finished<=?""",
+                       (identity,time.time()-86400))
 
 
 def recover(base,job):

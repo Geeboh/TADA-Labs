@@ -18,6 +18,10 @@ def capacity(base):
                       (shutil.disk_usage(base).free-memory.RESERVE)//memory.MEMORY_BUDGET))
 
 
+class SubmissionError(RuntimeError):
+    """Drain the pool and recover any claims without a known future."""
+
+
 class Research(ExitStack):
     # Periodically yield to due latency comparisons even with a deep frontier.
     WAVE = 192
@@ -91,6 +95,12 @@ class Research(ExitStack):
         return True
 
     def _submit(self, workers, running, jobs):
+        try:
+            self._start(workers,running,jobs)
+        except Exception as exc:
+            raise SubmissionError("Claimed research batch could not start") from exc
+
+    def _start(self, workers, running, jobs):
         for job in jobs:
             def progress(step, job=job):
                 self.steps.put((step,job["id"],job["stamp"]))
@@ -113,7 +123,7 @@ class Research(ExitStack):
             return
         if share:
             # Give normal trials a turn first once research holds half the pool.
-            free = min(free, slots//2-len(active))
+            free = min(free, max(1,slots//2)-len(active))
         if free<=0:
             if not share:
                 self.hold = ""
