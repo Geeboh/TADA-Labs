@@ -7,7 +7,7 @@ import hashlib
 import json
 import time
 
-from . import next_phase as phase, resilience, workspace as w
+from . import next_phase as phase, resilience, workspace as w, discovery, discovery_frontier
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS research_jobs(
@@ -19,13 +19,13 @@ CREATE TABLE IF NOT EXISTS research_jobs(
     step INTEGER DEFAULT 0, reason TEXT DEFAULT '', a REAL, b REAL, report TEXT,
     UNIQUE(revision,kind,topic,recipe));
 CREATE INDEX IF NOT EXISTS research_order ON research_jobs(revision,state,kind,depth);
+CREATE INDEX IF NOT EXISTS research_mining ON research_jobs(kind,state,finished DESC);
+CREATE INDEX IF NOT EXISTS research_rate ON research_jobs(topic,state,finished DESC);
 CREATE INDEX IF NOT EXISTS research_active ON research_jobs(state) WHERE state='running';
 CREATE INDEX IF NOT EXISTS research_results ON research_jobs(revision,finished DESC);
 CREATE TABLE IF NOT EXISTS research_state(
     revision TEXT PRIMARY KEY, peak INTEGER NOT NULL DEFAULT 0, hold TEXT DEFAULT '');
-"""
-MAX_DEPTH = 32
-MAX_PER_TOPIC = 512
+""" + discovery_frontier.SCHEMA
 ATTEMPTS = 3
 
 
@@ -44,12 +44,13 @@ def record_peak(db, total):
 
 def add(db, topic, params, parent=None, *, kind="phase", spec=None):
     depth = parent["depth"] + 1 if parent else 0
-    if depth > MAX_DEPTH:
-        return
     recipe = json.dumps(params, sort_keys=True, separators=(",",":"), allow_nan=False)
     if len(recipe)>2048:
         raise ValueError("Oversize experiment recipe")
-    if kind=="phase":
+    if topic==discovery.TOPIC:
+        programme,title,metric,question = "DISCOVERY","Autonomous hypothesis",params["objective"],discovery.question(params)
+        owner=None
+    elif kind=="phase":
         programme,title,metric,_ = phase.TOPICS[topic]
         owner = phase.owner_lab(topic)
         question = title
@@ -66,7 +67,7 @@ def add(db, topic, params, parent=None, *, kind="phase", spec=None):
         recipe,parent,depth,atlas,owner) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
         ON CONFLICT(revision,kind,topic,recipe) DO NOTHING""",
         (job_id,revision,kind,topic,programme,title,metric,question,recipe,
-         parent["id"] if parent else None,depth,int(topic in phase.phase_atlas.TOPICS),owner))
+         parent["id"] if parent else None,depth,int(topic in phase.phase_atlas.TOPICS or topic==discovery.TOPIC),owner))
     return job_id
 
 
@@ -108,7 +109,7 @@ def claim(db, capacity, pins, *, kind="phase"):
         candidates = db.execute("""SELECT * FROM research_jobs WHERE revision=? AND state='queued'
              AND kind=? AND (atlas=0 OR ?=0)
              AND (owner IS NULL OR (owner='LAB-004' AND ?) OR (owner='LAB-005' AND ?))
-             ORDER BY depth,rowid LIMIT ?""",
+             ORDER BY rowid LIMIT ?""",
              (w.ROOT.name,kind,paused,bool(pins.get("LAB-004")),bool(pins.get("LAB-005")),count)).fetchall()
         if not candidates:
             return []
@@ -136,20 +137,20 @@ def outcome(job, row):
             or row.get("topic")!=job["topic"] or row.get("revision")!=job["revision"]
             or row.get("attempt")!=job["attempts"] or row.get("id")!=f'study-{job["stamp"]}'):
         raise ValueError("Research claim mismatch")
-    decision = (investigations.compare(job["topic"],job["params"],arms) if job["params"]
+    decision = discovery.compare(job["params"],arms) if job["topic"]==discovery.TOPIC else (investigations.compare(job["topic"],job["params"],arms) if job["params"]
                 else phase.compare(job["topic"],arms))
     if "gain" not in decision or decision!=row["decision"]:
         raise ValueError("Invalid comparison")
     metric = job["metric"]
     values = [a["cost"].get(metric,a["work"].get(metric)) for a in arms[:2]]
     children = []
-    if job["atlas"] and job["depth"] < MAX_DEPTH:
+    if job["atlas"] and job["topic"]!=discovery.TOPIC:
         children = investigations.children(job["topic"],job["params"],decision,arms)
     return values,decision["reason"],children
 
 
 @resilience.transaction
-def finish(db, job, values, reason, children, report=None, *, failed=False, retry=False):
+def finish(db, job, values, reason, children, report=None, *, failed=False, retry=False, evidence=None):
     """One commit links each measured outcome to its novel children, losses included."""
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -160,16 +161,14 @@ def finish(db, job, values, reason, children, report=None, *, failed=False, retr
                (state,time.time(),reason[:300],*(values or [None,None]),state,report,job["id"],job["stamp"],job["revision"]))
         if updated.rowcount!=1:
             raise ValueError("Duplicate or stale research receipt")
-        if state!="done" or not children:
+        if state!="done":
             return
-        remaining = MAX_PER_TOPIC-db.execute("""SELECT count(*) FROM research_jobs WHERE
-                   revision=? AND topic=? AND depth>0""",(job["revision"],job["topic"])).fetchone()[0]
         for params in children:
-            if remaining<=0:
-                break
-            before=db.total_changes
             add(db,job["topic"],params,job)
-            remaining-=db.total_changes-before
+        if evidence and job["topic"]==discovery.TOPIC:
+            discovery_frontier.learn(db,job,evidence,evidence["decision"])
+        elif job["kind"]=="phase":
+            discovery_frontier.learn_original(db,job,values,report)
 
 
 @resilience.transaction
@@ -203,14 +202,24 @@ def summary(db, *, details=True):
         if status in ("queued","running"):
             data["atlas_"+status]=atlas
     data["slots"]=data["running"]
+    data["discovery"]=discovery_frontier.status(db)
     if not details:
         return data
     def items(where):
         return [display(row) for row in db.execute("SELECT * FROM research_jobs WHERE revision=? AND "+where,(revision,))]
     data["active"]=items("state='running' ORDER BY started")
-    data["upcoming"]=items("state='queued' ORDER BY depth,rowid LIMIT 64")
+    data["upcoming"]=items("state='queued' ORDER BY rowid LIMIT 64")
     data["recent"]=items("state IN ('done','failed') ORDER BY finished DESC LIMIT 32")
-    data["topics"]=items("kind='phase' AND depth=0 ORDER BY rowid")
+    data["topics"]=items("kind='phase' AND depth=0 AND topic<>'DISCOVERY' ORDER BY rowid")
+    for job in data["active"]+data["upcoming"]+data["recent"]:
+        if job["topic"]==discovery.TOPIC:
+            lead=db.execute("SELECT motive,sources FROM discovery_questions WHERE job=?",(job["id"],)).fetchone()
+            if lead:
+                job["motive"]=lead["motive"]
+                job["sources"]=json.loads(lead["sources"])
+            measured=db.execute("SELECT control,candidate FROM discovery_measurements WHERE job=?",(job["id"],)).fetchone()
+            if measured:
+                job["objectives"]=[json.loads(v) for v in measured]
     return data
 
 
@@ -220,5 +229,5 @@ def refresh(db):
     with db:
         db.execute("""UPDATE research_jobs SET state='queued',attempts=0,step=0,reason='Daily recheck',
                       started=NULL,finished=NULL,a=NULL,b=NULL,report=NULL
-                      WHERE revision=? AND kind='phase' AND depth=0 AND state IN ('done','failed')
+                      WHERE revision=? AND kind='phase' AND depth=0 AND topic<>'DISCOVERY' AND state IN ('done','failed')
                       AND finished <= ?""",(w.ROOT.name,time.time()-86400))

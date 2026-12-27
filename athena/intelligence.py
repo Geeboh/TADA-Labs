@@ -150,6 +150,7 @@ def _health(db, base):
         branch = "Unverified"
     return dict(active=active, mode=mode, state=state, slots=slots, busy=used if active else 0,
                 workers=counts.get("running",0) if active else 0,
+                discovery=technical.get("discovery",{}),
                 outstanding=0 if active else counts.get("running",0),
                 failed=counts.get("failed",0), queued=counts.get("queued",0), done=counts.get("done",0),
                 incidents=lessons["incidents"], recovered=lessons["recovered"], open=lessons["open"],
