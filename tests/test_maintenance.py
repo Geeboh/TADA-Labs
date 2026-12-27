@@ -1,6 +1,7 @@
 """Run the managed updater against a disposable launcher and a real SQLite ledger."""
 from contextlib import closing, redirect_stdout
 from io import StringIO
+import json
 from pathlib import Path
 import runpy
 import subprocess
@@ -116,6 +117,41 @@ class MaintenanceTests(unittest.TestCase):
         self.assertIn("restored", m.status(self.base)["result"])
         m.upgrade(self.base, self.session)
         self.app["drain"].assert_called_once()
+
+    def test_engineering_startup_failure_holds_descendants_carrying_regression(self):
+        from athena import engineering as e
+        job = dict(base=OLD,merged=NEW,head="d"*40,approved="d"*40,path=e.lab.POLICY)
+        with closing(e.journal(self.base)) as db, db:
+            db.execute("INSERT INTO jobs VALUES('job',1,'merged',?)",(json.dumps(job),))
+        m.write(self.base,"engineering.update",NEW)
+        self.app["launch"].side_effect = [RuntimeError("test"),None]
+        m.upgrade(self.base,self.session)
+        record = json.loads(m.read(self.base,"engineering.quarantine"))
+        self.assertEqual(record,dict(base=OLD,parent=OLD,merged=NEW,path=e.lab.POLICY))
+        self.assertEqual(self.link.resolve(),self.current)
+        self.assertFalse(m.read(self.base,"engineering.update"))
+        self.candidate.return_value = "c"*40
+        self.git.return_value = "e"*40
+        m.upgrade(self.base,self.session)
+        self.app["drain"].assert_called_once()
+        self.git.side_effect = ["e"*40,"f"*40]
+        self.assertFalse(e.quarantined(self.base.parent.parent,self.base,"c"*40))
+
+    def test_rollback_requalifies_only_the_expected_previous_runtime(self):
+        repair = dict(base=NEW,parent=NEW,merged=OLD,path="athena/operating_policy.py")
+        with patch("athena.engineering.rollback_request",return_value=repair):
+            with self.assertRaises(ValueError):
+                m.upgrade(self.base,self.session)
+            self.app["drain"].assert_not_called()
+            (self.versions/"previous").symlink_to(self.target)
+            self.git.side_effect = [NEW,repair["path"]]
+            m.upgrade(self.base,self.session)
+        self.candidate.assert_not_called()
+        self.assertEqual(self.link.resolve(),self.target)
+        self.assertEqual(m.read(self.base,"updates.failed"),OLD)
+        self.assertEqual(json.loads(m.read(self.base,"engineering.quarantine")),repair)
+        self.assertEqual(json.loads(m.read(self.base,"engineering.activation"))["revision"],NEW)
+        self.assertEqual(m.status(self.base)["result"],"Rolled back and resumed")
 
     def test_schedule_only_one_child_and_opt_out_without_restart(self):
         with patch.object(subprocess, "Popen") as spawn, patch.object(m.time, "monotonic", return_value=1):

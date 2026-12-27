@@ -6,7 +6,7 @@ import sys
 import time
 import traceback
 
-from . import instrument, reflection
+from . import instrument, reflection, operating_policy
 
 
 def busy(error):
@@ -27,7 +27,8 @@ def transaction(operation):
         success = contested = False
         attempt = 0
         try:
-            for attempt in range(6):
+            delays = operating_policy.delays(min(timeout, 500))
+            for attempt in range(len(delays)+1):
                 try:
                     result = operation(db, *args, **kwargs)
                     success = True
@@ -35,9 +36,9 @@ def transaction(operation):
                 except sqlite3.OperationalError as error:
                     db.rollback()
                     contested = busy(error)
-                    if not contested or attempt == 5:
+                    if not contested or attempt == len(delays):
                         raise
-                    time.sleep(min(.05 * 2**attempt, 1))
+                    time.sleep(delays[attempt] / 1000)
         finally:
             db.execute(f"PRAGMA busy_timeout={timeout}")
             instrument.emit(operation.__module__.split(".")[-1]+"."+operation.__name__,
@@ -53,6 +54,11 @@ def incident(base, department, error):
         traceback.print_exception(error, file=sys.stderr)
     except OSError:
         pass
+    try:
+        from . import engineering_diagnosis
+        engineering_diagnosis.capture(base,department,error)
+    except Exception:
+        pass  # A diagnostic failure must never prevent a restart or ledger entry.
     from . import ledger
     try:
         with closing(ledger.connect(base)) as db:

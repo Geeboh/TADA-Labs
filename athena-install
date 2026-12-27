@@ -58,20 +58,38 @@ def materialize(root, versions, ref):
     with tempfile.TemporaryDirectory(dir=versions) as scratch:
         stage = Path(scratch) / sha
         stage.mkdir(mode=0o700)
+        print(f"ATHENA · Staging {sha[:12]}", flush=True)
+        entries = []
         for entry in git(root, "ls-tree", "-r", sha, "--", "athena", "athena-install",
                          "docs/athena-library", "tests").splitlines():
             meta, name = entry.split("\t", 1)
-            if not meta.startswith(("100644 blob ", "100755 blob ")) or ".." in Path(name).parts:
+            if (not meta.startswith(("100644 blob ", "100755 blob ")) or ".." in Path(name).parts
+                    or Path(name).is_absolute()):
                 raise ValueError("Unexpected runtime entry")
-            data = subprocess.check_output(["git", "cat-file", "blob", meta.split()[2]], cwd=root)
+            entries.append((meta.split()[2].encode(), name))
+        # One Git process instead of one subprocess and pack lookup per file.
+        batch = subprocess.run(["git","cat-file","--batch"],cwd=root,env=ENV,check=True,
+                               input=b"".join(oid+b"\n" for oid,_ in entries),stdout=subprocess.PIPE).stdout
+        pos = 0
+        for oid, name in entries:
+            end = batch.index(b"\n",pos)
+            identity, kind, size = batch[pos:end].split()
+            pos = end+1+int(size)
+            if identity != oid or kind != b"blob" or batch[pos:pos+1]!=b"\n":
+                raise ValueError("Unexpected Git batch result")
             target = stage / name
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
+            target.write_bytes(batch[end+1:pos])
+            pos += 1
+        if pos != len(batch):
+            raise ValueError("Incomplete Git batch")
         (stage / "athena-install").chmod(0o700)
         if not (stage / "tests/test_director.py").is_file():
             raise ValueError("Missing director tests")
-        subprocess.run([sys.executable, "-B", "-S", "-m", "unittest", "discover", "-s", "tests"],
-                       cwd=stage, env=dict(ENV, TMPDIR=str(stage)), check=True)
+        checks = (["athena.qualification"] if (stage/"athena/qualification.py").is_file()
+                  else ["unittest", "discover", "-s", "tests", "-v"])
+        subprocess.run([sys.executable, "-B", "-S", "-m", *checks],
+                       cwd=stage, env=dict(ENV, TMPDIR=str(stage)), check=True, timeout=1800)
         if path.is_symlink():
             raise ValueError("Linked runtime")
         if path.exists():
@@ -277,11 +295,13 @@ def main(args):
                 ref = options.revision or "refs/remotes/origin/main"
                 if options.revision and not re.fullmatch("[0-9a-f]{40}", ref):
                     raise ValueError("Expected a full commit SHA")
+                print("ATHENA · Fetching guarded revisions",flush=True)
                 subprocess.run(["omp", "bash", "-c", "git fetch origin "
                     "refs/heads/main:refs/remotes/origin/main "
                     "refs/heads/research/fra-01:refs/remotes/origin/research/fra-01"],
                     cwd=root, env=ENV, check=True)
             target = materialize(root, versions, ref)
+            print("ATHENA · Checking compatibility, branch pins and evidence",flush=True)
             compatible(state, target)
             subprocess.run([sys.executable, "-B", "-S", "-m", "athena", "doctor"],
                            cwd=target.parent, check=True)

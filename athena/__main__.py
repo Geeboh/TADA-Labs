@@ -167,6 +167,10 @@ def dashboard(base, args, shutdown):
                 with launch_lock:
                     if scheduler and not shutdown.is_set() and (any(t.is_alive() for t in threads) or not workspace.active(base)):
                         scheduler.tick()
+                        try:
+                            scheduler.engineering_tick()
+                        except (OSError,sqlite3.Error) as exc:
+                            resilience.incident(base,"Engineering scheduling",exc)
         finally:
             shutdown.set()
             try:
