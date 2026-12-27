@@ -139,6 +139,13 @@ class DeepDive(unittest.TestCase):
                 d.conduct(self.base,approved["approval"],"test",lock)
             run.assert_called_once()
 
+    def test_guard_returns_bounded_success_and_rejects_failure(self):
+        with workspace.exclusive(self.base,"test-guard") as lock:
+            self.assertEqual(d._guarded_run([sys.executable,"-c","print('ok')"],self.base,2,"",lock),"ok")
+            for code,seconds in (("raise SystemExit(2)",2),("print('x'*65537)",2),("import time;time.sleep(30)",.2)):
+                with self.subTest(code=code),self.assertRaises(RuntimeError):
+                    d._guarded_run([sys.executable,"-c",code],self.base,seconds,"",lock)
+
     def test_guard_survives_worker_kill_and_owns_lock_until_child_reaped(self):
         marker=self.base/"pid"
         code="import os,time,pathlib,sys;pathlib.Path(sys.argv[1]).write_text(str(os.getpid()));time.sleep(60)"

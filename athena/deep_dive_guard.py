@@ -30,11 +30,16 @@ def run(deadline, argv):
                 output.extend(block)
                 if len(output)>65536:
                     return 1
-            try:
-                code=child.wait(timeout=max(0,deadline-time.monotonic()))
-            except subprocess.TimeoutExpired:
+            # Observe completion without reaping the leader. Its PID remains
+            # reserved until we have killed any leftover group members.
+            while time.monotonic()<deadline:
+                ended=os.waitid(os.P_PID,child.pid,os.WEXITED|os.WNOHANG|os.WNOWAIT)
+                if ended is not None:
+                    break
+                time.sleep(min(.01,max(0,deadline-time.monotonic())))
+            else:
                 return 1
-            if code or not output.strip():
+            if ended.si_code!=os.CLD_EXITED or ended.si_status!=0 or not output.strip():
                 return 1
             sys.stdout.buffer.write(output)
             return 0
