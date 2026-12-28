@@ -400,9 +400,10 @@ async function refresh() {
       render(next);
       previous = signature;
     }
-    $("error").hidden = true;
-    $("connection").removeAttribute("data-stale");
-    if ($("connection").textContent !== "Live") $("connection").textContent = "Live";
+    $("error").hidden = !next.snapshot_stale;
+    $("connection").toggleAttribute("data-stale", !!next.snapshot_stale);
+    $("connection").textContent = next.snapshot_stale ? "Refreshing" : "Live";
+    if (next.snapshot_stale) $("error").textContent = "Showing the last available rules while refreshing.";
   } catch {
     $("connection").setAttribute("data-stale","");
     $("connection").textContent = "Disconnected";

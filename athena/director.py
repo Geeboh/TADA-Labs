@@ -468,24 +468,27 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         projection_task=None
         projection_batch=None
         projection_started=None
+        projection_retry=0
+        projection_fault=0
+        native_projection=hasattr(db,"concurrent") and db.concurrent
 
         def project_worker(batch):
             # A separate, thread-owned connection. Only this service projects
             # receipts; scheduling continues using its original connection.
             with closing(l.connect(base)) as sink:
-                sink.execute("PRAGMA busy_timeout=150")
-                sink.admission_seconds=.15
+                sink.execute("PRAGMA busy_timeout="+("1000" if native_projection else "150"))
+                sink.admission_seconds=1 if native_projection else .15
                 result_journal.project_many(journal,sink,[entry for _,entry in batch],engine)
 
         def project_pending(projector=None):
             nonlocal next_frontier
-            nonlocal projection_task, projection_batch, projection_started
+            nonlocal projection_task, projection_batch, projection_started, projection_retry, projection_fault
             if projection_task is not None:
                 if not projection_task.done():
                     return
                 task,batch,began=projection_task,projection_batch,projection_started
                 projection_task=projection_batch=projection_started=None
-            elif not window.pending:
+            elif not window.pending or (projector is not None and time.monotonic()<projection_retry):
                 return
             else:
                 batch=window.batch(projection.select(len(window.pending)))
@@ -504,10 +507,22 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             except sqlite3.OperationalError as exc:
                 if not resilience.busy(exc):
                     raise
-                resilience.incident(base,"Result journal batch projection",exc)
+                now=time.monotonic()
+                if not native_projection or now>=projection_fault:
+                    if native_projection:
+                        # A known-aborted PostgreSQL transaction is retried
+                        # from its immutable receipts; do not amplify the
+                        # collision with another synchronous ledger writer.
+                        resilience.diagnostic(base,"Result journal batch projection",exc)
+                        projection_fault=now+30
+                    else:
+                        resilience.incident(base,"Result journal batch projection",exc)
+                if native_projection:
+                    projection_retry=now+.1
                 projection.observe(time.monotonic()-began,0)
                 window.inflight=()
                 return
+            projection_retry=0
             projection.observe(time.monotonic()-began,len(batch),len(window.pending))
             for job,entry in batch:
                 window.retire(job)
@@ -568,7 +583,14 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 journal_ready=not journal_writes or result_journal.admission_ready(base)
                 if mode=="running" and not journal_ready:
                     comparisons.hold="Result journal disk reserve: waiting for free space"
-                if (mode == "running" and not full and journal_ready
+                # Known-aborted native projection gets a short exclusive turn
+                # against *new* admissions. Live workers and their immutable
+                # receipt writes continue; non-conflicting services remain
+                # independent. Resume admission as soon as a batch commits.
+                projection_recovering=native_projection and projection.contested and bool(window.pending)
+                if projection_recovering:
+                    comparisons.hold="PostgreSQL result projection retry: admitting after durable commit"
+                if (mode == "running" and not full and journal_ready and not projection_recovering
                         and (not journal_writes or execution.remaining(db,config["slots"])>0)):
                     if continuous and time.monotonic() >= next_frontier:
                         if exchange_task is None or exchange_task.done():

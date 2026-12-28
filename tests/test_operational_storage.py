@@ -31,6 +31,92 @@ class OperationalStorage(unittest.TestCase):
                 if path.name=="__init__.py": shutil.copytree(path.parent,dep/name)
                 else: shutil.copy2(path,dep/path.name)
 
+    def test_large_payload_meta_and_live_status_under_writer(self):
+        """66k real packet-shaped rows exceed the historical worker's 512 MiB buffer."""
+        import psycopg
+        import sys
+        import time
+        import subprocess
+        from http.client import HTTPConnection
+        from threading import Thread
+        from athena import web
+        dsn=os.environ["ATHENA_TEST_POSTGRES_DSN"]
+        schema=None
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            self.install_driver(base,psycopg)
+            ledger.initialize(base).close()
+            try:
+                operational_storage.migrate(base,dsn,backup_confirmed=True)
+                schema=backend.configuration(base)["schema"]
+                with closing(ledger.connect(base)) as db:
+                    # Fixture-only native bulk loading. The payloads are
+                    # synthetic, not approved discoveries or review decisions.
+                    with db.raw.transaction():
+                        db.raw.execute("""INSERT INTO trials(id,lab,number,state,finished,result,digest)
+                            SELECT 'LAB-001-'||n,'LAB-001',n,'done',n,packet,
+                            encode(sha256(convert_to(packet,'UTF8')),'hex')
+                            FROM (SELECT n,json_build_object('lab','LAB-001','case',n,
+                             'outcome','Negative','question','Fixture','payload',repeat('x',12000))::text packet
+                             FROM generate_series(1000000,1065999) n) q""")
+                        db.raw.execute("ANALYZE trials")
+                    self.assertEqual(db.execute("SELECT count(*) FROM trials WHERE state='done'").fetchone()[0],66000)
+                    work_queue.seed(db)
+                    # Stream under the same process memory limit used in META.
+                    code="""import sys,resource
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+resource.setrlimit(resource.RLIMIT_AS,(512<<20,512<<20))
+from athena import intelligence,meta,institution
+from contextlib import closing
+with closing(intelligence.readonly(Path(sys.argv[2]))) as db:
+    assert sum(1 for r in meta._records(db) if r.outcome=='Negative')==66000
+    assert institution.report(db)['totals']['done']==66000
+"""
+                    task=subprocess.Popen([sys.executable,"-I","-B","-S","-c",code,
+                                           str(ledger.__file__.split("/athena/")[0]),str(base)],
+                                          stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+                    try:
+                        with web.server(base,0,lambda:None) as server:
+                            thread=Thread(target=server.serve_forever,daemon=True)
+                            thread.start()
+                            def read():
+                                with closing(HTTPConnection(*server.server_address,timeout=5)) as http:
+                                    http.request("GET","/api/status")
+                                    answer=http.getresponse()
+                                    return answer.status,json.loads(answer.read())
+                            try:
+                                # An uncommitted update must not block MVCC readers.
+                                slots=ledger.settings(db)["slots"]
+                                with db:
+                                    db.execute("BEGIN IMMEDIATE")
+                                    db.execute("UPDATE director SET slots=63")
+                                    start=time.monotonic()
+                                    deadline=start+15
+                                    while True:
+                                        code,data=read()
+                                        if code==200 and not data["snapshot_stale"]:
+                                            break
+                                        self.assertLess(time.monotonic(),deadline,(code,data))
+                                        time.sleep(.2)
+                                    self.assertEqual(data["slots"],slots)
+                                    self.assertEqual(data["pending"],66000)
+                                    self.assertLess(time.monotonic()-start,15)
+                                    db.rollback()
+                            finally:
+                                server.shutdown()
+                                thread.join(5)
+                        out,err=task.communicate(timeout=180)
+                        self.assertEqual(task.returncode,0,err.decode("utf8","replace"))
+                    finally:
+                        if task.poll() is None:
+                            task.kill()
+                            task.communicate()
+            finally:
+                if schema:
+                    with psycopg.connect(dsn) as conn:
+                        conn.execute("DROP SCHEMA IF EXISTS "+postgres_ledger.schema_name(schema)+" CASCADE")
+
     def test_authority_cutover_and_reverse_preserves_new_evidence(self):
         import psycopg
         dsn=os.environ["ATHENA_TEST_POSTGRES_DSN"]
@@ -79,6 +165,20 @@ class OperationalStorage(unittest.TestCase):
                     result=research.investigate(job["lab"],job["number"])
                     journal=result_journal.Journal(base)
                     receipt=result_journal.stage(journal,"trial",job,research.engine(),result)
+                    # Reproduce a real lock conflict on a claimed trial.
+                    # The failed transaction must leave its immutable receipt
+                    # unacknowledged and replayable, not mark the trial failed.
+                    from athena import resilience
+                    with db:
+                        db.execute("BEGIN IMMEDIATE")
+                        db.execute("UPDATE trials SET error=error WHERE id=?",(job["id"],))
+                        with closing(ledger.connect(base,timeout=.05)) as sink:
+                            with self.assertRaises(sqlite3.OperationalError) as conflict:
+                                result_journal.project_many(journal,sink,[receipt],research.engine())
+                            self.assertTrue(resilience.busy(conflict.exception))
+                            self.assertEqual(sink.execute("SELECT count(*) FROM projected_receipts").fetchone()[0],0)
+                        self.assertEqual(len(list(journal.pending())),1)
+                        db.rollback()
                     result_journal.project_many(journal,db,[receipt],research.engine())
                     reviews=trial_review.claim(db,64,elastic=True)
                     actual=next(r for r in reviews if r["id"]==job["id"])
@@ -92,6 +192,39 @@ class OperationalStorage(unittest.TestCase):
                     work_queue.seed(db)
                     with closing(ledger.connect(base,read_only=True)) as reader:
                         self.assertEqual(len(list(reader.stream("SELECT id FROM trials WHERE state=?",("done",)))),1)
+                        from unittest.mock import patch
+                        def slow_report(db,index):
+                            db.raw.execute("SET LOCAL statement_timeout='50ms'")
+                            list(db.stream("SELECT pg_sleep(1)"))
+                        with patch.object(history,"_report",side_effect=slow_report):
+                            with self.assertRaises(sqlite3.OperationalError):
+                                history.report(reader)
+                        # The reporting savepoint recovered the transaction.
+                        self.assertEqual(reader.execute("SELECT count(*) FROM director").fetchone()[0],1)
+                        self.assertEqual(history.report(reader)["overall"]["done"],1)
+                    # A cancelled native history refresh is a controlled
+                    # HTTP 503, never a dropped socket; subsequent refresh works.
+                    from athena import web
+                    from http.client import HTTPConnection
+                    from threading import Thread
+                    with web.server(base,0,lambda:None) as server:
+                        thread=Thread(target=server.serve_forever,daemon=True)
+                        thread.start()
+                        def history_request():
+                            with closing(HTTPConnection(*server.server_address,timeout=5)) as http:
+                                http.request("GET","/api/history")
+                                answer=http.getresponse()
+                                return answer.status,json.loads(answer.read())
+                        try:
+                            with patch.object(history,"_report",side_effect=slow_report):
+                                self.assertEqual(history_request()[0],503)
+                            code,payload=history_request()
+                            self.assertEqual(code,200)
+                            self.assertFalse(payload["snapshot_stale"])
+                            self.assertEqual(payload["overall"]["done"],1)
+                        finally:
+                            server.shutdown()
+                            thread.join(5)
                     json.dumps(ledger.status(db,base))
                     json.dumps(history.report(db))
                     json.dumps(institution.report(db))

@@ -258,3 +258,44 @@ reused by the hardened contract. After updating, repeat
 `athena storage setup --start` if the earlier setup stopped at
 `Unsafe managed site-packages`; no manual chmod, ACL deletion, package
 reinstallation or database changes are required.
+
+### Native runtime responsiveness qualification
+
+A successful authority transfer is not sufficient to qualify live operation.
+The owner-host failure after cutover exposed three distinct paths: PostgreSQL
+reported a known-aborted lock conflict during journal projection, a buffered
+full-result scan exhausted the META worker's 512 MiB address-space budget, and
+the dashboard did not obtain its status snapshot within the client deadline.
+
+The native ledger now uses bounded server-side cursors for historical
+packet traversal (16 rows per fetch), including META, institutional and
+history analysis. The historical identity/digest checks remain unchanged.
+Native sessions disable JIT compilation overhead for operational statements;
+newly imported isolated schemas receive planner statistics before activation.
+No schema change, native authority transfer, or historical deletion is needed
+for existing PostgreSQL installations.
+
+Dashboard status uses a read-only repeatable-read transaction, one grouped
+trial tally, and a bounded recent-result projection. Native status polling
+coalesces concurrent requests into one refresh with per-statement limits and
+a bounded HTTP wait. History and rules use separate coalesced refreshes so
+unconditional browser polls do not multiply historical scans. Old status
+snapshots explicitly show age and lock controls;
+a committed control invalidates any in-flight prior snapshot. Maintenance
+checks run independently of HTTP request acceptance. A failed read is not
+reported as a fresh snapshot. Historical analysis remains asynchronous and
+coalesced, with a size-derived bounded runtime allowance and the same memory
+and shutdown safeguards.
+
+Known-aborted native journal projections retain the original receipts, reduce
+batch size, back off briefly, and avoid synchronous diagnostic writes that
+would compound contention. While recovering, new claims yield to projection;
+existing work continues to run and journal. Unknown commit outcomes and
+integrity errors are not silently retried as lock conflicts.
+
+Qualification exercises 66,000 packet-shaped rows with over 750 MiB of logical
+result text under the real 512 MiB META process ceiling, a native HTTP status
+read during an uncommitted writer and historical scan, and actual journal
+lock conflict followed by exact replay. The mixed 64-slot qualification and
+all lifecycle and authority contracts remain required. These fixtures are
+synthetic and do not establish live-host latency or discovery quality.

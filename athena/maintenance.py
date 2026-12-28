@@ -50,7 +50,7 @@ def report(base, result, revision=None, timings=None):
 
 def running(base):
     from . import ledger
-    with closing(ledger.connect(base,read_only=True)) as db:
+    with closing(ledger.connect(base,read_only=True,timeout=.25,statement_timeout=2)) as db:
         return db.execute("SELECT mode FROM director WHERE id=1").fetchone()[0] == "running"
 
 

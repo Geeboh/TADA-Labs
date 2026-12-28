@@ -54,7 +54,12 @@ def reconsider(db, propose, identity, lab, case):
 
     new, old = per_pair(recent[:8]), per_pair(recent[8:])
     if new > 1.25 * old:
+        candidates=[research.sweep(smaller,step) for smaller in range(width-1,1,-1)]
+        existing={n for n, in db.execute("SELECT number FROM trials WHERE lab=? AND number IN ("+
+            ",".join("?" for _ in candidates)+")",(lab,*candidates))} if candidates else set()
         for smaller in range(width-1, 1, -1):
+            if research.sweep(smaller,step) in existing:
+                continue
             reason = (f"Reserved slot-seconds per distinct question/outcome rose from {old:.3g} "
                       f"to {new:.3g} across two sets of eight. Probe the same step on a smaller tile.")
             if _signal(db, propose, lab, research.sweep(smaller, step), identity, reason):
