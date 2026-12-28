@@ -1,0 +1,62 @@
+{
+  "historical_evidence_sha256": "4a929f567c85d06167d43a9667f892aa05e3eb55b554b907be88b8f94a632ab5",
+  "scope": "Exact AMG dispatch engine requalification; frozen FRA and URO comparison rows unchanged.",
+  "software": {
+    "athena/atlas_algebra.py": {
+      "bytes": 13029,
+      "sha256": "e8ef1b8671945696a8266f55f51882393c686f65df825af724a1b7b896ce57e8"
+    },
+    "athena/atlas_bits.py": {
+      "bytes": 10572,
+      "sha256": "7d5f5fd43f785450fe3694e3545c0cc3873c6b9045b9e5f9f934c4eb5d76730c"
+    },
+    "athena/atlas_composition.py": {
+      "bytes": 2615,
+      "sha256": "3f6f402d7dbd0618511eaa7b850f58faeffffbdde5c09e03a0e2b8f724a45eb3"
+    },
+    "athena/atlas_constants.py": {
+      "bytes": 11197,
+      "sha256": "08a98e8395e86e545b779f81f5a9e809ceb6231206a47e32522a8f650ec35ee4"
+    },
+    "athena/atlas_radix.py": {
+      "bytes": 15871,
+      "sha256": "287bece022346c01f0628baff57a0b2880a806d3254d3ef815c27c1918c1c70d"
+    },
+    "athena/atlas_replay.py": {
+      "bytes": 6280,
+      "sha256": "5e1fc8b87ad9cc937417be5d9eb69f85fac2b47469a0a88a7ef22da6de0ee0ca"
+    },
+    "athena/deep_dive_guard.py": {
+      "bytes": 2118,
+      "sha256": "7c0665f04d2b01e9ad9fb669ac6ec3eefcad4f2abb5d724d9471e76da80db782"
+    },
+    "athena/next_phase.py": {
+      "bytes": 23281,
+      "sha256": "c0e9ab87f39955be4dd423cfc1c4a6a6f6d4b7eae2b6adc215c0ce51fa7812a5"
+    },
+    "athena/phase_atlas.py": {
+      "bytes": 3659,
+      "sha256": "abb13f8e75d74eb5092cf4619639fb370802dfbcc70cf1e540c80d76ee91a885"
+    },
+    "athena/phase_geometry.py": {
+      "bytes": 18963,
+      "sha256": "5af1d4dd8a8d9c34d2978a28951dcece8c15bfc9b6933f07d6196d3993a4b760"
+    },
+    "athena/phase_knowledge.py": {
+      "bytes": 29825,
+      "sha256": "b08b0fb59947d061edf79fef6d414e0805f2f25d1ddddc38569fbbf78fb59a47"
+    },
+    "athena/uro_geometry.py": {
+      "bytes": 12435,
+      "sha256": "17dd97620cafae0c8b62aa29c2ea432908bc53454c55e3d3ba76736bd53ba384"
+    },
+    "athena/uro_media.py": {
+      "bytes": 10845,
+      "sha256": "fbd1f8e19d3a099bc4a42b78b99dbf18d305c54a7475ae0f62d1b8bc2c0f0947"
+    },
+    "athena/uro_operations.py": {
+      "bytes": 13858,
+      "sha256": "310575519c2f90d407a9235baa72b4926592cf768fd341e6551ef559475a6c38"
+    }
+  }
+}

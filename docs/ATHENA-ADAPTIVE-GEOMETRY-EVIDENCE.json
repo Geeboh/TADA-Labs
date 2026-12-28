@@ -1,0 +1,2311 @@
+{
+  "kernel_sha256": "5af1d4dd8a8d9c34d2978a28951dcece8c15bfc9b6933f07d6196d3993a4b760",
+  "order": "ABBA",
+  "profile": "amg-v1",
+  "scope": "Offline synthetic structural comparisons only; no managed ledger entries, no physical I/O or timing claim",
+  "studies": {
+    "AMG-access": {
+      "candidate": {
+        "change": {
+          "budget": 40,
+          "bytes": 32,
+          "cuts": [],
+          "energy_delta_seams": [
+            67,
+            180,
+            276
+          ],
+          "energy_selected_stride_seams": [
+            67,
+            180,
+            276
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2178,
+          "modes": [
+            2
+          ],
+          "raw_source_bytes": 363,
+          "width": 1,
+          "worst_single_frame_loss": 363
+        },
+        "mixed_period": {
+          "budget": 78,
+          "bytes": 62,
+          "cuts": [],
+          "energy_delta_seams": [
+            168,
+            187,
+            206
+          ],
+          "energy_selected_stride_seams": [
+            168,
+            187,
+            206
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2172,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 362,
+          "width": 1,
+          "worst_single_frame_loss": 362
+        },
+        "noise": {
+          "budget": 522,
+          "bytes": 438,
+          "cuts": [
+            52,
+            112,
+            209
+          ],
+          "energy_delta_seams": [
+            116,
+            238,
+            385
+          ],
+          "energy_selected_stride_seams": [
+            52,
+            112,
+            209
+          ],
+          "frame_strides": [
+            20,
+            20,
+            20,
+            20
+          ],
+          "layout_trials": 96,
+          "logical_samples": 557,
+          "modes": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "raw_source_bytes": 408,
+          "width": 20,
+          "worst_single_frame_loss": 199
+        },
+        "period16": {
+          "budget": 48,
+          "bytes": 38,
+          "cuts": [],
+          "energy_delta_seams": [
+            18,
+            34,
+            50
+          ],
+          "energy_selected_stride_seams": [
+            18,
+            34,
+            50
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2304,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 384,
+          "width": 1,
+          "worst_single_frame_loss": 384
+        },
+        "period17": {
+          "budget": 50,
+          "bytes": 39,
+          "cuts": [],
+          "energy_delta_seams": [
+            31,
+            48,
+            65
+          ],
+          "energy_selected_stride_seams": [
+            17,
+            33,
+            49
+          ],
+          "frame_strides": [
+            17
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2448,
+          "modes": [
+            3
+          ],
+          "raw_source_bytes": 408,
+          "width": 17,
+          "worst_single_frame_loss": 408
+        },
+        "shuffled_rows": {
+          "budget": 190,
+          "bytes": 147,
+          "cuts": [],
+          "energy_delta_seams": [
+            37,
+            202,
+            360
+          ],
+          "energy_selected_stride_seams": [
+            305,
+            418,
+            438
+          ],
+          "frame_strides": [
+            19
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2736,
+          "modes": [
+            5
+          ],
+          "raw_source_bytes": 456,
+          "width": 19,
+          "worst_single_frame_loss": 456
+        }
+      },
+      "contract": {
+        "domain": "Frozen synthetic unsigned-byte streams with exact input and output",
+        "limits": [
+          "Synthetic fixtures only; no physical I/O or energy estimate",
+          "Whole encoded packets including headers and inverse permutations",
+          "No production format, real corpus or unbounded optimality claim"
+        ],
+        "semantics": "Independent lossless frames; exact selective count/sum; equal byte budget for access"
+      },
+      "control": {
+        "change": {
+          "budget": 40,
+          "bytes": 32,
+          "cuts": [],
+          "energy_delta_seams": [
+            67,
+            180,
+            276
+          ],
+          "energy_selected_stride_seams": [
+            67,
+            180,
+            276
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 12,
+          "logical_samples": 2178,
+          "modes": [
+            2
+          ],
+          "raw_source_bytes": 363,
+          "width": 1,
+          "worst_single_frame_loss": 363
+        },
+        "mixed_period": {
+          "budget": 78,
+          "bytes": 62,
+          "cuts": [],
+          "energy_delta_seams": [
+            168,
+            187,
+            206
+          ],
+          "energy_selected_stride_seams": [
+            168,
+            187,
+            206
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 12,
+          "logical_samples": 2172,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 362,
+          "width": 1,
+          "worst_single_frame_loss": 362
+        },
+        "noise": {
+          "budget": 522,
+          "bytes": 438,
+          "cuts": [
+            102,
+            204,
+            306
+          ],
+          "energy_delta_seams": [
+            116,
+            238,
+            385
+          ],
+          "energy_selected_stride_seams": [
+            116,
+            238,
+            385
+          ],
+          "frame_strides": [
+            1,
+            1,
+            1,
+            1
+          ],
+          "layout_trials": 12,
+          "logical_samples": 612,
+          "modes": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "raw_source_bytes": 408,
+          "width": 1,
+          "worst_single_frame_loss": 102
+        },
+        "period16": {
+          "budget": 48,
+          "bytes": 38,
+          "cuts": [],
+          "energy_delta_seams": [
+            18,
+            34,
+            50
+          ],
+          "energy_selected_stride_seams": [
+            18,
+            34,
+            50
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 12,
+          "logical_samples": 2304,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 384,
+          "width": 1,
+          "worst_single_frame_loss": 384
+        },
+        "period17": {
+          "budget": 50,
+          "bytes": 40,
+          "cuts": [],
+          "energy_delta_seams": [
+            31,
+            48,
+            65
+          ],
+          "energy_selected_stride_seams": [
+            31,
+            48,
+            65
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 12,
+          "logical_samples": 2448,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 408,
+          "width": 1,
+          "worst_single_frame_loss": 408
+        },
+        "shuffled_rows": {
+          "budget": 190,
+          "bytes": 152,
+          "cuts": [],
+          "energy_delta_seams": [
+            37,
+            202,
+            360
+          ],
+          "energy_selected_stride_seams": [
+            37,
+            202,
+            360
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 12,
+          "logical_samples": 2736,
+          "modes": [
+            2
+          ],
+          "raw_source_bytes": 456,
+          "width": 1,
+          "worst_single_frame_loss": 456
+        }
+      },
+      "metric": "touched",
+      "observations": [
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 762,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 12450
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 756,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 12395
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 756,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 12395
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 762,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 12450
+          }
+        }
+      ],
+      "values": [
+        12450,
+        12395,
+        12395,
+        12450
+      ]
+    },
+    "AMG-certainty": {
+      "candidate": {
+        "census": [
+          [
+            8,
+            4,
+            16,
+            256
+          ],
+          [
+            16,
+            8,
+            256,
+            65536
+          ],
+          [
+            32,
+            16,
+            65536,
+            4294967296
+          ],
+          [
+            64,
+            32,
+            4294967296,
+            18446744073709551616
+          ]
+        ],
+        "dedicated_index_bits_per_record": 1,
+        "metric_units": "Ambiguous uniform 8-bit states"
+      },
+      "contract": {
+        "domain": "Uniform unsigned integers, widths 8/16/32/64; exact divisibility by three",
+        "limits": [
+          "Logical prefixes; no bit-level physical I/O or compression claim",
+          "Only 8-bit domain exhaustive; wider counts analytical and inverse sampled",
+          "A dedicated one-bit predicate index answers immediately but costs a separate bit per record"
+        ],
+        "semantics": "Bijective implicit rank/unrank, exact predicate; primary metric unresolved 8-bit states"
+      },
+      "control": {
+        "census": [
+          [
+            8,
+            4,
+            256,
+            256
+          ],
+          [
+            16,
+            8,
+            65536,
+            65536
+          ],
+          [
+            32,
+            16,
+            4294967296,
+            4294967296
+          ],
+          [
+            64,
+            32,
+            18446744073709551616,
+            18446744073709551616
+          ]
+        ],
+        "dedicated_index_bits_per_record": 1,
+        "metric_units": "Ambiguous uniform 8-bit states"
+      },
+      "metric": "compute",
+      "observations": [
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": null,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "ebcc8b2c5b51e4dc98f8ab5f1b77d34b06586320d7343e8a50afcbd585637438",
+          "source": "50da220e6dd54f6fe6cb9c9fba455b4debe2407de18a55f9060f27db6f8d4c37",
+          "work": {
+            "compute": 256,
+            "touched": null
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": null,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "ebcc8b2c5b51e4dc98f8ab5f1b77d34b06586320d7343e8a50afcbd585637438",
+          "source": "50da220e6dd54f6fe6cb9c9fba455b4debe2407de18a55f9060f27db6f8d4c37",
+          "work": {
+            "compute": 16,
+            "touched": null
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": null,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "ebcc8b2c5b51e4dc98f8ab5f1b77d34b06586320d7343e8a50afcbd585637438",
+          "source": "50da220e6dd54f6fe6cb9c9fba455b4debe2407de18a55f9060f27db6f8d4c37",
+          "work": {
+            "compute": 16,
+            "touched": null
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": null,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "ebcc8b2c5b51e4dc98f8ab5f1b77d34b06586320d7343e8a50afcbd585637438",
+          "source": "50da220e6dd54f6fe6cb9c9fba455b4debe2407de18a55f9060f27db6f8d4c37",
+          "work": {
+            "compute": 256,
+            "touched": null
+          }
+        }
+      ],
+      "values": [
+        256,
+        16,
+        16,
+        256
+      ]
+    },
+    "AMG-dimensions": {
+      "candidate": {
+        "change": {
+          "budget": 40,
+          "bytes": 32,
+          "cuts": [],
+          "energy_delta_seams": [
+            67,
+            180,
+            276
+          ],
+          "energy_selected_stride_seams": [
+            67,
+            180,
+            276
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 64,
+          "logical_samples": 2178,
+          "modes": [
+            2
+          ],
+          "raw_source_bytes": 363,
+          "width": 1,
+          "worst_single_frame_loss": 363
+        },
+        "mixed_period": {
+          "budget": 78,
+          "bytes": 62,
+          "cuts": [],
+          "energy_delta_seams": [
+            168,
+            187,
+            206
+          ],
+          "energy_selected_stride_seams": [
+            168,
+            187,
+            206
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 64,
+          "logical_samples": 2172,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 362,
+          "width": 1,
+          "worst_single_frame_loss": 362
+        },
+        "noise": {
+          "budget": 522,
+          "bytes": 417,
+          "cuts": [],
+          "energy_delta_seams": [
+            116,
+            238,
+            385
+          ],
+          "energy_selected_stride_seams": [
+            116,
+            238,
+            385
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 64,
+          "logical_samples": 2448,
+          "modes": [
+            0
+          ],
+          "raw_source_bytes": 408,
+          "width": 1,
+          "worst_single_frame_loss": 408
+        },
+        "period16": {
+          "budget": 48,
+          "bytes": 38,
+          "cuts": [],
+          "energy_delta_seams": [
+            18,
+            34,
+            50
+          ],
+          "energy_selected_stride_seams": [
+            18,
+            34,
+            50
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 64,
+          "logical_samples": 2304,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 384,
+          "width": 1,
+          "worst_single_frame_loss": 384
+        },
+        "period17": {
+          "budget": 50,
+          "bytes": 39,
+          "cuts": [],
+          "energy_delta_seams": [
+            31,
+            48,
+            65
+          ],
+          "energy_selected_stride_seams": [
+            17,
+            33,
+            49
+          ],
+          "frame_strides": [
+            17
+          ],
+          "layout_trials": 64,
+          "logical_samples": 2448,
+          "modes": [
+            3
+          ],
+          "raw_source_bytes": 408,
+          "width": 17,
+          "worst_single_frame_loss": 408
+        },
+        "shuffled_rows": {
+          "budget": 190,
+          "bytes": 152,
+          "cuts": [],
+          "energy_delta_seams": [
+            37,
+            202,
+            360
+          ],
+          "energy_selected_stride_seams": [
+            37,
+            202,
+            360
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 64,
+          "logical_samples": 2736,
+          "modes": [
+            2
+          ],
+          "raw_source_bytes": 456,
+          "width": 1,
+          "worst_single_frame_loss": 456
+        }
+      },
+      "contract": {
+        "domain": "Frozen synthetic unsigned-byte streams with exact input and output",
+        "limits": [
+          "Synthetic fixtures only; no physical I/O or energy estimate",
+          "Whole encoded packets including headers and inverse permutations",
+          "No production format, real corpus or unbounded optimality claim"
+        ],
+        "semantics": "Independent lossless frames; exact selective count/sum; equal byte budget for access"
+      },
+      "control": {
+        "change": {
+          "budget": 40,
+          "bytes": 32,
+          "cuts": [],
+          "energy_delta_seams": [
+            67,
+            180,
+            276
+          ],
+          "energy_selected_stride_seams": [
+            67,
+            180,
+            276
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 12,
+          "logical_samples": 2178,
+          "modes": [
+            2
+          ],
+          "raw_source_bytes": 363,
+          "width": 1,
+          "worst_single_frame_loss": 363
+        },
+        "mixed_period": {
+          "budget": 78,
+          "bytes": 62,
+          "cuts": [],
+          "energy_delta_seams": [
+            168,
+            187,
+            206
+          ],
+          "energy_selected_stride_seams": [
+            168,
+            187,
+            206
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 12,
+          "logical_samples": 2172,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 362,
+          "width": 1,
+          "worst_single_frame_loss": 362
+        },
+        "noise": {
+          "budget": 522,
+          "bytes": 417,
+          "cuts": [],
+          "energy_delta_seams": [
+            116,
+            238,
+            385
+          ],
+          "energy_selected_stride_seams": [
+            116,
+            238,
+            385
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 12,
+          "logical_samples": 2448,
+          "modes": [
+            0
+          ],
+          "raw_source_bytes": 408,
+          "width": 1,
+          "worst_single_frame_loss": 408
+        },
+        "period16": {
+          "budget": 48,
+          "bytes": 38,
+          "cuts": [],
+          "energy_delta_seams": [
+            18,
+            34,
+            50
+          ],
+          "energy_selected_stride_seams": [
+            18,
+            34,
+            50
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 12,
+          "logical_samples": 2304,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 384,
+          "width": 1,
+          "worst_single_frame_loss": 384
+        },
+        "period17": {
+          "budget": 50,
+          "bytes": 40,
+          "cuts": [],
+          "energy_delta_seams": [
+            31,
+            48,
+            65
+          ],
+          "energy_selected_stride_seams": [
+            31,
+            48,
+            65
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 12,
+          "logical_samples": 2448,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 408,
+          "width": 1,
+          "worst_single_frame_loss": 408
+        },
+        "shuffled_rows": {
+          "budget": 190,
+          "bytes": 152,
+          "cuts": [],
+          "energy_delta_seams": [
+            37,
+            202,
+            360
+          ],
+          "energy_selected_stride_seams": [
+            37,
+            202,
+            360
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 12,
+          "logical_samples": 2736,
+          "modes": [
+            2
+          ],
+          "raw_source_bytes": 456,
+          "width": 1,
+          "worst_single_frame_loss": 456
+        }
+      },
+      "metric": "Bs",
+      "observations": [
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 741,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 14286
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 740,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 14286
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 740,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 14286
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 741,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 14286
+          }
+        }
+      ],
+      "values": [
+        741,
+        740,
+        740,
+        741
+      ]
+    },
+    "AMG-folding": {
+      "candidate": {
+        "change": {
+          "budget": 40,
+          "bytes": 32,
+          "cuts": [],
+          "energy_delta_seams": [
+            67,
+            180,
+            276
+          ],
+          "energy_selected_stride_seams": [
+            67,
+            180,
+            276
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2178,
+          "modes": [
+            2
+          ],
+          "raw_source_bytes": 363,
+          "width": 1,
+          "worst_single_frame_loss": 363
+        },
+        "mixed_period": {
+          "budget": 78,
+          "bytes": 62,
+          "cuts": [],
+          "energy_delta_seams": [
+            168,
+            187,
+            206
+          ],
+          "energy_selected_stride_seams": [
+            168,
+            187,
+            206
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2172,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 362,
+          "width": 1,
+          "worst_single_frame_loss": 362
+        },
+        "noise": {
+          "budget": 522,
+          "bytes": 417,
+          "cuts": [],
+          "energy_delta_seams": [
+            116,
+            238,
+            385
+          ],
+          "energy_selected_stride_seams": [
+            116,
+            238,
+            385
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2448,
+          "modes": [
+            0
+          ],
+          "raw_source_bytes": 408,
+          "width": 1,
+          "worst_single_frame_loss": 408
+        },
+        "period16": {
+          "budget": 48,
+          "bytes": 38,
+          "cuts": [],
+          "energy_delta_seams": [
+            18,
+            34,
+            50
+          ],
+          "energy_selected_stride_seams": [
+            18,
+            34,
+            50
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2304,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 384,
+          "width": 1,
+          "worst_single_frame_loss": 384
+        },
+        "period17": {
+          "budget": 49,
+          "bytes": 39,
+          "cuts": [],
+          "energy_delta_seams": [
+            31,
+            48,
+            65
+          ],
+          "energy_selected_stride_seams": [
+            17,
+            33,
+            49
+          ],
+          "frame_strides": [
+            17
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2448,
+          "modes": [
+            3
+          ],
+          "raw_source_bytes": 408,
+          "width": 17,
+          "worst_single_frame_loss": 408
+        },
+        "shuffled_rows": {
+          "budget": 190,
+          "bytes": 147,
+          "cuts": [],
+          "energy_delta_seams": [
+            37,
+            202,
+            360
+          ],
+          "energy_selected_stride_seams": [
+            305,
+            418,
+            438
+          ],
+          "frame_strides": [
+            19
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2736,
+          "modes": [
+            5
+          ],
+          "raw_source_bytes": 456,
+          "width": 19,
+          "worst_single_frame_loss": 456
+        }
+      },
+      "contract": {
+        "domain": "Frozen synthetic unsigned-byte streams with exact input and output",
+        "limits": [
+          "Synthetic fixtures only; no physical I/O or energy estimate",
+          "Whole encoded packets including headers and inverse permutations",
+          "No production format, real corpus or unbounded optimality claim"
+        ],
+        "semantics": "Independent lossless frames; exact selective count/sum; equal byte budget for access"
+      },
+      "control": {
+        "change": {
+          "budget": 40,
+          "bytes": 32,
+          "cuts": [],
+          "energy_delta_seams": [
+            67,
+            180,
+            276
+          ],
+          "energy_selected_stride_seams": [
+            67,
+            180,
+            276
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2178,
+          "modes": [
+            2
+          ],
+          "raw_source_bytes": 363,
+          "width": 1,
+          "worst_single_frame_loss": 363
+        },
+        "mixed_period": {
+          "budget": 78,
+          "bytes": 62,
+          "cuts": [],
+          "energy_delta_seams": [
+            168,
+            187,
+            206
+          ],
+          "energy_selected_stride_seams": [
+            168,
+            187,
+            206
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2172,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 362,
+          "width": 1,
+          "worst_single_frame_loss": 362
+        },
+        "noise": {
+          "budget": 522,
+          "bytes": 417,
+          "cuts": [],
+          "energy_delta_seams": [
+            116,
+            238,
+            385
+          ],
+          "energy_selected_stride_seams": [
+            116,
+            238,
+            385
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2448,
+          "modes": [
+            0
+          ],
+          "raw_source_bytes": 408,
+          "width": 1,
+          "worst_single_frame_loss": 408
+        },
+        "period16": {
+          "budget": 48,
+          "bytes": 38,
+          "cuts": [],
+          "energy_delta_seams": [
+            18,
+            34,
+            50
+          ],
+          "energy_selected_stride_seams": [
+            18,
+            34,
+            50
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2304,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 384,
+          "width": 1,
+          "worst_single_frame_loss": 384
+        },
+        "period17": {
+          "budget": 49,
+          "bytes": 39,
+          "cuts": [],
+          "energy_delta_seams": [
+            31,
+            48,
+            65
+          ],
+          "energy_selected_stride_seams": [
+            17,
+            33,
+            49
+          ],
+          "frame_strides": [
+            17
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2448,
+          "modes": [
+            3
+          ],
+          "raw_source_bytes": 408,
+          "width": 17,
+          "worst_single_frame_loss": 408
+        },
+        "shuffled_rows": {
+          "budget": 190,
+          "bytes": 152,
+          "cuts": [],
+          "energy_delta_seams": [
+            37,
+            202,
+            360
+          ],
+          "energy_selected_stride_seams": [
+            37,
+            202,
+            360
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2736,
+          "modes": [
+            2
+          ],
+          "raw_source_bytes": 456,
+          "width": 1,
+          "worst_single_frame_loss": 456
+        }
+      },
+      "metric": "Bs",
+      "observations": [
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 740,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 14286
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 735,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 14286
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 735,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 14286
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 740,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 14286
+          }
+        }
+      ],
+      "values": [
+        740,
+        735,
+        735,
+        740
+      ]
+    },
+    "AMG-invariance": {
+      "candidate": {
+        "column": {
+          "changed": 1,
+          "locations": [
+            5
+          ]
+        },
+        "partial_row": {
+          "changed": 22,
+          "locations": [
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            76,
+            77,
+            78,
+            79,
+            80,
+            81,
+            82,
+            83,
+            84,
+            85,
+            86
+          ]
+        },
+        "row": {
+          "changed": 38,
+          "locations": [
+            57,
+            58,
+            59,
+            60,
+            61,
+            62,
+            63,
+            64,
+            65,
+            66,
+            67,
+            68,
+            69,
+            70,
+            71,
+            72,
+            73,
+            74,
+            75,
+            76,
+            77,
+            78,
+            79,
+            80,
+            81,
+            82,
+            83,
+            84,
+            85,
+            86,
+            87,
+            88,
+            89,
+            90,
+            91,
+            92,
+            93,
+            94
+          ]
+        }
+      },
+      "contract": {
+        "domain": "Synthetic 17 by 19 byte image; exact full-row, full-column and partial edits",
+        "limits": [
+          "Changed residual symbols, not encoded bytes or actual rewrite I/O",
+          "First row or column literals included; fixed axis in each arm"
+        ],
+        "semantics": "Compare horizontal and vertical reversible differences before/after the same edits"
+      },
+      "control": {
+        "column": {
+          "changed": 34,
+          "locations": [
+            5,
+            6,
+            24,
+            25,
+            43,
+            44,
+            62,
+            63,
+            81,
+            82,
+            100,
+            101,
+            119,
+            120,
+            138,
+            139,
+            157,
+            158,
+            176,
+            177,
+            195,
+            196,
+            214,
+            215,
+            233,
+            234,
+            252,
+            253,
+            271,
+            272,
+            290,
+            291,
+            309,
+            310
+          ]
+        },
+        "partial_row": {
+          "changed": 2,
+          "locations": [
+            57,
+            68
+          ]
+        },
+        "row": {
+          "changed": 1,
+          "locations": [
+            57
+          ]
+        }
+      },
+      "metric": "touched",
+      "observations": [
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": null,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "e0b669e3332e170b0fa8b5780e4835a2c1c4931c8fbdfe8d264ba2e0927ff450",
+          "source": "6c660fbe4a0961e119bc6384c5c44513d5e5090a53dc5f27a6bff30b2ba22ddb",
+          "work": {
+            "compute": null,
+            "touched": 37
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": null,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "e0b669e3332e170b0fa8b5780e4835a2c1c4931c8fbdfe8d264ba2e0927ff450",
+          "source": "6c660fbe4a0961e119bc6384c5c44513d5e5090a53dc5f27a6bff30b2ba22ddb",
+          "work": {
+            "compute": null,
+            "touched": 61
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": null,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "e0b669e3332e170b0fa8b5780e4835a2c1c4931c8fbdfe8d264ba2e0927ff450",
+          "source": "6c660fbe4a0961e119bc6384c5c44513d5e5090a53dc5f27a6bff30b2ba22ddb",
+          "work": {
+            "compute": null,
+            "touched": 61
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": null,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "e0b669e3332e170b0fa8b5780e4835a2c1c4931c8fbdfe8d264ba2e0927ff450",
+          "source": "6c660fbe4a0961e119bc6384c5c44513d5e5090a53dc5f27a6bff30b2ba22ddb",
+          "work": {
+            "compute": null,
+            "touched": 37
+          }
+        }
+      ],
+      "values": [
+        37,
+        61,
+        61,
+        37
+      ]
+    },
+    "AMG-noise": {
+      "candidate": {
+        "noise": {
+          "budget": 522,
+          "bytes": 417,
+          "cuts": [],
+          "energy_delta_seams": [
+            116,
+            238,
+            385
+          ],
+          "energy_selected_stride_seams": [
+            116,
+            238,
+            385
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2448,
+          "modes": [
+            0
+          ],
+          "raw_source_bytes": 408,
+          "width": 1,
+          "worst_single_frame_loss": 408
+        }
+      },
+      "contract": {
+        "domain": "Frozen synthetic unsigned-byte streams with exact input and output",
+        "limits": [
+          "Synthetic fixtures only; no physical I/O or energy estimate",
+          "Whole encoded packets including headers and inverse permutations",
+          "No production format, real corpus or unbounded optimality claim"
+        ],
+        "semantics": "Independent lossless frames; exact selective count/sum; equal byte budget for access"
+      },
+      "control": {
+        "noise": {
+          "budget": 522,
+          "bytes": 417,
+          "cuts": [],
+          "energy_delta_seams": [
+            116,
+            238,
+            385
+          ],
+          "energy_selected_stride_seams": [
+            116,
+            238,
+            385
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 12,
+          "logical_samples": 2448,
+          "modes": [
+            0
+          ],
+          "raw_source_bytes": 408,
+          "width": 1,
+          "worst_single_frame_loss": 408
+        }
+      },
+      "metric": "Bs",
+      "observations": [
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 417,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "cb47c12ed787a6fb354839e6a9f7f2d97627429b9ee50906d92b6d54726b015c",
+          "source": "1cbc1ac428ec3a73ff5074e6571fe2c9292252dbc7a66f7ed1ae747d321025c4",
+          "work": {
+            "compute": null,
+            "touched": 2448
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 417,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "cb47c12ed787a6fb354839e6a9f7f2d97627429b9ee50906d92b6d54726b015c",
+          "source": "1cbc1ac428ec3a73ff5074e6571fe2c9292252dbc7a66f7ed1ae747d321025c4",
+          "work": {
+            "compute": null,
+            "touched": 2448
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 417,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "cb47c12ed787a6fb354839e6a9f7f2d97627429b9ee50906d92b6d54726b015c",
+          "source": "1cbc1ac428ec3a73ff5074e6571fe2c9292252dbc7a66f7ed1ae747d321025c4",
+          "work": {
+            "compute": null,
+            "touched": 2448
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 417,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "cb47c12ed787a6fb354839e6a9f7f2d97627429b9ee50906d92b6d54726b015c",
+          "source": "1cbc1ac428ec3a73ff5074e6571fe2c9292252dbc7a66f7ed1ae747d321025c4",
+          "work": {
+            "compute": null,
+            "touched": 2448
+          }
+        }
+      ],
+      "values": [
+        417,
+        417,
+        417,
+        417
+      ]
+    },
+    "AMG-resilience": {
+      "candidate": {
+        "change": {
+          "coded_bytes": 80,
+          "failed": 0,
+          "trials": 390
+        },
+        "mixed_period": {
+          "coded_bytes": 80,
+          "failed": 0,
+          "trials": 390
+        },
+        "noise": {
+          "coded_bytes": 80,
+          "failed": 0,
+          "trials": 390
+        },
+        "period16": {
+          "coded_bytes": 80,
+          "failed": 0,
+          "trials": 390
+        },
+        "period17": {
+          "coded_bytes": 80,
+          "failed": 0,
+          "trials": 390
+        },
+        "shuffled_rows": {
+          "coded_bytes": 80,
+          "failed": 0,
+          "trials": 390
+        }
+      },
+      "contract": {
+        "domain": "First 64 bytes of each frozen synthetic stream; known contiguous erasures 1..5 bytes",
+        "limits": [
+          "Equal 80 coded bytes per case, 16 XOR parity bytes; no unknown-corruption claim",
+          "Layout/profile assumed intact; all recovered answers independently checked"
+        ],
+        "semantics": "Compare grouped and interleaved parity packets; count unrecovered erasure trials"
+      },
+      "control": {
+        "change": {
+          "coded_bytes": 80,
+          "failed": 295,
+          "trials": 390
+        },
+        "mixed_period": {
+          "coded_bytes": 80,
+          "failed": 295,
+          "trials": 390
+        },
+        "noise": {
+          "coded_bytes": 80,
+          "failed": 295,
+          "trials": 390
+        },
+        "period16": {
+          "coded_bytes": 80,
+          "failed": 295,
+          "trials": 390
+        },
+        "period17": {
+          "coded_bytes": 80,
+          "failed": 295,
+          "trials": 390
+        },
+        "shuffled_rows": {
+          "coded_bytes": 80,
+          "failed": 295,
+          "trials": 390
+        }
+      },
+      "metric": "unrecovered",
+      "observations": [
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 480,
+            "Bt": null,
+            "E": null,
+            "R": 0.24358974358974358
+          },
+          "output": "d12b3e1aeec8beba7647ae1f41b100e0c3d0526bccf61bd97775869d9273b3fe",
+          "source": "24bed99c9ee80756a22f80f07ff03e72c734a32025047a8e1c7dc08b20ebf5da",
+          "work": {
+            "compute": null,
+            "touched": null,
+            "unrecovered": 1770
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 480,
+            "Bt": null,
+            "E": null,
+            "R": 1.0
+          },
+          "output": "d12b3e1aeec8beba7647ae1f41b100e0c3d0526bccf61bd97775869d9273b3fe",
+          "source": "24bed99c9ee80756a22f80f07ff03e72c734a32025047a8e1c7dc08b20ebf5da",
+          "work": {
+            "compute": null,
+            "touched": null,
+            "unrecovered": 0
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 480,
+            "Bt": null,
+            "E": null,
+            "R": 1.0
+          },
+          "output": "d12b3e1aeec8beba7647ae1f41b100e0c3d0526bccf61bd97775869d9273b3fe",
+          "source": "24bed99c9ee80756a22f80f07ff03e72c734a32025047a8e1c7dc08b20ebf5da",
+          "work": {
+            "compute": null,
+            "touched": null,
+            "unrecovered": 0
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 480,
+            "Bt": null,
+            "E": null,
+            "R": 0.24358974358974358
+          },
+          "output": "d12b3e1aeec8beba7647ae1f41b100e0c3d0526bccf61bd97775869d9273b3fe",
+          "source": "24bed99c9ee80756a22f80f07ff03e72c734a32025047a8e1c7dc08b20ebf5da",
+          "work": {
+            "compute": null,
+            "touched": null,
+            "unrecovered": 1770
+          }
+        }
+      ],
+      "values": [
+        1770,
+        0,
+        0,
+        1770
+      ]
+    },
+    "AMG-seams": {
+      "candidate": {
+        "change": {
+          "budget": 40,
+          "bytes": 32,
+          "cuts": [],
+          "energy_delta_seams": [
+            67,
+            180,
+            276
+          ],
+          "energy_selected_stride_seams": [
+            67,
+            180,
+            276
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2178,
+          "modes": [
+            2
+          ],
+          "raw_source_bytes": 363,
+          "width": 1,
+          "worst_single_frame_loss": 363
+        },
+        "mixed_period": {
+          "budget": 78,
+          "bytes": 62,
+          "cuts": [],
+          "energy_delta_seams": [
+            168,
+            187,
+            206
+          ],
+          "energy_selected_stride_seams": [
+            168,
+            187,
+            206
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2172,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 362,
+          "width": 1,
+          "worst_single_frame_loss": 362
+        },
+        "noise": {
+          "budget": 522,
+          "bytes": 417,
+          "cuts": [],
+          "energy_delta_seams": [
+            116,
+            238,
+            385
+          ],
+          "energy_selected_stride_seams": [
+            116,
+            238,
+            385
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2448,
+          "modes": [
+            0
+          ],
+          "raw_source_bytes": 408,
+          "width": 1,
+          "worst_single_frame_loss": 408
+        },
+        "period16": {
+          "budget": 48,
+          "bytes": 38,
+          "cuts": [],
+          "energy_delta_seams": [
+            18,
+            34,
+            50
+          ],
+          "energy_selected_stride_seams": [
+            18,
+            34,
+            50
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2304,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 384,
+          "width": 1,
+          "worst_single_frame_loss": 384
+        },
+        "period17": {
+          "budget": 49,
+          "bytes": 39,
+          "cuts": [],
+          "energy_delta_seams": [
+            31,
+            48,
+            65
+          ],
+          "energy_selected_stride_seams": [
+            31,
+            48,
+            65
+          ],
+          "frame_strides": [
+            17
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2448,
+          "modes": [
+            3
+          ],
+          "raw_source_bytes": 408,
+          "width": 1,
+          "worst_single_frame_loss": 408
+        },
+        "shuffled_rows": {
+          "budget": 190,
+          "bytes": 152,
+          "cuts": [],
+          "energy_delta_seams": [
+            37,
+            202,
+            360
+          ],
+          "energy_selected_stride_seams": [
+            37,
+            202,
+            360
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 96,
+          "logical_samples": 2736,
+          "modes": [
+            2
+          ],
+          "raw_source_bytes": 456,
+          "width": 1,
+          "worst_single_frame_loss": 456
+        }
+      },
+      "contract": {
+        "domain": "Frozen synthetic unsigned-byte streams with exact input and output",
+        "limits": [
+          "Synthetic fixtures only; no physical I/O or energy estimate",
+          "Whole encoded packets including headers and inverse permutations",
+          "No production format, real corpus or unbounded optimality claim"
+        ],
+        "semantics": "Independent lossless frames; exact selective count/sum; equal byte budget for access"
+      },
+      "control": {
+        "change": {
+          "budget": 40,
+          "bytes": 32,
+          "cuts": [],
+          "energy_delta_seams": [
+            67,
+            180,
+            276
+          ],
+          "energy_selected_stride_seams": [
+            67,
+            180,
+            276
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 64,
+          "logical_samples": 2178,
+          "modes": [
+            2
+          ],
+          "raw_source_bytes": 363,
+          "width": 1,
+          "worst_single_frame_loss": 363
+        },
+        "mixed_period": {
+          "budget": 78,
+          "bytes": 62,
+          "cuts": [],
+          "energy_delta_seams": [
+            168,
+            187,
+            206
+          ],
+          "energy_selected_stride_seams": [
+            168,
+            187,
+            206
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 64,
+          "logical_samples": 2172,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 362,
+          "width": 1,
+          "worst_single_frame_loss": 362
+        },
+        "noise": {
+          "budget": 522,
+          "bytes": 417,
+          "cuts": [],
+          "energy_delta_seams": [
+            116,
+            238,
+            385
+          ],
+          "energy_selected_stride_seams": [
+            116,
+            238,
+            385
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 64,
+          "logical_samples": 2448,
+          "modes": [
+            0
+          ],
+          "raw_source_bytes": 408,
+          "width": 1,
+          "worst_single_frame_loss": 408
+        },
+        "period16": {
+          "budget": 48,
+          "bytes": 38,
+          "cuts": [],
+          "energy_delta_seams": [
+            18,
+            34,
+            50
+          ],
+          "energy_selected_stride_seams": [
+            18,
+            34,
+            50
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 64,
+          "logical_samples": 2304,
+          "modes": [
+            1
+          ],
+          "raw_source_bytes": 384,
+          "width": 1,
+          "worst_single_frame_loss": 384
+        },
+        "period17": {
+          "budget": 49,
+          "bytes": 39,
+          "cuts": [],
+          "energy_delta_seams": [
+            31,
+            48,
+            65
+          ],
+          "energy_selected_stride_seams": [
+            31,
+            48,
+            65
+          ],
+          "frame_strides": [
+            17
+          ],
+          "layout_trials": 64,
+          "logical_samples": 2448,
+          "modes": [
+            3
+          ],
+          "raw_source_bytes": 408,
+          "width": 1,
+          "worst_single_frame_loss": 408
+        },
+        "shuffled_rows": {
+          "budget": 190,
+          "bytes": 152,
+          "cuts": [],
+          "energy_delta_seams": [
+            37,
+            202,
+            360
+          ],
+          "energy_selected_stride_seams": [
+            37,
+            202,
+            360
+          ],
+          "frame_strides": [
+            1
+          ],
+          "layout_trials": 64,
+          "logical_samples": 2736,
+          "modes": [
+            2
+          ],
+          "raw_source_bytes": 456,
+          "width": 1,
+          "worst_single_frame_loss": 456
+        }
+      },
+      "metric": "Bs",
+      "observations": [
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 740,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 14286
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 740,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 14286
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 740,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 14286
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "cost": {
+            "Bio": null,
+            "Bs": 740,
+            "Bt": null,
+            "E": null,
+            "R": null
+          },
+          "output": "c963dfcfe6f4a95083aec8951c1bcdbae835f672677adaf5027795c898c543cd",
+          "source": "8c64de3e74ae4d1ed8aee032f70c4e536bd092196ad011a5970a5106115854c7",
+          "work": {
+            "compute": null,
+            "touched": 14286
+          }
+        }
+      ],
+      "values": [
+        740,
+        740,
+        740,
+        740
+      ]
+    }
+  },
+  "zlib": "1.4"
+}

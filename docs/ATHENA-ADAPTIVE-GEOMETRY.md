@@ -53,7 +53,8 @@ uniform integers; one cannot reconstruct arbitrary data from half its bits.
 | AMG-noise | Full added geometry family vs fixed bank on seeded noise alone; record raw fallback and search cost. |
 
 The initial offline ABBA measurements on CPython 3.12/zlib are illustrative,
-not managed or independently qualified real-corpus evidence. Reproduce on
+not managed or independently qualified real-corpus evidence. See the
+[structural ABBA receipts](ATHENA-ADAPTIVE-GEOMETRY-EVIDENCE.json). Reproduce on
 the installed engine; exact zlib totals may vary. The fixed bank is stronger
 than a deliberately weak only-previous-byte control.
 
@@ -130,3 +131,8 @@ Managed queue seeds DATA recovery witnesses first, then finite AMG and
 the named historical leads, then all other existing roots. Ordinary lab
 turns, review, merit priority, autonomous replenishment, pin and timing
 gates are unchanged. No forced cancellation or delete of existing results.
+
+The frozen FRA and URO editions keep their original evidence, rendered
+pages and kernel identities. A separate exact-source [replay engine manifest](representation/uro-engine-replay.json)
+records this dispatch extension; both editions are replayed without rewriting
+any historical comparison row or weakening source verification.

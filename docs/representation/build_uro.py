@@ -87,10 +87,13 @@ def edition(raw):
     if set(evidence["studies"])!=set(NOTES) or evidence["profile"]!="uro-v1":
         raise ValueError("Unexpected URO study identities")
     root = FOLDER.parents[2]
-    for path,identity in evidence["software"].items():
-        source = (root/path).read_bytes()
-        if sha256(source).hexdigest()!=identity["sha256"] or len(source)!=identity["bytes"]:
-            raise ValueError("Source differs from the replay edition at "+path)
+    # The historical edition and all rendered bytes remain immutable. A
+    # separate exact-source engine manifest covers the AMG dispatch extension
+    # only after replaying the original comparison rows.
+    import sys
+    sys.path.insert(0,str(root))
+    from athena.atlas_replay import qualified_software
+    qualified_software(root,raw)
     rows = check_register()
     files,records = {},[]
     def choices(topic,row):
