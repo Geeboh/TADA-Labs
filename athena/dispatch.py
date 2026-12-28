@@ -5,6 +5,7 @@ import json
 import shutil
 import time
 
+from . import execution
 from . import memory_research as memory, next_phase as phase, research_worker, resilience, flow_events, result_journal, instrument
 from . import storage_research as storage, timed_studies, work_queue as queue, workspace as w, discovery_frontier, meta, reflection, trial_review
 
@@ -121,30 +122,39 @@ class Research(ExitStack):
         sample = None
         if now >= self.next_sample:
             cfg = db.execute("SELECT mode,slots FROM director").fetchone()
-            used = sum(j["cost"] for j in running.values())
-            nontechnical = sum(j["cost"] for j in running.values() if "kind" not in j)
+            finished=[(f,j) for f,j in running.items() if f.done()]
+            done_set={f for f,_ in finished}
+            executing=[j for f,j in running.items() if f not in done_set]
+            used=sum(j["cost"] for j in executing)
+            nontechnical=sum(j["cost"] for j in executing if "kind" not in j)
             phase_eligible = queue.eligible_phase(db,self.pins)
             queued = db.execute("SELECT count(*) FROM research_jobs WHERE revision=? AND state='queued'",
                                 (w.ROOT.name,)).fetchone()[0]
             low = cfg["mode"]=="running" and queued and used < cfg["slots"] and phase_eligible
             self.low_since = (self.low_since if self.low_since is not None else now) if low else None
-            finished=[(f,j) for f,j in running.items() if f.done()]
-            pending_slots=sum(j["cost"] for _,j in finished)
-            receipts=[f.result() for f,_ in finished if f.exception() is None
-                      and isinstance(f.result(),result_journal.Prepared)]
+            window=getattr(db,"execution_window",None)
+            projected_wait=list(window.pending.values()) if window is not None else []
+            pending_slots=sum(j["cost"] for j,_ in projected_wait)+sum(j["cost"] for _,j in finished)
+            receipts=[entry for _,entry in projected_wait]
+            waiting_ids=[("META-REVIEW:"+j["id"] if j.get("review_task") else j["id"])
+                         for j in [j for j,_ in projected_wait]+[j for _,j in finished]]
+            backlog_full=window is not None and execution.remaining(db,cfg["slots"])==0
+            hold="Durable receipt backlog at safety bound; projecting before further admission" if backlog_full else self.hold
             sample = dict(projection_batch_limit=self.projection.limit if self.projection else None,
                           oldest_commit_wait_seconds=round(max((now-r.finished for r in receipts),default=0),3),
                           time=time.time(),used=used,slots=cfg["slots"],queued=queued,
-                          worker_slots=used-pending_slots, awaiting_commit_slots=pending_slots,
-                          awaiting_commit_ids=[j["id"] for _,j in finished],
+                          worker_slots=used, worker_count=len(executing),
+                          awaiting_commit_slots=pending_slots, awaiting_commit_ids=waiting_ids,
+                          durable_claim_slots=sum(j["cost"] for j in running.values())+sum(j["cost"] for j,_ in projected_wait),
+                          projection_receipts=len(receipts), backlog_capacity=3*cfg["slots"] if window is not None else cfg["slots"],
                           sample_interval_seconds=round(now-self.last_sample_at,3) if self.last_sample_at is not None else None,
                           phase_eligible=phase_eligible, resource_slots=self.resource_slots,
-                          review_slots=trial_review.occupied(db), nontechnical_slots=nontechnical,
+                          review_slots=sum(j["cost"] for j in executing if j.get("review_task")), nontechnical_slots=nontechnical,
                           pinned=sorted(k for k,v in self.pins.items() if v),
                           timing_credit_seconds=round(self.throughput.credit,1),
                           idle_with_eligible_seconds=round(now-self.low_since,1) if low else 0,
-                          hold=self.hold, storage_timing_deferred=self.storage_deferred)
-            unexplained = low and not self.hold and self.resource_slots is not None and self.resource_slots >= cfg["slots"]-nontechnical
+                          hold=hold, storage_timing_deferred=self.storage_deferred)
+            unexplained = low and not hold and self.resource_slots is not None and self.resource_slots >= cfg["slots"]-nontechnical
             self.unexplained_since = (self.unexplained_since if self.unexplained_since is not None else now) if unexplained else None
             if cfg["mode"]!="running":
                 self.admission_observed = False
@@ -329,6 +339,11 @@ class Research(ExitStack):
                         state='queued' AND owner=? LIMIT 1""",(w.ROOT.name,owner)).fetchone():
                     blocked.append(owner+" needs a verified worktree")
             self.hold = " · ".join(blocked)
+        window=getattr(db,"execution_window",None)
+        if timed and window is not None and window.pending:
+            self.review_drain=True
+            self.hold="Timing isolation: draining durable receipts before timing"
+            return
         if active or (review_active and timed):
             self.review_drain = bool(timed)
             if timed:

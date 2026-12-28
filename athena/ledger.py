@@ -6,6 +6,7 @@ import sqlite3
 import time
 from typing import NamedTuple
 
+from . import execution
 from . import research as r, interests, documentation, funding, trends, reflection, improvement, frontier, pages
 from .science import LABS
 from . import resilience, experiment, operating_policy
@@ -206,8 +207,9 @@ def claim(db, allowed, plan=None, *, report_wait=False):
         cfg = settings(db)
         if cfg["mode"] != "running":
             return None
-        used = dict(db.execute("SELECT lab,sum(allocated) FROM trials WHERE state='running' GROUP BY lab"))
-        free = cfg["slots"] - sum(used.values()) - work_queue.occupied(db) - trial_review.occupied(db)
+        used = execution.trial_usage(db)
+        physical = sum(used.values()) + work_queue.occupied(db) + trial_review.occupied(db)
+        free = min(cfg["slots"]-physical,execution.remaining(db,cfg["slots"]))
         if free < 1:
             return None
         for spec in db.execute("""SELECT *, (SELECT coalesce(max(bonus),0) FROM trials
@@ -278,7 +280,7 @@ def claim(db, allowed, plan=None, *, report_wait=False):
                            FROM trials WHERE id=?""", (trial["id"],))
             db.execute("""UPDATE trials SET state='running',attempts=attempts+1,allocated=?,started=?,finished=NULL,revision=?,error=''
                        WHERE id=?""", (cost, time.time(), spec["revision"], trial["id"]))
-            work_queue.record_peak(db, cfg["slots"]-free+cost)
+            work_queue.record_peak(db, physical+cost)
             return dict(trial, revision=spec["revision"], seconds=cfg["seconds"], cost=cost, **payload)
 
 
@@ -407,7 +409,9 @@ def status(db, base):
         response["updates"] = maintenance.status(base)
     except (OSError, ValueError):
         response["updates"] = {"result": "Status unavailable"}
-    response["research"] = work_queue.summary(db)
+    response["research"] = work_queue.summary(db,director_active=response["active"])
+    sample=response["research"].get("supervision") or {}
+    waiting=set(sample.get("awaiting_commit_ids",[])) if response["active"] and 0<=time.time()-sample.get("time",0)<20 else set()
     for lab, entry in portfolio(db).items():
         info = dict(entry, lab=lab, cap=0, busy=0, cost=0, queued=0, done=0, failed=0, blocked="", running=[])
         if lab in ADAPTERS or fieldwork.valid(lab):
@@ -439,9 +443,13 @@ def status(db, base):
             for row in db.execute("""SELECT id,reason,started,hypothesis,parent,attempts,allocated AS weight,
                     (SELECT lab FROM trials AS source WHERE source.id=trials.parent) AS parent_lab
                     FROM trials WHERE lab=? AND state='running'""", (lab,)):
-                info["running"].append(dict(row))
-                info["busy"] += 1
-                info["cost"] += row["weight"]
+                item=dict(row)
+                if row["id"] in waiting:
+                    item["blocking_reason"]="Awaiting durable result projection"
+                info["running"].append(item)
+                if row["id"] not in waiting:
+                    info["busy"] += 1
+                    info["cost"] += row["weight"]
             if info.get("next") and cfg["mode"]=="running" and spec["enabled"] and not spec["paused"] and not spec["blocked"] and spec["revision"]:
                 if reflection.solo(db,lab) and info["busy"]:
                     info["next"]["blocking_reason"] = "Timeout recovery requires an isolated lab retry"
@@ -452,7 +460,7 @@ def status(db, base):
         response["labs"].append(info)
     response.update(dict(db.execute("SELECT review,count(*) FROM trials WHERE state='done' GROUP BY review")))
     oldest = db.execute("SELECT min(finished) FROM trials WHERE state='done' AND review='pending'").fetchone()[0]
-    response["meta_review"] = trial_review.status(db)
+    response["meta_review"] = trial_review.status(db,director_active=response["active"])
     response["review_queue"] = dict(pending=response["pending"],oldest_age_seconds=max(0,time.time()-oldest) if oldest is not None else None,
                                     authority="Independent review required; replay does not confer acceptance")
     response["events"] = [dict(x) for x in db.execute("SELECT * FROM events ORDER BY rowid DESC LIMIT 14")]

@@ -8,6 +8,8 @@ from . import fieldwork, interests, research as r, science, highlights, rules
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS exchange_cursor(id INTEGER PRIMARY KEY, pos INTEGER);
 INSERT OR IGNORE INTO exchange_cursor VALUES(1,0);
+CREATE TABLE IF NOT EXISTS exchange_rotation(id INTEGER PRIMARY KEY, lab TEXT);
+INSERT OR IGNORE INTO exchange_rotation VALUES(1,'');
 CREATE TABLE IF NOT EXISTS field_labs(
     lab TEXT PRIMARY KEY REFERENCES labs(lab), runtime TEXT, opened REAL, reason TEXT);
 CREATE TABLE IF NOT EXISTS field_leads(
@@ -147,7 +149,7 @@ def _transfer(db, recipient, rows):
 
 
 @resilience.transaction
-def advance(db):
+def advance(db, *, limit=None):
     """One new field per pass. Keep setup independent from active assignments."""
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -158,14 +160,21 @@ def advance(db):
         opened = _open(db, interests.flags(db))
     # Historical search can be expensive. Never hold SQLite's writer lock
     # across the per-lab anti-joins. Recheck eligibility inside each short write.
-    for lab, in db.execute("""SELECT lab FROM labs WHERE enabled AND NOT paused AND blocked=''
-                AND lab!='METHODS'""").fetchall():
+    recipients=[row[0] for row in db.execute("""SELECT lab FROM labs WHERE enabled AND NOT paused AND blocked=''
+                AND lab!='METHODS' ORDER BY lab""")]
+    if limit is not None:
+        last=db.execute("SELECT lab FROM exchange_rotation WHERE id=1").fetchone()[0]
+        recipients=([lab for lab in recipients if lab>last]+[lab for lab in recipients if lab<=last])[:limit]
+    for lab in recipients:
         if lab != opened:
             candidate=_candidate(db,lab)
             if candidate:
                 with db:
                     db.execute("BEGIN IMMEDIATE")
                     _transfer(db,lab,candidate)
+        if limit is not None:
+            with db:
+                db.execute("UPDATE exchange_rotation SET lab=? WHERE id=1",(lab,))
     return opened
 
 

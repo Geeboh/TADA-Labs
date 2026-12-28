@@ -2,7 +2,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from threading import Event
+from threading import Event, Lock
 import time
 from unittest import TestCase
 from unittest.mock import patch
@@ -300,16 +300,31 @@ class AutonomousReviewTests(TestCase):
         prepared=Event()
         stop=Event()
 
+        activity_lock=Lock()
+        activity={"review":0,"science":0,"peak":0}
+        def change(lane,delta):
+            with activity_lock:
+                activity[lane]+=delta
+                activity["peak"]=max(activity["peak"],activity["review"]+activity["science"])
+
         def review_worker(base,job):
-            gate=first_release if int(job["id"].split("-")[-1])<64 else remainder_release
-            if not gate.wait(20):
-                raise TimeoutError("fixture review deadline")
-            return "escalated","synthetic dispatch receipt"
+            change("review",1)
+            try:
+                gate=first_release if int(job["id"].split("-")[-1])<64 else remainder_release
+                if not gate.wait(20):
+                    raise TimeoutError("fixture review deadline")
+                return "escalated","synthetic dispatch receipt"
+            finally:
+                change("review",-1)
 
         def science_worker(tree,job,engine):
-            if not science_release.wait(20):
-                raise TimeoutError("fixture science deadline")
-            return research.investigate(job["lab"],job["number"])
+            change("science",job["cost"])
+            try:
+                if not science_release.wait(20):
+                    raise TimeoutError("fixture science deadline")
+                return research.investigate(job["lab"],job["number"])
+            finally:
+                change("science",-job["cost"])
 
         def prepare(base,db,ready,pending,setup):
             if db.execute("SELECT enabled FROM labs WHERE lab='FRA-01'").fetchone()[0]:
@@ -343,15 +358,17 @@ class AutonomousReviewTests(TestCase):
               ThreadPoolExecutor(1) as pool):
             running=pool.submit(director.run,self.base,continuous=True,shutdown=stop)
             try:
-                wait_for(lambda:meta.occupied(self.db)==64)
+                wait_for(lambda:activity["review"]==64)
                 self.assertEqual(meta.status(self.db)["borrowed_slots"],48)
                 with self.db:
                     self.db.execute("UPDATE labs SET enabled=1,cap=64 WHERE lab='FRA-01'")
                 self.assertTrue(prepared.wait(5))
                 first_release.set()
-                wait_for(lambda:science_slots()>=48)
-                self.assertLessEqual(meta.occupied(self.db)+science_slots(),64)
-                self.assertLessEqual(meta.occupied(self.db),16)
+                wait_for(lambda:activity["science"]>=48)
+                with activity_lock:
+                    self.assertLessEqual(activity["peak"],64)
+                    self.assertLessEqual(activity["review"],16)
+                self.assertLessEqual(meta.occupied(self.db)+science_slots(),192)
             finally:
                 stop.set()
                 first_release.set()

@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from athena import discovery as d, discovery_frontier as f, ledger, meta
-from athena import research, result_journal as journal, trial_review, work_queue as q
+from athena import research, result_journal as journal, trial_review, work_queue as q, execution, instrument
 
 
 class JournalThroughput(unittest.TestCase):
@@ -36,6 +36,15 @@ class JournalThroughput(unittest.TestCase):
                 identity=ledger.propose(self.db,"LAB-001",case,None,"fixture",1) or f"LAB-001-{case:05d}"
                 self.db.execute("UPDATE trials SET state='done',result=?,digest=?,finished=? WHERE id=?",
                     (research.dump(result),research.digest(result),i,identity))
+        # Historical volume only: synthetic placeholders are never scientific
+        # evidence; the earlier 48 valid trials are the review cohort.
+        with self.db:
+            self.db.executemany("""INSERT INTO trials(id,lab,number,state,finished)
+                VALUES(?,'LAB-001',?,'done',1000000)""",
+                ((f"historical-{i}",1000000+i) for i in range(66000)))
+            trial_review.seed(self.db)
+        self.db.execution_window=window=execution.Window()
+        instrument.drain()
         with ThreadPoolExecutor(64) as pool:
             for wave in range(3):
                 f.refill(self.db,64,{})
@@ -48,14 +57,32 @@ class JournalThroughput(unittest.TestCase):
                     tasks=[pool.submit(journal.perform_review,self.journal,self.base,j,self.engine) for j in reviews]
                     tasks += [pool.submit(self.measurement,j) for j in studies]
                     receipts=[task.result(timeout=60) for task in tasks]
-                    self.assertEqual(len(list(self.journal.pending())),64)
-                    self.assertEqual(trial_review.occupied(self.db)+q.occupied(self.db),64)
+                    for job,receipt in zip(reviews+studies,receipts):
+                        window.release(self.journal,job,receipt)
+                    self.assertEqual(len(list(self.journal.pending())),64*(wave+1))
+                    self.assertEqual(trial_review.occupied(self.db)+q.occupied(self.db),0)
                 finally:
                     self.db.rollback()
-                for i in range(0,64,16):
-                    journal.project_many(self.journal,self.db,receipts[i:i+16],self.engine)
-                self.assertEqual(trial_review.occupied(self.db)+q.occupied(self.db),0)
-                self.assertEqual(list(self.journal.pending()),[])
+                # A separate connection cannot borrow director-local authority.
+                with closing(ledger.connect(self.base)) as external:
+                    self.assertEqual(trial_review.occupied(external)+q.occupied(external),64*(wave+1))
+                    self.assertEqual(q.claim(external,64,{}),[])
+            self.assertEqual(execution.remaining(self.db,64),0)
+            self.assertEqual(q.claim(self.db,64,{}),[])
+            self.assertEqual(trial_review.claim(self.db,64,elastic=True),[])
+            controller=meta.ProjectionBudget()
+            while window.pending:
+                batch=window.batch(controller.select(len(window.pending)))
+                journal.project_many(self.journal,self.db,[entry for _,entry in batch],self.engine)
+                controller.observe(.35,len(batch),len(window.pending))
+                for job,_ in batch:
+                    window.retire(job)
+            self.assertEqual(execution.remaining(self.db,64),192)
+            self.assertEqual(trial_review.occupied(self.db)+q.occupied(self.db),0)
+            self.assertEqual(list(self.journal.pending()),[])
+        counters,departments=instrument.drain()
+        self.assertEqual(counters["jobs"],144)
+        self.assertEqual(next(d["calls"] for d in departments if d["name"]=="Journal META review committed"),48)
         self.assertEqual(self.db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],144)
         self.assertEqual(self.db.execute("SELECT count(*) FROM projected_receipts").fetchone()[0],192)
         self.assertEqual(self.db.execute("SELECT count(*) FROM trials WHERE review!='pending'").fetchone()[0],0)

@@ -131,7 +131,7 @@ def _health(db, base):
     used = db.execute("SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
     from . import work_queue, trial_review
     technical = work_queue.summary(db,details=False)
-    review = trial_review.status(db)
+    review = trial_review.status(db,director_active=active)
     used += technical.get("slots",0)+review["running"]
     counts["running"] = counts.get("running",0)+review["running"]
     for key in ("queued","running","done","failed"):
@@ -151,8 +151,15 @@ def _health(db, base):
         branch = w.assigned_branch(base, LAB)
     except (OSError, ValueError):
         branch = "Unverified"
-    return dict(active=active, mode=mode, state=state, slots=slots, busy=used if active else 0,
-                workers=counts.get("running",0) if active else 0,
+    sample_row=db.execute("SELECT sample FROM research_supervision WHERE revision=?",(w.ROOT.name,)).fetchone() if work_queue.available(db) else None
+    sample=json.loads(sample_row[0]) if sample_row else {}
+    fresh=0<=time.time()-sample.get("time",0)<20
+    return dict(active=active, mode=mode, state=state, slots=slots,
+                busy=sample.get("worker_slots",used) if active and fresh else 0,
+                workers=sample.get("worker_count",counts.get("running",0)) if active and fresh else 0,
+                execution_sample_fresh=bool(active and fresh),
+                projection_slots=sample.get("awaiting_commit_slots",0) if active and fresh else None,
+                durable_claim_slots=sample.get("durable_claim_slots",used) if active and fresh else None,
                 discovery=technical.get("discovery",{}), meta_review=review,
                 outstanding=0 if active else counts.get("running",0),
                 failed=counts.get("failed",0), queued=counts.get("queued",0), done=counts.get("done",0),
@@ -360,6 +367,11 @@ class Observer:
             if work_queue.available(db):
                 used += work_queue.occupied(db)
             used += trial_review.occupied(db)
+            durable=used
+            status_row=db.execute("SELECT sample FROM research_supervision WHERE revision=?",(w.ROOT.name,)).fetchone() if work_queue.available(db) else None
+            supervision=json.loads(status_row[0]) if status_row else {}
+            fresh=0<=now-supervision.get("time",0)<20
+            used=supervision.get("worker_slots") if fresh else None
             event = dict(publication=db.execute("SELECT status FROM publication").fetchone()[0],
                          director=self.mode, meta=self.status)
         try:
@@ -377,7 +389,8 @@ class Observer:
         sample.update(time=now,period=self.period,elapsed=elapsed,status=self.status,
                       cpu=round(100*(cpu-prior[0])/elapsed,2),rss=rss,db=size("director.db"),
                       wal=size("director.db-wal"),free=round(shutil.disk_usage(self.base).free/1024**3,3),
-                      ioRead=io(read,2),ioWrite=io(written,3),used=used,slots=slots,
+                      ioRead=io(read,2),ioWrite=io(written,3),used=used,slots=slots,durableClaims=durable,
+                      projectionSlots=supervision.get("awaiting_commit_slots") if fresh else None,
                       throughput=round(sample["jobs"]*60/elapsed,2),
                       overhead=round((time.thread_time()-start)*1000,3))
         _store(self.base,sample,parts,events,scan)

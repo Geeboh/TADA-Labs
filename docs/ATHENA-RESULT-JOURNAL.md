@@ -137,3 +137,21 @@ The Foundational Rules reader includes these under Notable empirical
 relationships, never as general identities or independently accepted rules.
 The reviewed and public trial registers are unchanged; no automatic scientific
 endorsement or new public-data pathway is introduced.
+
+## Bounded execution / projection window
+
+The earlier one-claim-per-slot pilot is superseded for the managed director.
+A successful worker's immutable, digest-matched and fsynced receipt relinquishes
+its execution slot, not its durable claim. Only the exclusive director's open
+connection can subtract that exact claim from physical slot accounting. Other
+connections still see all outstanding claims; a crash replays before recovery.
+All lanes share a bound of three times the configured slot budget on outstanding
+claim cost (including live workers). Admission stops at this bound or any
+existing resource, qualification, mode or reserve hold. Pausing/stopping does
+not discard receipts. Timing admission drains pending receipts first.
+Projection runs after admission in oldest-first batches of at most 32; a slow
+successful batch under pressure does not automatically collapse to one receipt.
+An actual busy failure reduces the next attempt. Scientific commit telemetry
+counts new durable trial/study projections once, independent META receipts are
+reported separately, and replaying an existing acknowledgement adds no credit.
+This changes no owner decision, publication or evidence qualification authority.

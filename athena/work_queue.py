@@ -7,7 +7,7 @@ import hashlib
 import json
 import time
 
-from . import trial_review
+from . import trial_review, execution
 
 from . import next_phase as phase, resilience, workspace as w, discovery, discovery_frontier
 
@@ -40,7 +40,7 @@ def available(db):
 
 
 def occupied(db):
-    return db.execute("SELECT count(*) FROM research_jobs WHERE state='running'").fetchone()[0]
+    return execution.studies(db)
 
 
 def record_peak(db, total):
@@ -119,9 +119,9 @@ def claim(db, capacity, pins, *, kind="phase"):
         cfg = db.execute("SELECT * FROM director").fetchone()
         if cfg["mode"] != "running" or capacity <= 0:
             return []
-        trial_slots = db.execute("SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
+        trial_slots = sum(execution.trial_usage(db).values())
         used = trial_slots + occupied(db) + trial_review.occupied(db)
-        count = min(capacity,cfg["slots"]-used)
+        count = min(capacity,cfg["slots"]-used,execution.remaining(db,cfg["slots"]))
         if count < 1:
             return []
         paused = db.execute("SELECT paused FROM labs WHERE lab='FRA-01'").fetchone()[0]
@@ -233,7 +233,7 @@ def display(row):
     return job
 
 
-def summary(db, *, details=True):
+def summary(db, *, details=True, director_active=True):
     revision = w.ROOT.name
     if not available(db):
         return {}
@@ -282,7 +282,22 @@ def summary(db, *, details=True):
     mode, slots = db.execute("SELECT mode,slots FROM director").fetchone()
     used = data["running"] + trial_review.occupied(db) + db.execute("SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
     paused = db.execute("SELECT paused FROM labs WHERE lab='FRA-01'").fetchone()[0]
-    fresh = sample and 0 <= time.time()-sample["time"] < 20
+    fresh = director_active and sample and 0 <= time.time()-sample["time"] < 20
+    if fresh:
+        used=sample.get("worker_slots",used)
+        waiting=set(sample.get("awaiting_commit_ids",[]))
+        for item in data["active"]:
+            if item["id"] not in waiting:
+                continue
+            lane=("FRA-01" if item["atlas"] and item["topic"]!=discovery.TOPIC else
+                  item["owner"] if item["owner"] and item["topic"]!=discovery.TOPIC else "ATHENA-RESEARCH")
+            if lane in lanes:
+                lanes[lane]["running"]-=1
+            data["running"]-=1
+            data["slots"]-=1
+            if item["atlas"]:
+                data["atlas_running"]-=1
+            data["awaiting_projection"]=data.get("awaiting_projection",0)+1
     for job in data["active"]:
         job["blocking_reason"] = ("Awaiting durable result projection" if fresh and job["id"] in sample.get("awaiting_commit_ids",[])
                                   else "Executing or awaiting worker completion")
@@ -299,8 +314,8 @@ def summary(db, *, details=True):
             reason = "Configured slots occupied"
         elif job["kind"] != "phase" and any(j["kind"]=="phase" for j in data["active"]):
             reason = "Timing isolation: waiting for structural cohort and measured duty budget"
-        elif fresh and data["hold"]:
-            reason = data["hold"]
+        elif fresh and sample.get("hold"):
+            reason = sample["hold"]
         elif fresh and sample.get("awaiting_commit_slots",0):
             reason = "Completed workers awaiting durable result projection"
         elif not fresh:

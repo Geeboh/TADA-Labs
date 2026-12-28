@@ -156,13 +156,19 @@ const snapshot={
   ],
   recent:[{id:"T0",lab:"LAB-001",outcome:"Retest",finding:"Shorter prefix",finished:100}],
   research:{
-    revision:"f".repeat(40),peak:48,queued:4,running:46,slots:46,done:17,failed:1,followups:5,
+    revision:"f".repeat(40),peak:48,supervision:{time:Date.now()/1000,worker_slots:48,worker_count:47},queued:4,running:46,slots:46,done:17,failed:1,followups:5,
     active:Array.from({length:46},(_,i)=>({...job,id:"R-"+(i+2)})),topics,upcoming:[atlas[1]],
     recent:[{...atlas[3],state:"done",metric:"Bs",values:[456,234],started:102,finished:103.5},
       {...atlas[2],state:"failed",values:null,reason:"Mismatch",finished:105}]
   }
 };
-assert.deepEqual({...workTotals(snapshot)},{running:47,slots:48,done:25,queued:7,failed:2,interrupted:0});
+assert.deepEqual({...workTotals(snapshot)},{running:47,slots:48,done:25,queued:7,failed:2,interrupted:0,unknown:false});
+const stale={...snapshot,research:{...snapshot.research,supervision:{time:Date.now()/1000-40,worker_slots:64,worker_count:64}}};
+assert.equal(workTotals(stale).unknown,true);
+assert.equal(workTotals(stale).slots,0);
+const pending={...snapshot,research:{...snapshot.research,running:142,slots:142,supervision:{time:Date.now()/1000,worker_slots:48,worker_count:47,awaiting_commit_slots:96}}};
+assert.equal(workTotals(pending).slots,48);
+assert.equal(workTotals(pending).running,47);
 function display(mode,term="",data=snapshot) {
   assert.ok(html.includes('name="view" value="'+mode+'"'));
   view.value=mode;

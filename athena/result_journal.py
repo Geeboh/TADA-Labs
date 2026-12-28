@@ -305,7 +305,8 @@ def _apply(db,record,prepared,engine):
     if ack:
         if ack[0]!=record["sha256"]:
             raise JournalError("Conflicting projected receipt")
-        return
+        return False
+    newly_applied=True
     if kind=="trial":
         row=db.execute("SELECT state,attempts,revision,lab,number,digest,result FROM trials WHERE id=?",
                          (job["id"],)).fetchone()
@@ -316,6 +317,8 @@ def _apply(db,record,prepared,engine):
             ledger.apply_result(db,job,result,prepared.validation)
         elif row["state"]!="done" or (row["digest"],row["result"])!=(research.digest(result),research.dump(result)):
             raise JournalError("Projected result does not match retained receipt")
+        else:
+            newly_applied=False
     elif kind=="study":
         held=db.execute("SELECT * FROM research_jobs WHERE id=?",(job["id"],)).fetchone()
         if held is None:
@@ -336,6 +339,7 @@ def _apply(db,record,prepared,engine):
     else:
         raise JournalError("Unknown result lane")
     db.execute("INSERT INTO projected_receipts VALUES(?,?)",(key,record["sha256"]))
+    return newly_applied
 
 
 @instrument.measured("Result journal projection")
@@ -358,12 +362,16 @@ def project_many(journal,db,receipts,engine):
             verified.append((path,record,prepared))
         with db:
             db.execute("BEGIN IMMEDIATE")
-            for path,record,prepared in verified:
-                _apply(db,record,prepared,engine)
+            applied=[_apply(db,record,prepared,engine) for path,record,prepared in verified]
     except (JournalError,sqlite3.Error):
         raise
     except Exception as exc:
         raise JournalError("Invalid journal claim or result; receipt retained") from exc
+    for (path,record,prepared),new in zip(verified,applied):
+        if new:
+            kind=record["body"].get("kind","trial")
+            instrument.emit("Journal META review committed" if kind=="review" else "Journal scientific result committed",
+                            0,job=kind!="review")
     for path,record,prepared in verified:
         instrument.emit("Receipt projection wait",time.monotonic()-prepared.finished)
         journal.retire(path,record)
