@@ -244,3 +244,16 @@ A prepared migration is resumed by the same command; a prepared rollback
 must be completed first. The command intentionally does not silently switch
 engines or start an unverified ledger. Reverse transfer remains
 `athena storage rollback --backup-confirmed`.
+
+#### Site-packages and inherited ACLs
+
+On filesystems with default POSIX ACLs, a restrictive shell umask alone
+may still produce group-writable dependency directories. Managed
+environment permission contract 2 isolates the newly created generation
+before installing packages and verifies the tree before using it. It
+never changes the parent ACL or weakens the site-packages security
+check. Older generation directories and receipts are preserved but not
+reused by the hardened contract. After updating, repeat
+`athena storage setup --start` if the earlier setup stopped at
+`Unsafe managed site-packages`; no manual chmod, ACL deletion, package
+reinstallation or database changes are required.

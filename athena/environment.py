@@ -3,6 +3,7 @@
 No system pip, no inherited site packages. A generation is published only
 after its interpreter and dependency contract have passed qualification.
 """
+import errno
 import fcntl
 import hashlib
 import json
@@ -17,11 +18,14 @@ import uuid
 import venv
 
 PINS=("psycopg[binary]==3.2.10","duckdb==1.4.3","typing_extensions==4.15.0")
+PERMISSION_CONTRACT=2
+ACL_ATTRIBUTES=("system.posix_acl_access","system.posix_acl_default")
+ACL_ABSENT={errno.ENODATA,errno.ENOTSUP,errno.EOPNOTSUPP}
 VERSIONS={"psycopg":"3.2.10","psycopg-binary":"3.2.10","duckdb":"1.4.3","typing-extensions":"4.15.0"}
 
 
-def private(path):
-    path.mkdir(mode=0o700,exist_ok=True)
+def private(path,*,create=True):
+    if create: path.mkdir(mode=0o700,exist_ok=True)
     info=path.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077:
         raise ValueError("Unsafe managed environment directory: "+str(path))
@@ -30,7 +34,8 @@ def private(path):
 
 def contract(storage):
     executable=str(Path(getattr(sys,"_base_executable",sys.executable)).resolve())
-    return dict(python=executable,version=list(sys.version_info[:3]),pins=list(PINS if storage else ()))
+    return dict(python=executable,version=list(sys.version_info[:3]),pins=list(PINS if storage else ()),
+                permissions=PERMISSION_CONTRACT)
 
 
 def key(storage):
@@ -40,7 +45,7 @@ def key(storage):
 def read_ready(base,storage):
     root=base/"environments"
     if not root.exists(): return None
-    private(root)
+    private(root,create=False)
     marker=root/(key(storage)+".json")
     if not marker.exists() and not marker.is_symlink(): return None
     fd=os.open(marker,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC)
@@ -53,22 +58,87 @@ def read_ready(base,storage):
     generation=data.get("generation","")
     if not isinstance(generation,str) or not generation.startswith(key(storage)+"-") or "/" in generation or ".." in generation:
         raise ValueError("Invalid environment generation")
-    directory=private(root/generation)
-    env=private(directory/".venv")
+    directory=private(root/generation,create=False)
+    env=private(directory/".venv",create=False)
     interpreter=env/"bin/python"
     if not interpreter.is_file() or interpreter.resolve()!=Path(contract(storage)["python"]) or not (env/"pyvenv.cfg").is_file():
         raise ValueError("Managed environment missing interpreter; restore or repair it")
     return env
 
 
-def site_packages(env):
-    path=env/"lib"/f"python{sys.version_info.major}.{sys.version_info.minor}"/"site-packages"
-    if not path.is_dir() or path.is_symlink() or path.stat().st_uid!=os.getuid() or path.stat().st_mode&0o022:
-        raise ValueError("Unsafe managed site-packages")
+def clear_inherited_acl(directory):
+    """Isolate only a newly created, owned generation before writing into it.
+
+    On Linux default POSIX ACLs take precedence over umask. Do not modify
+    parent ACLs, prior environments, symlinks or any external object.
+    """
+    fd=os.open(directory,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW|os.O_CLOEXEC)
+    try:
+        info=os.fstat(fd)
+        if info.st_uid!=os.getuid() or info.st_mode&0o077:
+            raise ValueError("Unsafe new environment generation")
+        for attribute in ACL_ATTRIBUTES:
+            try: os.removexattr(fd,attribute)
+            except OSError as exc:
+                if exc.errno not in ACL_ABSENT: raise
+            # A filesystem that refuses to remove an existing ACL must fail.
+            try: os.getxattr(fd,attribute)
+            except OSError as exc:
+                if exc.errno not in ACL_ABSENT: raise
+            else: raise ValueError("Inherited ACL remains on new environment")
+        os.fchmod(fd,0o700)
+        if stat.S_IMODE(os.fstat(fd).st_mode)!=0o700:
+            raise ValueError("Cannot enforce private environment generation")
+    finally: os.close(fd)
+
+
+def owned_directory(path):
+    info=path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o022:
+        raise ValueError("Unsafe managed environment directory: "+str(path))
     return path
 
 
+def site_packages(env):
+    # Check every component without following links, not only the leaf.
+    try:
+        path=owned_directory(env)
+        for part in ("lib",f"python{sys.version_info.major}.{sys.version_info.minor}","site-packages"):
+            path=owned_directory(path/part)
+    except (OSError,ValueError) as exc:
+        raise ValueError("Unsafe managed site-packages") from exc
+    return path
+
+
+def validate_tree(env):
+    """Before executing or publishing a generation, reject writable or
+    foreign-owned artifacts and links outside the owned tree, except its
+    standard interpreter links to the contracted system Python."""
+    owned_directory(env)
+    owned_directory(env.parent)
+    site_packages(env)
+    allowed={"bin/python","bin/python3",f"bin/python{sys.version_info.major}.{sys.version_info.minor}"}
+    expected=Path(contract(False)["python"])
+    def fail(error): raise error
+    for parent,dirs,files in os.walk(env,followlinks=False,onerror=fail):
+        for name in (*dirs,*files):
+            path=Path(parent)/name
+            info=path.lstat()
+            if info.st_uid!=os.getuid():
+                raise ValueError("Foreign-owned environment artifact: "+str(path))
+            if stat.S_ISLNK(info.st_mode):
+                resolved=path.resolve(strict=True)
+                if resolved.is_relative_to(env.resolve()): continue
+                if path.relative_to(env).as_posix() in allowed and resolved==expected: continue
+                raise ValueError("External managed environment link: "+str(path))
+            if not (stat.S_ISDIR(info.st_mode) or stat.S_ISREG(info.st_mode)) or info.st_mode&0o022:
+                raise ValueError("Unsafe managed environment artifact: "+str(path))
+            if stat.S_ISREG(info.st_mode) and info.st_nlink!=1:
+                raise ValueError("Linked managed environment artifact: "+str(path))
+
+
 def qualify(env,storage):
+    validate_tree(env)
     code=("import sys; assert sys.prefix != sys.base_prefix;"
           "assert not any('site-packages' in p and not p.startswith(sys.prefix) for p in sys.path)")
     if storage:
@@ -85,18 +155,26 @@ def ensure(base,storage=False,*,install_system=False):
     root=private(Path(base)/"environments")
     fd=os.open(root/"build.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_CLOEXEC,0o600)
     try:
+        info=os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077 or info.st_nlink!=1:
+            raise ValueError("Unsafe managed environment build lock")
         fcntl.flock(fd,fcntl.LOCK_EX)
         existing=read_ready(base,storage)
         if existing:
             qualify(existing,storage)
             return existing
         generation=key(storage)+"-"+uuid.uuid4().hex
-        directory=private(root/generation)
+        # A fresh generation, never adoption of a previously published tree.
+        directory=root/generation
+        directory.mkdir(mode=0o700)
+        clear_inherited_acl(directory)
         env=directory/".venv"
+        old_umask=os.umask(0o077)
         try:
             # Build at the final path: venv scripts contain absolute paths.
             venv.EnvBuilder(with_pip=False,symlinks=True).create(env)
             env.chmod(0o700)
+            validate_tree(env)
             if storage:
                 command=[str(env/"bin/python"),"-I","-m","ensurepip","--default-pip"]
                 try:
@@ -107,6 +185,7 @@ def ensure(base,storage=False,*,install_system=False):
                     subprocess.run(["apt-get","install","-y","--no-install-recommends",
                                     f"python{sys.version_info.major}.{sys.version_info.minor}-venv"],check=True,timeout=900)
                     subprocess.run(command,env=clean_env(),check=True,timeout=120)
+                validate_tree(env)
                 links=[]
                 if os.environ.get("ATHENA_WHEELHOUSE"):
                     wheels=Path(os.environ["ATHENA_WHEELHOUSE"]).absolute()
@@ -117,6 +196,7 @@ def ensure(base,storage=False,*,install_system=False):
                 subprocess.run([str(env/"bin/python"),"-I","-m","pip","--isolated","install",
                                 "--disable-pip-version-check","--no-input","--only-binary=:all:",*links,*PINS],
                                env=clean_env(),check=True,timeout=600)
+                validate_tree(env)
                 subprocess.run([str(env/"bin/python"),"-I","-m","pip","--isolated","check"],
                                env=clean_env(),check=True,timeout=60)
             qualify(env,storage)
@@ -145,6 +225,7 @@ def ensure(base,storage=False,*,install_system=False):
             # This generation has not been selected; retain it for diagnosis,
             # never modify an earlier qualified environment.
             raise
+        finally: os.umask(old_umask)
     finally: os.close(fd)
 
 
