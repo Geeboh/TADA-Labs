@@ -81,29 +81,36 @@ def assert_drained(db):
 def snapshot(base):
     """A stopped, drained source snapshot; preserve original database and journals."""
     base=Path(base)
-    with (workspace.exclusive(base,"dashboard"),workspace.exclusive(base),
+    from . import backend
+    with (workspace.exclusive(base,"dashboard"),workspace.exclusive(base),backend.transition(base),
           resilience.admission(base/"control-admission.lock",priority=True,deadline=time.monotonic()+20)):
-        with closing(read_only(base/"director.db")) as source:
-            assert_drained(source)
-            journal=base/result_journal.DIRECTORY
-            if journal.is_symlink() or (journal.exists() and any(journal.glob("*/*.json"))):
-                raise ValueError("Pending journal evidence; replay before staging")
-            root=result_journal.private_directory(base/"storage-staging")
-            target=Path(tempfile.mkdtemp(prefix="snapshot-",dir=root))
-            result_journal.sync_directory(root)
-            path=target/"director.db"
-            with closing(sqlite3.connect(path)) as destination:
-                source.backup(destination)
-                destination.execute("PRAGMA journal_mode=DELETE")
-                assert_drained(destination)
-                if destination.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
-                    raise ValueError("Snapshot integrity check failed")
-                if destination.execute("PRAGMA foreign_key_check").fetchone():
-                    raise ValueError("Source contains unresolved foreign-key violations")
-            with open(path,"rb") as stream:
-                os.fsync(stream.fileno())
-            result_journal.sync_directory(target)
-            return path
+        if backend.name(base)!="sqlite": raise ValueError("Use the authoritative PostgreSQL checkpoint")
+        return snapshot_locked(base)
+
+
+def snapshot_locked(base):
+    """Caller holds all lifecycle and authority exclusion locks."""
+    with closing(read_only(base/"director.db")) as source:
+        assert_drained(source)
+        journal=base/result_journal.DIRECTORY
+        if journal.is_symlink() or (journal.exists() and any(journal.glob("*/*.json"))):
+            raise ValueError("Pending journal evidence; replay before staging")
+        root=result_journal.private_directory(base/"storage-staging")
+        target=Path(tempfile.mkdtemp(prefix="snapshot-",dir=root))
+        result_journal.sync_directory(root)
+        path=target/"director.db"
+        with closing(sqlite3.connect(path)) as destination:
+            source.backup(destination)
+            destination.execute("PRAGMA journal_mode=DELETE")
+            assert_drained(destination)
+            if destination.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
+                raise ValueError("Snapshot integrity check failed")
+            if destination.execute("PRAGMA foreign_key_check").fetchone():
+                raise ValueError("Source contains unresolved foreign-key violations")
+        with open(path,"rb") as stream:
+            os.fsync(stream.fileno())
+        result_journal.sync_directory(target)
+        return path
 
 
 def table_specs(db):

@@ -1,6 +1,6 @@
 # ATHENA storage transition — stage 1
 
-This is an additive, reversible migration stage, not a live database cutover.
+The following sections document the original additive staging phase. See the final operational authority section for the explicit host cutover.
 SQLite remains the **only authorised operational ledger** until the full
 operational backend contract and live-host qualification pass. No automatic
 fallback, dual-writer mode or deletion of historical research is introduced.
@@ -96,8 +96,7 @@ explicitly select `ledger.connect(base, backend="postgresql", dsn=..., schema=..
 Unknown backend names and incomplete PostgreSQL settings fail closed. The
 SQL adapter is only for trusted checked-in application SQL; it is not an
 arbitrary SQL privilege sandbox or an authorization boundary.
-The existing managed runtime still opens SQLite. Do not configure a live
-service to use the native candidate or remove the original source.
+The original managed runtime still used SQLite at this qualification stage. The final operational authority section supersedes that limitation.
 
 The dedicated PostgreSQL fixture migrates 66,000 synthetic historical
 trials, verifies source and target fingerprints, performs actual trial
@@ -111,9 +110,91 @@ concurrent readers but does not by itself guarantee faster projection.
 The journal archive now batches directory syncs, and admission accounts
 for committed receipts until the director retires their in-flight entries.
 
-Still required before operational authority changes: route every direct
+At the original qualification stage, the following work remained: route every direct
 SQLite consumer (including installation, maintenance, dashboard and
 approval paths) through a qualified backend; test mixed sustained
 scheduler workload, concurrency, crash recovery, backup/restore,
 migration/rollback and live-host shadow results. Do not infer qualification
 from the successful fixture or switch backends while running.
+
+## Operational PostgreSQL authority (explicit host operation)
+
+The managed runtime now reads a private persisted authority marker, not an
+environment default. SQLite is selected only when that marker is absent.
+Native operational sessions use PostgreSQL serializable write transactions and
+repeatable-read snapshots; ordinary readers and non-conflicting writers run
+concurrently. The existing control priority turnstile and bounded retry of
+known transaction aborts remain. A schema-wide director lease prevents a
+second director; a shared authority lease prevents reverse cutover while
+connections remain. Uncertain commits are not treated as retryable contention.
+The optional isolated staging interface remains distinct.
+
+Install on the guarded current ATHENA host, after updating to a revision
+containing this section. The owner must provision a dedicated PostgreSQL 16+
+database/role with schema ownership, durable fsync and synchronous commit,
+UTF-8 encoding, and adequate connections for 64 workers plus control/observer
+sessions. Prefer local Unix socket authentication or TLS-verified remote
+connections. Do not expose the server to the LAN unnecessarily.
+
+1. Install the pinned private driver in the canonical checkout:
+   
+       umask 077
+       mkdir -p .runtime/athena/storage-driver
+       python3 -m pip install --target .runtime/athena/storage-driver 'psycopg[binary]==3.2.10'
+
+   This directory is deliberately used by the managed `-S` runtime and
+   independent review subprocess. Do not install arbitrary packages there.
+2. Stop research and drain the managed dashboard. Foreground sessions must
+   terminate gracefully. Verify a separate backup of the **entire**
+   `.runtime/athena` tree, including journals, evidence objects, configuration
+   and artifacts. The migration refuses running claims and pending receipts.
+
+       athena stop
+       athena shutdown
+       athena doctor --read-only
+       
+3. In the same terminal, supply the dedicated DSN privately; it may reference
+   an owner-readable PostgreSQL service file or password file. Do not put a
+   password in shell history or command-line arguments.
+
+       read -rs ATHENA_POSTGRES_DSN
+       export ATHENA_POSTGRES_DSN
+       athena storage migrate --backup-confirmed
+       unset ATHENA_POSTGRES_DSN
+       athena storage status
+       athena doctor --read-only
+       athena launch
+
+   All source table fingerprints and the retained content-addressed evidence
+   references are checked before the atomic authority marker installs.
+   Original SQLite bytes and the verified source snapshot remain under
+   `storage-staging/snapshot-*/`. If migration fails before authority
+   preparation, SQLite remains authoritative. If status reports
+   migration-prepared, repeat the migration command to finish archiving
+   and publish active authority. Ordinary clients refuse the prepared state.
+   Status does not reveal connection credentials. Do not run an older runtime
+   directly: legacy rollback is refused by the supported installer.
+
+4. Compare sustained throughput, journal pressure, retry rates, slot
+   utilisation, discovery and review receipts against the same host's prior
+   workload. PostgreSQL does not guarantee a speedup; serializable conflicts
+   can still occur. No live-host throughput claim is made here.
+
+To reverse the engine selection, drain and back up again; run
+`athena storage rollback --backup-confirmed`. This exports the **current**
+PostgreSQL ledger, verifies all table fingerprints, row identities,
+constraints and archived receipts, seals the PostgreSQL authority and only
+then reinstates SQLite. It never restores the frozen pre-cutover snapshot
+over new research. If interrupted after rollback preparation, rerun the
+same rollback command; normal ledger reads fail closed until completion.
+`athena checkpoint` exports a new SQLite-format snapshot of the authoritative
+PostgreSQL ledger, not of the retired source; external artifacts still require
+a separate backup. Software rollback to a SQLite-only runtime is refused while
+PostgreSQL is authoritative. Schema-changing future releases must implement
+an explicit native upgrade or reverse-transfer first.
+
+Local/CI qualification uses actual PostgreSQL with a 66,000-row historical
+fixture, three mixed 64-slot waves, real independent verification and ABBA
+measurements, concurrent non-conflicting writers, the elastic director
+regression, checkpoint, interrupted reverse cutover and post-migration receipt
+preservation. It does not provision or benchmark the owner's live server.

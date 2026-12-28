@@ -114,8 +114,8 @@ def record_merit(db,job,control,candidate):
         return
     label=p["family"]+" · "+metric+" · "+" + ".join(p["a"][1] or ["identity"])+" vs "+" + ".join(p["b"][1] or ["identity"])
     db.execute("""INSERT INTO discovery_merit VALUES(?,?,1,?,?,?,?)
-        ON CONFLICT(group_key) DO UPDATE SET n=n+1,signed_sum=signed_sum+excluded.signed_sum,
-        wins=wins+excluded.wins,losses=losses+excluded.losses,tradeoffs=tradeoffs+excluded.tradeoffs""",
+        ON CONFLICT(group_key) DO UPDATE SET n=discovery_merit.n+1,signed_sum=discovery_merit.signed_sum+excluded.signed_sum,
+        wins=discovery_merit.wins+excluded.wins,losses=discovery_merit.losses+excluded.losses,tradeoffs=discovery_merit.tradeoffs+excluded.tradeoffs""",
         (group,label,signed,int(signed>0),int(signed<0),tradeoffs))
     # Independently vary input extent and stress, retaining exact recipe and
     # evidence identity. Never create a paid or previously denied deep dive.

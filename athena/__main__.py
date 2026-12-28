@@ -23,6 +23,9 @@ def cli():
     subs = p.add_subparsers(dest="command", required=True)
     for name in ("pause", "resume", "stop", "status", "url", "history", "intelligence", "doctor", "checkpoint", "recover"):
         subs.add_parser(name)
+    storage=subs.add_parser("storage",help="inspect or transfer the stopped ledger authority")
+    storage.add_argument("action",choices=["status","migrate","rollback"])
+    storage.add_argument("--backup-confirmed",action="store_true")
     site = subs.add_parser("pages", help="inspect the GitHub Pages publisher")
     subs.add_parser("updates", help="inspect managed software updates")
     subs.add_parser("rules", help="show the mathematical rules supported by current experiments").add_argument(
@@ -202,6 +205,19 @@ def main():
     args = cli()
     cmd = args.command
     base = workspace.home()
+    if cmd=="storage":
+        from . import backend, operational_storage
+        if args.action=="status":
+            cfg=backend.configuration(base)
+            show({k:v for k,v in cfg.items() if k not in ("dsn","authority_id")})
+            return
+        workspace.guard(workspace.ROOT)
+        if args.action=="migrate":
+            import os
+            show(operational_storage.migrate(base,os.environ.get("ATHENA_POSTGRES_DSN"),backup_confirmed=args.backup_confirmed))
+        else:
+            show(operational_storage.rollback(base,backup_confirmed=args.backup_confirmed))
+        return
     if cmd == "updates":
         show(maintenance.status(base))
         return
@@ -224,11 +240,9 @@ def main():
         show(intelligence.dashboard(base))
         return
     if cmd == "doctor" and args.read_only:
-        connection = sqlite3.connect((base / "director.db").as_uri() + "?mode=ro", uri=True, timeout=15)
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA query_only=ON")
+        connection = ledger.connect(base,read_only=True)
         connection.execute("BEGIN")
-    elif cmd in ("status", "history", "rules", "brief", "configure", "review-queue", "pause", "resume", "stop") and (base / "director.db").is_file():
+    elif cmd in ("status", "history", "rules", "brief", "configure", "review-queue", "pause", "resume", "stop") and ((base / "director.db").is_file() or ((base / "ledger-backend.json").exists() or (base / "ledger-backend.json").is_symlink())):
         connection = ledger.connect(base)
     else:
         connection = ledger.initialize(base)
@@ -276,7 +290,8 @@ def main():
             workspace.guard(workspace.ROOT)
             if cfg["engine"] != research.engine():
                 raise ValueError("engine revision changed")
-            if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            if hasattr(db,"verify_contract"): db.verify_contract()
+            elif db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise ValueError("ledger corruption")
             # Additive tables may not yet exist on a pre-methods ledger.
             # Absence is safe only if no corresponding work was ever recorded.
@@ -294,7 +309,8 @@ def main():
             # Verify every stored trial without depending on newly added
             # review/metadata tables. The digest and identity checks match records().
             evidence = 0
-            for row in db.execute("SELECT id,lab,number,result,digest FROM trials WHERE state='done'"):
+            scan=getattr(db,"stream",db.execute)
+            for row in scan("SELECT id,lab,number,result,digest FROM trials WHERE state='done'"):
                 result = json.loads(row["result"])
                 if research.digest(result) != row["digest"] or (result["lab"], result["case"]) != (row["lab"], row["number"]):
                     raise ValueError(f"invalid evidence for {row['id']}")

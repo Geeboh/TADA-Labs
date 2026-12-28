@@ -31,7 +31,7 @@ def _parents(db):
               AND review!='rejected' AND json_extract(result,'$.decision')='admitted'
               ORDER BY number DESC LIMIT 24) m JOIN trials c ON c.parent=m.id
               AND c.number=m.number AND c.lab IN (?,?,?)
-        GROUP BY m.id ORDER BY wins DESC, m.number DESC LIMIT 6""", LABS)
+        GROUP BY m.id,m.result,m.digest,m.number ORDER BY wins DESC, m.number DESC LIMIT 6""", LABS)
     parents = []
     for row in rows:
         result = json.loads(row["result"])

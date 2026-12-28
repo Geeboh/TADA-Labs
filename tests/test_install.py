@@ -48,3 +48,11 @@ class InstallerTests(unittest.TestCase):
             db.close()
             with self.assertRaisesRegex(ValueError, "generated methods"):
                 self.app["compatible"](state, launcher)
+
+    def test_missing_authority_marker_refuses_legacy_runtime(self):
+        with TemporaryDirectory() as tmp:
+            state=Path(tmp)
+            (state/"ledger-native-history").touch()
+            with self.assertRaisesRegex(ValueError,"Missing native ledger authority"):
+                self.app["compatible"](state,state/"athena-install")
+            self.assertFalse((state/"director.db").exists())

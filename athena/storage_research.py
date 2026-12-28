@@ -296,7 +296,10 @@ def pressure(base, now):
     for name in ("instrument.db","director.db"):
         path = base/name
         try:
-            with closing(sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=.05)) as db:
+            from . import ledger
+            connection=(ledger.connect(base,read_only=True,timeout=.05) if name=="director.db" else
+                        sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=.05))
+            with closing(connection) as db:
                 db.execute("PRAGMA query_only=ON")
                 if name=="instrument.db":
                     rows = db.execute("SELECT time,sample FROM measurements ORDER BY rowid DESC LIMIT 120")
@@ -307,7 +310,7 @@ def pressure(base, now):
                     rows = db.execute("SELECT time,lab,kind FROM lessons ORDER BY rowid DESC LIMIT 256")
                     last = {}
                     count = 0
-                    for stamp,lab,kind in sorted(rows):
+                    for stamp,lab,kind in sorted(tuple(r) for r in rows):
                         if kind=="Database contention" and now-3600<=stamp<=now:
                             if stamp-last.get(lab,-1e20)>60:
                                 count+=1

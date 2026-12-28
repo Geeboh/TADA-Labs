@@ -173,7 +173,7 @@ def review_queue(db, limit=32, lab=None, *, verify=False, after=None, escalated=
     args.append(limit)
     candidates = db.execute("""SELECT id,lab,number AS 'case',digest,finished,
         hypothesis,test FROM trials WHERE state='done' AND review='pending'"""+
-        clauses+" ORDER BY finished,id LIMIT ?",args).fetchall()
+        clauses+" ORDER BY finished NULLS FIRST,id LIMIT ?",args).fetchall()
     items = []
     for row in candidates:
         item = dict(row, decision=None, note="")
@@ -265,6 +265,7 @@ def advance_exchange(base):
         db.execute("PRAGMA busy_timeout=150")
         db.admission_seconds=.15
         exchange.advance(db,limit=2)
+        if hasattr(db,"verify_contract"): return
         # PASSIVE never waits for outstanding readers or truncates the WAL.
         db.execute("PRAGMA busy_timeout=0")
         began=time.monotonic()
@@ -304,6 +305,7 @@ def prepare_ready(base, db, prepared, pending, setup):
 
 def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=None, session=None):
     with w.exclusive(base), closing(l.initialize(base)) as db, flow_events.recording(base):
+        if hasattr(db,"own_director"): db.own_director()
         db.execute("PRAGMA busy_timeout=150")
         db.admission_seconds=.15
         engine = l.settings(db)["engine"]
@@ -717,6 +719,10 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
 
 
 def checkpoint(base):
+    from . import backend
+    if backend.name(base)=="postgresql":
+        from .operational_storage import checkpoint as native_checkpoint
+        return native_checkpoint(base)
     root = w.private(base, "checkpoints")
     with tempfile.TemporaryDirectory(dir=root) as tmp:
         target = Path(tmp) / "snapshot.db"

@@ -262,7 +262,7 @@ def verify(db, identity, digest):
 
 
 def perform(base, job):
-    args=[sys.executable,"-I","-B",str(Path(__file__).resolve()),str(base/"director.db"),job["id"],job["digest"]]
+    args=[sys.executable,"-I","-B",str(Path(__file__).resolve()),str(base),job["id"],job["digest"]]
     p=subprocess.run(args,capture_output=True,timeout=job["seconds"],check=False,env={"LC_ALL":"C.UTF-8"})
     if p.returncode:
         raise RuntimeError("Independent review worker failed")
@@ -361,12 +361,9 @@ if __name__=="__main__":
     sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
     # Use the canonical package module (not a duplicate policy implementation).
     from athena import trial_review
+    from athena import ledger
     path,identity,digest=sys.argv[1:]
-    if Path(path).is_symlink():
-        raise ValueError("Linked ledger")
-    with closing(sqlite3.connect(Path(path).absolute().as_uri()+"?mode=ro",uri=True,timeout=15)) as db:
-        db.row_factory=sqlite3.Row
-        db.execute("PRAGMA query_only=ON")
+    with closing(ledger.connect(Path(path),read_only=True)) as db:
         db.execute("BEGIN")
         try:
             state,reason=trial_review.verify(db,identity,digest)
