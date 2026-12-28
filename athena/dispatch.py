@@ -5,7 +5,7 @@ import json
 import shutil
 import time
 
-from . import memory_research as memory, next_phase as phase, research_worker, resilience, flow_events
+from . import memory_research as memory, next_phase as phase, research_worker, resilience, flow_events, result_journal, instrument
 from . import storage_research as storage, timed_studies, work_queue as queue, workspace as w, discovery_frontier, meta, reflection, trial_review
 
 
@@ -50,6 +50,9 @@ class Research(ExitStack):
         self.next_storage_probe = 0
         self.review_drain = False
         self.review_reclaim = False
+        self.journal = None
+        self.last_sample_at = None
+        self.projection = None
 
     def recover(self, db):
         for job in queue.running(db):
@@ -125,7 +128,16 @@ class Research(ExitStack):
                                 (w.ROOT.name,)).fetchone()[0]
             low = cfg["mode"]=="running" and queued and used < cfg["slots"] and phase_eligible
             self.low_since = (self.low_since if self.low_since is not None else now) if low else None
-            sample = dict(time=time.time(),used=used,slots=cfg["slots"],queued=queued,
+            finished=[(f,j) for f,j in running.items() if f.done()]
+            pending_slots=sum(j["cost"] for _,j in finished)
+            receipts=[f.result() for f,_ in finished if f.exception() is None
+                      and isinstance(f.result(),result_journal.Prepared)]
+            sample = dict(projection_batch_limit=self.projection.limit if self.projection else None,
+                          oldest_commit_wait_seconds=round(max((now-r.finished for r in receipts),default=0),3),
+                          time=time.time(),used=used,slots=cfg["slots"],queued=queued,
+                          worker_slots=used-pending_slots, awaiting_commit_slots=pending_slots,
+                          awaiting_commit_ids=[j["id"] for _,j in finished],
+                          sample_interval_seconds=round(now-self.last_sample_at,3) if self.last_sample_at is not None else None,
                           phase_eligible=phase_eligible, resource_slots=self.resource_slots,
                           review_slots=trial_review.occupied(db), nontechnical_slots=nontechnical,
                           pinned=sorted(k for k,v in self.pins.items() if v),
@@ -151,6 +163,7 @@ class Research(ExitStack):
                     reflection.operational(db,"Research admission","Sustained free slots with queue-eligible technical work and no reported hold. Inspect dispatch and result commit latency.",kind="Throughput starvation")
                 self.alerted = True
             sample["unexplained_seconds"] = round(now-self.unexplained_since,1) if unexplained else 0
+            self.last_sample_at = now
             self.next_sample = now+5
         if self.pending or self.hold != self.previous or sample is not None:
             queue.progress(db,self.pending,self.hold,sample=sample)
@@ -180,10 +193,12 @@ class Research(ExitStack):
                 self.steps.put((step,job))
             args = (self.base,job,self.lock,progress)
             if job["kind"]=="phase":
-                future = workers.submit(research_worker.perform,*args)
+                future = (workers.submit(result_journal.perform_study,self.journal,"phase",*args,self.session)
+                          if self.journal else workers.submit(research_worker.perform,*args))
                 self.admitted += 1
             else:
-                future = workers.submit(timed_studies.perform,*args,self.session)
+                future = (workers.submit(result_journal.perform_study,self.journal,job["kind"],*args,self.session)
+                          if self.journal else workers.submit(timed_studies.perform,*args,self.session))
                 self.admitted = 0
                 self.throughput.start_timing(time.monotonic())
             running[future] = job
@@ -213,10 +228,14 @@ class Research(ExitStack):
         self.storage_deferred = False
         return True
 
+    @instrument.measured("Research admission")
     def fill(self, db, workers, running, slots, *, share=False):
         if not share:
             self.review_reclaim = False
         if not self.session:
+            return
+        if self.journal and not result_journal.admission_ready(self.base):
+            self.hold="Result journal disk reserve: waiting for free space"
             return
         active = [j for j in running.values() if "kind" in j]
         review_active = any(j.get("review_task") for j in running.values())
@@ -261,6 +280,11 @@ class Research(ExitStack):
             self.hold = "" if active else "Current comparisons complete. Awaiting new questions or scheduled rechecks."
             return
         self.resource_slots, without_reviews, scratch_ready = capacity(self.base,trial_review.occupied(db),envelope=True)
+        if self.journal:
+            disk=max(0,(shutil.disk_usage(self.base).free-result_journal.RESERVE-result_journal.MAX_RECORD)//memory.MEMORY_BUDGET)
+            self.resource_slots=min(self.resource_slots,disk)
+            without_reviews=min(without_reviews,disk)
+            scratch_ready=scratch_ready and disk>0
         self.admission_observed = True
         allowed = min(free,self.resource_slots-len(active))
         # Reviews may have reserved RAM that an eligible scientific cohort

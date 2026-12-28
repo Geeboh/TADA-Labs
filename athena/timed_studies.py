@@ -59,6 +59,10 @@ def recover(base,job):
 
 
 def outcome(job,row):
+    if (row.get("claim")!=job["id"] or row.get("topic")!=job["topic"]
+            or row.get("revision")!=job["revision"] or row.get("id")!=f'study-{job["stamp"]}'
+            or (job["kind"]=="storage" and row.get("mode")!=job["params"]["mode"])):
+        raise ValueError("Timed comparison claim mismatch")
     decision = KINDS[job["kind"]].compare(job["topic"],row["arms"])
     if "gain" not in decision or decision!=row["decision"]:
         raise ValueError("Timed comparison incomplete or unsupported")

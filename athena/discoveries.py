@@ -143,7 +143,7 @@ def trial(record):
     return _html(title, body, False, widget.SCRIPT, widget.CSS, archived=True)
 
 
-def build(records, *, public=False, leads=()):
+def build(records, *, public=False, leads=(), studies=()):
     """Each selected finding has exactly one card and one experiment."""
     files, cards, register = {}, [], []
     for record in records:
@@ -179,6 +179,38 @@ Evidence {escape(record['digest'])}</p></details></article>"""
         summary.update(page=link, parent=None, assigned=[], title=title,
                        result={k: result[k] for k in doc.RESULT_FIELDS if k in result})
         register.append(summary)
+    # Study observations are a distinctly labelled local collection. Never
+    # route them through accepted trial publication or trial replay commands.
+    if public and studies:
+        raise ValueError("Synthetic study library is local only")
+    for finding in studies:
+        title=escape(finding["title"])
+        link=finding["page"]
+        if link in files or not re.fullmatch(r"q-[a-f0-9]{20}\.html",link):
+            raise ValueError("Invalid study discovery page")
+        metric=escape(finding["objective"])
+        headline=f'{finding["mean_directional_effect"]:.0%} directional effect'
+        cards.insert(0,f'<a class="card" href="{link}"><div class="tag">Preliminary synthetic study</div>'
+            f'<h2>{title}</h2><div class="stat">{headline}</div>'
+            f'<p>{finding["n"]} distinct conditions · {metric}</p><span class="open">See measured evidence →</span></a>')
+        rows=[]
+        for sample in finding["samples"]:
+            a,b=sample["control"],sample["candidate"]
+            comparison="Supports dominant direction" if sample["agrees"] else "Counterexample or tie"
+            rows.append(f'<tr><td>{sample["size"]} B / stress {sample["stress"]}</td>'
+                f'<td>{escape(str(sample["a"]))}: {a[finding["objective"]]}</td>'
+                f'<td>{escape(str(sample["b"]))}: {b[finding["objective"]]}</td>'
+                f'<td>{comparison}<br>{escape(sample["report"])} · {escape(sample["id"])}</td></tr>')
+        body=f"""<article><div class="tag">Preliminary synthetic study · Not independently accepted</div>
+<h1>{title}</h1><p class="lede">{headline} on {metric} across {finding["n"]} distinct ledger-recorded conditions.
+{finding["agreement"]} observations align in the dominant direction; {finding["counterexamples"]} oppose it.
+{finding["observed_tradeoffs"]} show a cost increase in another measured objective.</p>
+<h2>Recomputed representative measurements</h2><div style="overflow:auto"><table>
+<thead><tr><th>Input size / stress</th><th>Arm A</th><th>Arm B</th><th>Evidence</th></tr></thead>
+<tbody>{''.join(rows)}</tbody></table></div>
+<p class="scope"><strong>Boundary</strong> · Synthetic matched comparisons only; the table independently recomputes a bounded representative sample, not every ledger observation. This is not a universal rule,
+real-corpus qualification, timing win, independent acceptance or production recommendation.</p></article>"""
+        files[link]=_html(title,body,False)
     intro = ("These examples passed replay and await independent review." if public else
              "Open a finding to try it, see why it happens and learn where it stops holding.")
     if not cards:
@@ -200,5 +232,5 @@ Evidence {escape(record['digest'])}</p></details></article>"""
 <p><a href="{ORIGINAL}" rel="noreferrer">Browse the original discoveries →</a></p></section>"""
     files["index.html"] = _html("Discovery library", index, public)
     files["register.json"] = (research.dump(dict(schema="athena-register/1", reviewed_only=False,
-                                                    records=register)) + "\n").encode()
+                                                    records=register,**({"study_findings":list(studies)} if studies else {}))) + "\n").encode()
     return files

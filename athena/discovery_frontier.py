@@ -5,6 +5,7 @@ counterexamples. A persistent cursor supplies exploration even when every
 prior question has a measured answer. Evidence-directed leads get a share.
 """
 import json
+import math
 import time
 
 from . import discovery as d, research, resilience, workspace as w
@@ -30,6 +31,18 @@ CREATE TABLE IF NOT EXISTS discovery_scan(
 CREATE TABLE IF NOT EXISTS discovery_leads(
     signature TEXT PRIMARY KEY, recipe TEXT NOT NULL, motive TEXT NOT NULL,
     sources TEXT NOT NULL, parent TEXT REFERENCES research_jobs(id));
+CREATE TABLE IF NOT EXISTS discovery_merit(
+    group_key TEXT PRIMARY KEY, label TEXT NOT NULL, n INTEGER NOT NULL,
+    signed_sum REAL NOT NULL, wins INTEGER NOT NULL, losses INTEGER NOT NULL, tradeoffs INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS discovery_merit_sources(
+    job TEXT PRIMARY KEY REFERENCES research_jobs(id), condition TEXT UNIQUE NOT NULL,
+    group_key TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS discovery_merit_group ON discovery_merit_sources(group_key);
+CREATE TABLE IF NOT EXISTS discovery_merit_cursor(id INTEGER PRIMARY KEY CHECK(id=1), pos INTEGER NOT NULL);
+INSERT OR IGNORE INTO discovery_merit_cursor VALUES(1,0);
+CREATE TABLE IF NOT EXISTS discovery_dispatch_credit(
+    revision TEXT PRIMARY KEY, credit REAL NOT NULL DEFAULT 0);
+
 """
 # No lifetime cap: this is a per-refill work budget, and systematic exploration
 # stops only after all grammar combinations under the wire/domain limits.
@@ -75,6 +88,65 @@ def _lead(db,p,motive,sources,parent):
                    (key,json.dumps(p,sort_keys=True),motive,json.dumps(sources),parent))
 
 
+def merit_group(p):
+    """Orientation-independent family/objective/representation pair."""
+    # Matched block sizes permit replication over differing block scales;
+    # unequal block sizes retain the exact two burdens as part of the group.
+    a,b=(d.digest(d.semantic(p[k])[1:] if p["a"][0]==p["b"][0]
+                 else d.semantic(p[k])) for k in ("a","b"))
+    return d.digest([PROFILE,p["family"],p["objective"],*sorted((a,b))]), 1 if a<b else -1
+
+
+def record_merit(db,job,control,candidate):
+    """Only called for replay-checked stored synthetic measurements."""
+    p=job["params"]
+    if (set(control)!=set(d.OBJECTIVES) or set(candidate)!=set(d.OBJECTIVES)
+            or any(type(v) is not int or not 0<=v<1<<24 for v in (*control.values(),*candidate.values()))):
+        return
+    condition=signature(p)
+    group,direction=merit_group(p)
+    metric=p["objective"]
+    a,b=control[metric],candidate[metric]
+    signed=direction*(a-b)/max(1,a,b)
+    winner,loser=(candidate,control) if b<a else (control,candidate)
+    tradeoffs=int(any(winner[k]>loser[k] for k in d.OBJECTIVES if k!=metric)) if a!=b else 0
+    if not db.execute("INSERT OR IGNORE INTO discovery_merit_sources VALUES(?,?,?)",(job["id"],condition,group)).rowcount:
+        return
+    label=p["family"]+" · "+metric+" · "+" + ".join(p["a"][1] or ["identity"])+" vs "+" + ".join(p["b"][1] or ["identity"])
+    db.execute("""INSERT INTO discovery_merit VALUES(?,?,1,?,?,?,?)
+        ON CONFLICT(group_key) DO UPDATE SET n=n+1,signed_sum=signed_sum+excluded.signed_sum,
+        wins=wins+excluded.wins,losses=losses+excluded.losses,tradeoffs=tradeoffs+excluded.tradeoffs""",
+        (group,label,signed,int(signed>0),int(signed<0),tradeoffs))
+    # Independently vary input extent and stress, retaining exact recipe and
+    # evidence identity. Never create a paid or previously denied deep dive.
+    if a!=b and abs(signed)>=.05:
+        size=p["size"]
+        for extent in (size*2,size//2):
+            if extent in d.SIZES and max(p["a"][0],p["b"][0])<=extent:
+                child=d.recipe(p["family"],extent,p["stress"],metric,p["a"],p["b"])
+                _lead(db,child,"Scale independently measured effect",[dict(source(job),values=[a,b])],job["id"])
+
+
+# This score is a bounded screening heuristic, not scientific confidence.
+# Replication raises a score; contradictory directions and tradeoffs lower it.
+MERIT_SCORE="abs(m.signed_sum)/(m.n+2.0)*(1.0-0.5*m.tradeoffs/m.n)"
+
+
+def backfill_merit(db):
+    """Recover retained discovery evidence without an unbounded history scan."""
+    pos=db.execute("SELECT pos FROM discovery_merit_cursor WHERE id=1").fetchone()[0]
+    sql="""SELECT m.rowid seq,m.control,m.candidate,j.* FROM discovery_measurements m
+           JOIN research_jobs j ON j.id=m.job WHERE j.state='done' AND j.report=m.report"""
+    rows=db.execute(sql+" AND m.rowid>? ORDER BY m.rowid LIMIT 128",(pos,)).fetchall()
+    # The first pass also picks up the latest observations immediately.
+    recent=db.execute(sql+" ORDER BY m.rowid DESC LIMIT 128").fetchall() if pos==0 else []
+    from . import work_queue as q
+    for row in recent+rows:
+        record_merit(db,q.unpack(row),json.loads(row["control"]),json.loads(row["candidate"]))
+    if rows:
+        db.execute("UPDATE discovery_merit_cursor SET pos=? WHERE id=1",(rows[-1]["seq"],))
+
+
 def learn(db,job,row,decision):
     """Called inside the same transaction as verified result acceptance."""
     if job["topic"]!=d.TOPIC:
@@ -82,6 +154,7 @@ def learn(db,job,row,decision):
     p=job["params"]
     db.execute("INSERT INTO discovery_measurements VALUES(?,?,?,?)",
                (job["id"],row["id"],json.dumps(row["arms"][0]["values"]),json.dumps(row["arms"][1]["values"])))
+    record_merit(db,dict(job,report=row["id"]),row["arms"][0]["values"],row["arms"][1]["values"])
     receipt=dict(source(job),report=row["id"] if row else job.get("report"),values=decision["values"])
     for motive,candidate in d.proposals(p,decision,row["arms"]):
         _lead(db,candidate,motive,[receipt],job["id"])
@@ -243,9 +316,23 @@ def refill(db,slots,pins):
             old_result=q.unpack(old_result)
             learn_original(db,old_result,[old_result["a"],old_result["b"]],old_result["report"])
         _cross_labs(db)
+        backfill_merit(db)
         # Reserve at least half of each replenishment for independent grammar
         # exploration, even if a successful lineage has a large backlog.
-        leads=db.execute("SELECT * FROM discovery_leads ORDER BY rowid LIMIT ?",(max(0,(target-queued)//2),)).fetchall()
+        budget=max(0,(target-queued)//2)
+        # Preserve FIFO passage for unscored, negative and counterexample
+        # leads; spend the other portion on measured promise.
+        ranked=db.execute("""SELECT l.*,"""+MERIT_SCORE+""" score FROM discovery_leads l
+            JOIN discovery_merit_sources s ON s.job=l.parent
+            JOIN discovery_merit m ON m.group_key=s.group_key ORDER BY score DESC,l.rowid LIMIT ?""",
+            (budget,)).fetchall()
+        strength=ranked[0]["score"] if ranked else 0
+        priority=min(len(ranked),max(0,int(budget*min(.75,strength*3))))
+        leads=list(ranked[:priority])
+        ids=[row["signature"] for row in leads]
+        leads+=db.execute("""SELECT * FROM discovery_leads WHERE signature NOT IN
+                      (SELECT value FROM json_each(?)) ORDER BY rowid LIMIT ?""",
+                      (json.dumps(ids),budget-len(leads))).fetchall()
         for lead in leads:
             parent=dict(db.execute("SELECT * FROM research_jobs WHERE id=?",(lead["parent"],)).fetchone()) if lead["parent"] else None
             queued+=_add(db,json.loads(lead["recipe"]),lead["motive"],json.loads(lead["sources"]),parent)
@@ -275,4 +362,71 @@ def status(db):
     if not row:
         return {}
     return dict(row,generated=db.execute("SELECT count(*) FROM discovery_questions WHERE profile=?",(PROFILE,)).fetchone()[0],
-                leads=db.execute("SELECT count(*) FROM discovery_leads").fetchone()[0])
+                leads=db.execute("SELECT count(*) FROM discovery_leads").fetchone()[0],
+                promising=[dict(r) for r in db.execute("SELECT label,n,wins,losses,tradeoffs,"+MERIT_SCORE+
+                  " score FROM discovery_merit m WHERE n>=1 ORDER BY score DESC,group_key LIMIT 8")]
+                if db.execute("SELECT 1 FROM sqlite_master WHERE name='discovery_merit'").fetchone() else [])
+
+
+def library_selection(db):
+    """Only distinct repeated substantial directional observations are candidates."""
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name='discovery_merit'").fetchone():
+        return []
+    return [tuple(row) for row in db.execute("""SELECT group_key,n,signed_sum,wins,losses,tradeoffs
+        FROM discovery_merit m WHERE n>=2 AND abs(signed_sum)/n>=.2
+        ORDER BY """+MERIT_SCORE+" DESC,group_key LIMIT 8")]
+
+
+def library_findings(db):
+    """Local preliminary study findings; remeasure representative witnesses.
+
+    Never put these into the accepted trial register or public export. The
+    score/threshold selects reading material, not universal mathematical laws.
+    """
+    from . import work_queue as q
+    findings=[]
+    for group,n,total,wins,losses,tradeoffs in library_selection(db):
+        samples=[]
+        seen=set()
+        # Independently reconstruct a bounded set of recent, distinct inputs.
+        rows=db.execute("""SELECT j.*,m.control,m.candidate,s.condition FROM discovery_merit_sources s
+            JOIN research_jobs j ON j.id=s.job JOIN discovery_measurements m ON m.job=s.job
+            WHERE s.group_key=? AND j.state='done' AND j.report=m.report
+            ORDER BY j.finished DESC,j.id LIMIT 8""",(group,)).fetchall()
+        for row in rows:
+            try:
+                job=q.unpack(row)
+                p=d.validate(job["params"])
+                condition=signature(p)
+                if condition!=row["condition"] or condition in seen:
+                    continue
+                a,b=json.loads(row["control"]),json.loads(row["candidate"])
+                expected_a,ok_a,_=d.measure(p,"A")
+                expected_b,ok_b,_=d.measure(p,"B")
+                if not (ok_a and ok_b and a==expected_a and b==expected_b and merit_group(p)[0]==group):
+                    continue
+                x,y=a[p["objective"]],b[p["objective"]]
+                direction=merit_group(p)[1]*(x-y)/max(1,x,y)
+                seen.add(condition)
+                samples.append(dict(id=job["id"],report=job["report"],revision=job["revision"],
+                    family=p["family"],objective=p["objective"],size=p["size"],stress=p["stress"],
+                    a=p["a"],b=p["b"],control=a,candidate=b,agrees=direction*total>0))
+            except (ValueError,KeyError,TypeError,OverflowError,ArithmeticError,IndexError,RecursionError):
+                continue
+        agreeing=[s for s in samples if s["agrees"] and
+                  abs(s["control"][s["objective"]]-s["candidate"][s["objective"]])/
+                  max(1,s["control"][s["objective"]],s["candidate"][s["objective"]])>=.2]
+        if len(agreeing)<2:
+            continue
+        sample=agreeing[0]
+        metric=sample["objective"]
+        winner=sample["b"] if sample["candidate"][metric]<sample["control"][metric] else sample["a"]
+        loser=sample["a"] if winner==sample["b"] else sample["b"]
+        def name(spec):
+            return " + ".join({"xor":"XOR","planes":"bit-plane transformation"}.get(op,op) for op in spec[1]) or "identity"
+        title=sample["family"].capitalize()+" "+name(winner)+" versus "+name(loser)
+        findings.append(dict(id=group,title=title,page="q-"+group[:20]+".html",status="Preliminary synthetic study",
+            objective=metric,n=n,agreement=wins if total>0 else losses,counterexamples=losses if total>0 else wins,
+            observed_tradeoffs=tradeoffs,mean_directional_effect=abs(total)/n,
+            samples=samples))
+    return findings

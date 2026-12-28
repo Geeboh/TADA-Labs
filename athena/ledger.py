@@ -43,6 +43,7 @@ INSERT OR IGNORE INTO editorial VALUES(1,0);
 CREATE TRIGGER IF NOT EXISTS new_results AFTER UPDATE OF result,review ON trials
 BEGIN UPDATE editorial SET generation=generation+1; END;
 CREATE TABLE IF NOT EXISTS events (time REAL, message TEXT);
+CREATE TABLE IF NOT EXISTS projected_receipts (key TEXT PRIMARY KEY, sha256 TEXT NOT NULL);
 """
 
 
@@ -281,8 +282,7 @@ def claim(db, allowed, plan=None, *, report_wait=False):
             return dict(trial, revision=spec["revision"], seconds=cfg["seconds"], cost=cost, **payload)
 
 
-@resilience.transaction
-def finish(db, job, result):
+def validate_result(db, job, result):
     if (not isinstance(result, dict) or not {"lab", "case", "outcome", "measurements", "question",
             "finding", "next", "recipient", "cases"}.issubset(result)
             or (job["lab"], job["number"]) != (result["lab"], result["case"])):
@@ -296,33 +296,45 @@ def finish(db, job, result):
     elif generated:
         # Replay outside the write transaction. Only the director can commit results.
         frontier.check(db, job["lab"], job["number"], result)
+    return generated, derived
+
+
+def apply_result(db, job, result, validated):
+    """Apply a validated result within the caller's durable transaction."""
+    generated, derived = validated
+    digest = r.digest(result)
+    updated = db.execute("""UPDATE trials SET state='done',result=?,digest=?,finished=?
+                          WHERE id=? AND state='running'""",
+                         (r.dump(result), digest, time.time(), job["id"]))
+    if updated.rowcount != 1:
+        raise ValueError("unclaimed result")
+    reflection.success(db, job["lab"], job["id"])
+    exchange.observe(db, job['id'], result)
+    rules.observe(db, job["id"], result, digest)
+    if derived:
+        children = []
+        for number in result["next"]:
+            child = propose(db, job["lab"], number, job["id"], "Vary one layout condition.", 2)
+            if child:
+                children.append(child)
+                break
+    elif generated:
+        children = frontier.incorporate(db, job, result)
+    else:
+        children = assign(db, job["id"], result)
+        trends.reconsider(db, propose, job["id"], job["lab"], job["number"])
+        if job["lab"] in LABS and job["number"] >= r.s.COUNT:
+            incubate(db, job["lab"])
+    event(db, f"{job['id']} · {result['outcome']} · " +
+          ("assigned " + ", ".join(children) if children else "no new neighbours"))
+
+
+@resilience.transaction
+def finish(db, job, result):
+    validated = validate_result(db, job, result)
     with db:
         db.execute("BEGIN IMMEDIATE")
-        digest = r.digest(result)
-        updated = db.execute("""UPDATE trials SET state='done',result=?,digest=?,finished=?
-                              WHERE id=? AND state='running'""",
-                             (r.dump(result), digest, time.time(), job["id"]))
-        if updated.rowcount != 1:
-            raise ValueError("unclaimed result")
-        reflection.success(db, job["lab"], job["id"])
-        exchange.observe(db, job['id'], result)
-        rules.observe(db, job["id"], result, digest)
-        if derived:
-            children = []
-            for number in result["next"]:
-                child = propose(db, job["lab"], number, job["id"], "Vary one layout condition.", 2)
-                if child:
-                    children.append(child)
-                    break
-        elif generated:
-            children = frontier.incorporate(db, job, result)
-        else:
-            children = assign(db, job["id"], result)
-            trends.reconsider(db, propose, job["id"], job["lab"], job["number"])
-            if job["lab"] in LABS and job["number"] >= r.s.COUNT:
-                incubate(db, job["lab"])
-        event(db, f"{job['id']} · {result['outcome']} · " +
-              ("assigned " + ", ".join(children) if children else "no new neighbours"))
+        apply_result(db, job, result, validated)
 
 
 @resilience.transaction

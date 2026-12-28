@@ -6,6 +6,8 @@ authoritative scheduler and verified evidence projection. A segment is retired
 only after FULL-synchronous projection, or an exact matching durable receipt.
 """
 from hashlib import sha256
+from contextlib import closing
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -14,6 +16,7 @@ import shutil
 import sqlite3
 import stat
 import tempfile
+import time
 
 from . import instrument, research, workspace
 
@@ -21,10 +24,17 @@ PARTITIONS = 48
 MAX_RECORD = 8 << 20
 # Leave room for all 64 executor threads to publish a maximum-sized receipt,
 # in addition to the existing director's 512 MiB free-space reserve.
-RESERVE = (512 << 20) + 64 * MAX_RECORD
+PUBLICATION_FLOOR = 512 << 20
+RESERVE = PUBLICATION_FLOOR + 64 * MAX_RECORD
 DIRECTORY = "result-journal-v1"
 FLAG = "ATHENA_RESULT_JOURNAL"
 NAME = re.compile(r"[0-9a-f]{64}\.json")
+
+
+
+def admission_ready(base):
+    # The journal keeps its aggregate 64-receipt reserve even at low occupancy.
+    return shutil.disk_usage(base).free >= RESERVE + MAX_RECORD
 
 
 class JournalError(RuntimeError):
@@ -107,7 +117,7 @@ class Journal:
                               sha256=digest(encode([1, key, body]))))
             if len(raw) > MAX_RECORD:
                 raise JournalError("Journal receipt exceeds bounded record size")
-            if shutil.disk_usage(self.base).free < RESERVE + len(raw):
+            if shutil.disk_usage(self.base).free < PUBLICATION_FLOOR + len(raw):
                 raise JournalError("Journal free-space reserve reached")
             fd, name = tempfile.mkstemp(prefix=".pending-", dir=path.parent)
             temporary = Path(name)
@@ -162,7 +172,7 @@ class Journal:
 
 def open_existing(base):
     root = Path(base) / DIRECTORY
-    enabled = os.environ.get(FLAG, "off")
+    enabled = os.environ.get(FLAG, "on")
     if enabled not in ("on", "off"):
         raise JournalError(f"{FLAG} must be on or off")
     # Even after disabling new writes, replay any pending prior receipts.
@@ -185,50 +195,195 @@ def publish(journal, job, engine, result):
         raise JournalError("Unacknowledged result publication") from exc
 
 
-@instrument.measured("Result journal projection")
-def project(journal, db, path, engine):
-    """Project one receipt, including the crash-after-SQL-commit case.
+def task_key(kind,job):
+    if kind=="trial":
+        return claim_key(job)
+    if kind=="study":
+        return f'study:{job["id"]}:{job["stamp"]}'
+    if kind=="review":
+        return f'review:{job["id"]}:{job["digest"]}:{job["policy"]}:{job["attempt"]}'
+    raise JournalError("Unknown result lane")
 
-    The caller exclusively owns the director. Keep the segment if SQL,
-    validation, or acknowledgement fails; never force or overwrite a claim.
-    """
-    from . import ledger
-    record = journal.read(path)
-    body = record["body"]
+
+@dataclass(frozen=True)
+class Prepared:
+    # In-memory capability supplied by the trusted local worker, never loaded
+    # from JSON. The projector compares the complete record digest.
+    path: Path
+    sha256: str
+    validation: object
+    finished: float
+
+
+@instrument.measured("Receipt validation")
+def prepare(journal, db, path, engine):
+    from . import ledger, work_queue, timed_studies, trial_review
+    record=journal.read(path)
+    body=record["body"]
+    kind=body.get("kind","trial")
+    job,result=body["job"],body["result"]
+    if (body["engine"]!=engine or body["runtime"]!=workspace.ROOT.name
+            or record["key"]!=task_key(kind,job)):
+        raise JournalError("Receipt belongs to another engine, runtime or claim")
+    return Prepared(path,record["sha256"],validate(db,kind,job,result),time.monotonic())
+
+
+@instrument.measured("Receipt replay verification")
+def validate(db,kind,job,result):
+    from . import ledger, work_queue, timed_studies, trial_review
+    if kind=="trial":
+        return ledger.validate_result(db,job,result)
+    if kind=="study":
+        return (work_queue.outcome if job["kind"]=="phase" else timed_studies.outcome)(job,result)
+    if kind=="review":
+        if (job["policy"]!=trial_review.POLICY or not isinstance(result,list) or len(result)!=2
+                or result[0] not in ("verified","escalated","superseded") or not isinstance(result[1],str)
+                or len(result[1])>400):
+            raise ValueError("Invalid META result")
+        return tuple(result)
+    raise JournalError("Unknown result lane")
+
+
+def stage(journal,kind,job,engine,result):
+    """Validate off the admission loop, then publish a bounded, durable receipt."""
+    if kind=="review":
+        result=list(result)
+    # Read-only connection: no schema operations or writer admission.
+    unavailable=None
     try:
-        job, result = body["job"], body["result"]
-        if (body["engine"] != engine or body["runtime"] != workspace.ROOT.name
-                or record["key"] != claim_key(job)):
-            raise JournalError("Receipt belongs to another engine, runtime or claim")
-        row = db.execute("SELECT state,attempts,revision,lab,number,digest,result FROM trials WHERE id=?",
+        with closing(sqlite3.connect((journal.base/"director.db").as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
+            db.row_factory=sqlite3.Row
+            validation=validate(db,kind,job,result)
+    except sqlite3.Error as exc:
+        # Preserve the completed computation for replay; never requeue a claim
+        # merely because the verifier's database read was unavailable.
+        unavailable=exc
+    if kind=="trial":
+        path=publish(journal,job,engine,result)
+    else:
+        path=journal.append(task_key(kind,job),dict(kind=kind,job=job,engine=engine,
+                            runtime=workspace.ROOT.name,result=result))
+    body=dict(job=job,engine=engine,runtime=workspace.ROOT.name,result=result)
+    if kind!="trial":
+        body["kind"]=kind
+    expected=digest(encode([1,task_key(kind,job),body]))
+    if journal.read(path)["sha256"]!=expected:
+        raise JournalError("Published result differs from validated result")
+    if unavailable is not None:
+        raise JournalError("Verification database unavailable; receipt retained for replay") from unavailable
+    return Prepared(path,expected,validation,time.monotonic())
+
+
+def perform_review(journal,base,job,engine):
+    from . import trial_review
+    result=trial_review.perform(base,job)
+    return stage(journal,"review",job,engine,result)
+
+
+def perform_study(journal,kind,base,job,lock,progress,session):
+    from . import research_worker,timed_studies
+    result=(research_worker.perform(base,job,lock,progress) if kind=="phase"
+            else timed_studies.perform(base,job,lock,progress,session))
+    return stage(journal,"study",job,workspace_engine(journal),result) if result is not None else None
+
+
+def workspace_engine(journal):
+    from . import research
+    return research.engine()
+
+
+def _apply(db,record,prepared,engine):
+    from . import ledger, work_queue, trial_review
+    body=record["body"]
+    kind=body.get("kind","trial")
+    job,result=body["job"],body["result"]
+    if (record["sha256"]!=prepared.sha256 or body["engine"]!=engine
+            or body["runtime"]!=workspace.ROOT.name or record["key"]!=task_key(kind,job)):
+        raise JournalError("Receipt changed or belongs to another claim")
+    key=record["key"]
+    ack=db.execute("SELECT sha256 FROM projected_receipts WHERE key=?",(key,)).fetchone()
+    if ack:
+        if ack[0]!=record["sha256"]:
+            raise JournalError("Conflicting projected receipt")
+        return
+    if kind=="trial":
+        row=db.execute("SELECT state,attempts,revision,lab,number,digest,result FROM trials WHERE id=?",
                          (job["id"],)).fetchone()
-        if (row is None or (row["attempts"], row["revision"], row["lab"], row["number"])
-                != (job["attempts"] + 1, job["revision"], job["lab"], job["number"])):
+        if (row is None or (row["attempts"],row["revision"],row["lab"],row["number"])
+                != (job["attempts"]+1,job["revision"],job["lab"],job["number"])):
             raise JournalError("Stale or unknown journal claim")
-        if db.execute("PRAGMA synchronous").fetchone()[0] < 2:
-            raise JournalError("Journal projection requires FULL SQLite synchronous mode")
-        if row["state"] == "running":
-            ledger.finish(db, job, result)
-        elif row["state"] == "done":
-            if row["digest"] != research.digest(result) or row["result"] != research.dump(result):
-                raise JournalError("Projected result does not match retained receipt")
-        else:
-            raise JournalError("Journal claim is no longer running or done")
-        # Re-read the authoritative committed receipt even after a fresh finish.
-        check = db.execute("SELECT state,digest,result FROM trials WHERE id=?", (job["id"],)).fetchone()
-        if tuple(check) != ("done", research.digest(result), research.dump(result)):
-            raise JournalError("Projection did not preserve exact evidence")
-    except (JournalError, sqlite3.Error):
+        if row["state"]=="running":
+            ledger.apply_result(db,job,result,prepared.validation)
+        elif row["state"]!="done" or (row["digest"],row["result"])!=(research.digest(result),research.dump(result)):
+            raise JournalError("Projected result does not match retained receipt")
+    elif kind=="study":
+        held=db.execute("SELECT * FROM research_jobs WHERE id=?",(job["id"],)).fetchone()
+        if held is None:
+            raise JournalError("Unknown study claim")
+        actual=work_queue.unpack(held)
+        immutable=("id","revision","kind","topic","programme","title","metric","question",
+                   "params","parent","depth","atlas","owner","state","attempts","stamp","lab_pin","started")
+        if actual["state"]!="running" or any(actual[k]!=job[k] for k in immutable):
+            raise JournalError("Study receipt differs from durable claim")
+        values,reason,children=prepared.validation
+        work_queue.apply_result(db,job,values,reason,children,result["id"],evidence=result)
+    elif kind=="review":
+        held=db.execute("""SELECT 1 FROM meta_trial_reviews WHERE trial=? AND digest=? AND policy=?
+               AND attempts=? AND state='running'""",(job["id"],job["digest"],job["policy"],job["attempt"])).fetchone()
+        if not held:
+            raise JournalError("Stale or unknown META claim")
+        trial_review.apply_result(db,job,*prepared.validation)
+    else:
+        raise JournalError("Unknown result lane")
+    db.execute("INSERT INTO projected_receipts VALUES(?,?)",(key,record["sha256"]))
+
+
+@instrument.measured("Result journal projection")
+def project_many(journal,db,receipts,engine):
+    """Validate outside the WAL writer lock; atomically project a bounded batch."""
+    if not receipts or len(receipts)>32:
+        raise JournalError("Invalid journal projection batch")
+    if db.execute("PRAGMA synchronous").fetchone()[0]<2:
+        raise JournalError("Journal projection requires FULL SQLite synchronous mode")
+    verified=[]
+    try:
+        for entry in receipts:
+            path=entry.path if isinstance(entry,Prepared) else entry
+            record=journal.read(path)
+            # A previous acknowledged commit is safe to retire without replaying
+            # a later state change. Never trust a persisted validation token.
+            ack=db.execute("SELECT sha256 FROM projected_receipts WHERE key=?",(record["key"],)).fetchone()
+            prepared=(entry if isinstance(entry,Prepared) else
+                      Prepared(path,record["sha256"],None,time.monotonic()) if ack else prepare(journal,db,path,engine))
+            verified.append((path,record,prepared))
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            for path,record,prepared in verified:
+                _apply(db,record,prepared,engine)
+    except (JournalError,sqlite3.Error):
         raise
     except Exception as exc:
         raise JournalError("Invalid journal claim or result; receipt retained") from exc
-    journal.retire(path, record)
+    for path,record,prepared in verified:
+        instrument.emit("Receipt projection wait",time.monotonic()-prepared.finished)
+        journal.retire(path,record)
 
 
-def replay(journal, db, engine):
-    """Must run before ledger.recover resets interrupted claims."""
-    count = 0
+def project(journal,db,path,engine):
+    project_many(journal,db,[path],engine)
+
+
+def replay(journal,db,engine):
+    """Project every acknowledged receipt before resetting interrupted claims."""
+    count=0
+    batch=[]
     for path in journal.pending():
-        project(journal, db, path, engine)
-        count += 1
+        batch.append(path)
+        if len(batch)==32:
+            project_many(journal,db,batch,engine)
+            count+=len(batch)
+            batch=[]
+    if batch:
+        project_many(journal,db,batch,engine)
+        count+=len(batch)
     return count

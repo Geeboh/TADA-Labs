@@ -190,12 +190,12 @@ def upgrade(base, session):
         try:
             phase("Starting verified release","Drain",sha)
             write(base,"engineering.activation",json.dumps(dict(revision=sha,time=time.time())))
-            app["switch"](link, target)
+            app["guarded_switch"](base,link,target)
             app["launch"](target.parent, base, address, supervised=True)
         except Exception:
             # Restore service before recording diagnostics, even on a full disk.
             if link.resolve() != current:
-                app["switch"](link, current)
+                app["guarded_switch"](base,link,current)
             app["launch"](current.parent, base, address, supervised=True)
             write(base, "updates.failed", sha)
             if not rollback:

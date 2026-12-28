@@ -126,11 +126,30 @@ def claim(db, capacity, pins, *, kind="phase"):
             return []
         paused = db.execute("SELECT paused FROM labs WHERE lab='FRA-01'").fetchone()[0]
         jobs = []
-        candidates = db.execute("""SELECT * FROM research_jobs WHERE revision=? AND state='queued'
-             AND kind=? AND (atlas=0 OR ?=0)
-             AND (owner IS NULL OR (owner='LAB-004' AND ?) OR (owner='LAB-005' AND ?))
-             ORDER BY rowid LIMIT ?""",
-             (w.ROOT.name,kind,paused,bool(pins.get("LAB-004")),bool(pins.get("LAB-005")),count)).fetchall()
+        eligible = """j.revision=? AND j.state='queued' AND j.kind=? AND (j.atlas=0 OR ?=0)
+             AND (j.owner IS NULL OR (j.owner='LAB-004' AND ?) OR (j.owner='LAB-005' AND ?))"""
+        args=(w.ROOT.name,kind,paused,bool(pins.get("LAB-004")),bool(pins.get("LAB-005")))
+        # Accumulate fractional priority credit across small admissions.
+        # At most half of admissions over time can jump the FIFO, even if
+        # most replacement opportunities are individual slots.
+        candidates=[]
+        if kind=="phase":
+            ranked=db.execute("SELECT j.*,"+discovery_frontier.MERIT_SCORE+""" AS merit_score
+                FROM research_jobs j JOIN discovery_merit_sources s ON s.job=j.parent
+                JOIN discovery_merit m ON m.group_key=s.group_key WHERE """+eligible+"""
+                AND j.topic=? AND m.signed_sum<>0 ORDER BY merit_score DESC,j.rowid LIMIT ?""",
+                (*args,discovery.TOPIC,count)).fetchall()
+            if ranked:
+                db.execute("INSERT OR IGNORE INTO discovery_dispatch_credit(revision) VALUES(?)",(w.ROOT.name,))
+                credit=db.execute("SELECT credit FROM discovery_dispatch_credit WHERE revision=?",(w.ROOT.name,)).fetchone()[0]
+                credit+=count*.5*min(1,ranked[0]["merit_score"]*4)
+                share=min(len(ranked),count,int(credit))
+                candidates=list(ranked[:share])
+                db.execute("UPDATE discovery_dispatch_credit SET credit=? WHERE revision=?",
+                           (min(0.999999,credit-share),w.ROOT.name))
+        candidates+=db.execute("SELECT j.* FROM research_jobs j WHERE "+eligible+
+            " AND j.id NOT IN (SELECT value FROM json_each(?)) ORDER BY j.rowid LIMIT ?",
+            (*args,json.dumps([row["id"] for row in candidates]),count-len(candidates))).fetchall()
         if not candidates:
             return []
         # Wall time can move backwards. Keep durable report filenames unique.
@@ -174,23 +193,27 @@ def finish(db, job, values, reason, children, report=None, *, failed=False, retr
     """One commit links each measured outcome to its novel children, losses included."""
     with db:
         db.execute("BEGIN IMMEDIATE")
-        state = "queued" if retry and job["attempts"]<ATTEMPTS else "failed" if failed else "done"
-        updated = db.execute("""UPDATE research_jobs SET state=?, finished=?,reason=?,a=?,b=?,
-               step=CASE WHEN ?='done' THEN 4 ELSE step END,report=?
-               WHERE id=? AND state='running' AND stamp=? AND revision=?""",
-               (state,time.time(),reason[:300],*(values or [None,None]),state,report,job["id"],job["stamp"],job["revision"]))
-        if updated.rowcount!=1:
-            raise ValueError("Duplicate or stale research receipt")
-        if state!="done":
-            return state
-        for params in children:
-            add(db,job["topic"],params,job)
-        if evidence and job["topic"]==discovery.TOPIC:
-            discovery_frontier.learn(db,job,evidence,evidence["decision"])
-        elif job["kind"]=="phase":
-            discovery_frontier.learn_original(db,job,values,report)
-        return state
+        return apply_result(db,job,values,reason,children,report,failed=failed,retry=retry,evidence=evidence)
 
+
+def apply_result(db, job, values, reason, children, report=None, *, failed=False, retry=False, evidence=None):
+    """Apply a comparison and all its derived evidence in one transaction."""
+    state = "queued" if retry and job["attempts"]<ATTEMPTS else "failed" if failed else "done"
+    updated = db.execute("""UPDATE research_jobs SET state=?, finished=?,reason=?,a=?,b=?,
+           step=CASE WHEN ?='done' THEN 4 ELSE step END,report=?
+           WHERE id=? AND state='running' AND stamp=? AND revision=?""",
+           (state,time.time(),reason[:300],*(values or [None,None]),state,report,job["id"],job["stamp"],job["revision"]))
+    if updated.rowcount!=1:
+        raise ValueError("Duplicate or stale research receipt")
+    if state!="done":
+        return state
+    for params in children:
+        add(db,job["topic"],params,job)
+    if evidence and job["topic"]==discovery.TOPIC:
+        discovery_frontier.learn(db,job,evidence,evidence["decision"])
+    elif job["kind"]=="phase":
+        discovery_frontier.learn_original(db,job,values,report)
+    return state
 
 @resilience.transaction
 def progress(db, changes, hold, *, sample=None):
@@ -260,6 +283,9 @@ def summary(db, *, details=True):
     used = data["running"] + trial_review.occupied(db) + db.execute("SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
     paused = db.execute("SELECT paused FROM labs WHERE lab='FRA-01'").fetchone()[0]
     fresh = sample and 0 <= time.time()-sample["time"] < 20
+    for job in data["active"]:
+        job["blocking_reason"] = ("Awaiting durable result projection" if fresh and job["id"] in sample.get("awaiting_commit_ids",[])
+                                  else "Executing or awaiting worker completion")
     for job in data["upcoming"]:
         if mode != "running":
             reason = "Director "+mode
@@ -275,6 +301,8 @@ def summary(db, *, details=True):
             reason = "Timing isolation: waiting for structural cohort and measured duty budget"
         elif fresh and data["hold"]:
             reason = data["hold"]
+        elif fresh and sample.get("awaiting_commit_slots",0):
+            reason = "Completed workers awaiting durable result projection"
         elif not fresh:
             reason = "Admission sample unavailable or stale"
         else:

@@ -347,3 +347,19 @@ class Throughput:
 
     def timing_due(self, admitted, wave, eligible):
         return not eligible or (admitted >= wave and self.credit <= 0)
+
+
+class ProjectionBudget:
+    """Adjust the short projection batch to observed end-to-end latency.
+
+    A batch is not a new worker pool or permission to exceed shared slots.
+    Slow disk/SQLite commits shrink the batch; fast commits grow it.
+    """
+    def __init__(self):
+        self.limit=8
+
+    def observe(self, elapsed, committed):
+        if elapsed>.15:
+            self.limit=max(1,self.limit//2)
+        elif elapsed<.05 and committed>=self.limit:
+            self.limit=min(32,self.limit*2)
