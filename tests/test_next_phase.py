@@ -56,13 +56,13 @@ class NextPhase(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             base=Path(temp)
             folder=w.private(base,"next-phase-research")
-            self.assertEqual(n.due(base,1000),"data-batch-recovery")
+            self.assertEqual(n.due(base,1000),"data-journal-isolation")
             arms=[n.probe("exact-reuse",a) for a in "ABBA"]
             record=dict(id="study-1",topic="exact-reuse",time=1000,revision=w.ROOT.name,
                         arms=arms,decision=n.compare("exact-reuse",arms))
             _save_json(folder,"study-1.json",record)
             self.assertIsNone(n.due(base,1100))
-            self.assertEqual(n.due(base,1301),"data-batch-recovery")
+            self.assertEqual(n.due(base,1301),"data-journal-isolation")
             with patch.object(n.time,"time",return_value=1301):
                 self.assertEqual(n.evidence(base)[0]["evidence_id"],"study-1")
             record["decision"]["gain"]=1

@@ -67,7 +67,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(studies["hold"], "Director stopped")
         self.assertEqual(len(studies["atlas"]), 40)
         self.assertEqual(studies["atlas"][0]["topic"], "BIT-02")
-        self.assertEqual(studies["next_topic"], "data-batch-recovery")
+        self.assertEqual(studies["next_topic"], "data-journal-isolation")
         self.assertNotIn("arms", studies)
         self.assertEqual(before["labs"], json.loads(self.request("/api/status"))["labs"])
         self.post({"mode": "running"})

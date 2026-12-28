@@ -40,7 +40,7 @@ class StudyOverviewTests(unittest.TestCase):
                               (OSError("/private/path"), "unavailable")]:
             self.resources.side_effect = failure
             snap = view.overview(self.base)
-            self.assertEqual(snap["next_topic"], "data-batch-recovery")
+            self.assertEqual(snap["next_topic"], "data-journal-isolation")
             self.assertEqual(snap["next_title"], n.TOPICS[snap["next_topic"]][1])
             self.assertEqual(snap["wait_seconds"], 0)
             self.assertEqual(len(snap["atlas"]), 40)
@@ -54,6 +54,7 @@ class StudyOverviewTests(unittest.TestCase):
         self.record("BIT-02", 1.1, revision="other")
         self.record("data-index-recovery", 316)
         self.record("data-batch-recovery", 617)
+        self.record("data-journal-isolation", 918)
         snap = view.overview(self.base)
         self.assertEqual(snap["next_topic"], "BIT-02")
         self.assertEqual(snap["wait_seconds"], 0)

@@ -51,7 +51,7 @@ class UroProtocol(unittest.TestCase):
             base = Path(temp)
             start = time.time()-2000
             folder = n.w.private(base, "next-phase-research")
-            for i, key in enumerate(("data-batch-recovery","data-index-recovery","BIT-02","exact-reuse")):
+            for i, key in enumerate(("data-journal-isolation","data-batch-recovery","data-index-recovery","BIT-02","exact-reuse")):
                 now = start + i*330
                 self.assertEqual(n.due(base,now),key)
                 row = dict(revision=n.w.ROOT.name, topic=key, time=now, arms=[], decision={})
