@@ -57,6 +57,9 @@ class Research(ExitStack):
         self.native_projector = None
         self.maintenance_pool = None
         self.refill_task = None
+        self.history_task = None
+        self.next_history = 0
+        self.publication_active = False
 
     def recover(self, db):
         for job in queue.running(db):
@@ -252,7 +255,33 @@ class Research(ExitStack):
         from . import ledger
         with closing(ledger.connect(self.base,timeout=.15)) as db:
             db.admission_seconds=.15
-            discovery_frontier.refill(db,slots,pins)
+            discovery_frontier.refill(db,slots,pins,history=False)
+
+    def learn_history(self):
+        from . import ledger
+        with closing(ledger.connect(self.base,timeout=.15)) as db:
+            db.admission_seconds=.15
+            discovery_frontier.history_step(db)
+
+    def history_tick(self,pool,mode,running):
+        if self.refill_task is not None and self.refill_task.done():
+            task,self.refill_task=self.refill_task,None
+            try:
+                task.result()
+            except Exception as exc:
+                resilience.diagnostic(self.base,"Discovery reservoir",exc)
+        if self.history_task is not None and self.history_task.done():
+            task,self.history_task=self.history_task,None
+            try:
+                task.result()
+            except Exception as exc:
+                resilience.diagnostic(self.base,"Historical scientific learning",exc)
+        if (mode!="running" or self.history_task is not None or self.refill_task is not None
+                or self.review_drain or any(j.get("kind") in ("storage","memory") for j in running.values())
+                or time.monotonic()<self.next_history):
+            return
+        self.next_history=time.monotonic()+5
+        self.history_task=pool.submit(self.learn_history)
 
     @instrument.measured("Research admission")
     def fill(self, db, workers, running, slots, *, share=False):
@@ -303,7 +332,7 @@ class Research(ExitStack):
             except Exception as exc:
                 resilience.diagnostic(self.base,"Discovery reservoir",exc)
         if queued_phase < 2*slots and self.maintenance_pool is None:
-            discovery_frontier.refill(db,slots,pins)
+            discovery_frontier.refill(db,slots,pins,history=False)
         pending = dict(db.execute("""SELECT kind,count(*) FROM research_jobs WHERE
                         revision=? AND state='queued' GROUP BY kind""",(w.ROOT.name,)))
         # Never replenish indefinitely in front of a due timing request.
@@ -313,7 +342,7 @@ class Research(ExitStack):
             (not self.storage_deferred or self._storage_ready(db,now)))))
         timing_due=timing_waiting and self.throughput.timing_due(self.admitted,self.WAVE,bool(queued_phase))
         if (queued_phase<2*slots and self.maintenance_pool is not None
-                and self.refill_task is None and not timing_due):
+                and self.refill_task is None and self.history_task is None and not timing_due):
             self.refill_task=self.maintenance_pool.submit(self.refill,slots,pins)
         if not pending:
             self.review_drain=False
@@ -374,7 +403,11 @@ class Research(ExitStack):
                     blocked.append(owner+" needs a verified worktree")
             self.hold = " · ".join(blocked)
         window=getattr(db,"execution_window",None)
-        if timed and (self.refill_task is not None or (window is not None and (window.pending or window.analysis))):
+        if timed and self.publication_active:
+            self.review_drain=True
+            self.hold="Timing isolation: waiting for public edition to finish"
+            return
+        if timed and (self.refill_task is not None or self.history_task is not None or (window is not None and (window.pending or window.analysis))):
             self.review_drain=True
             self.hold="Timing isolation: draining durable receipts before timing"
             return

@@ -201,6 +201,27 @@ class AutonomousReviewTests(TestCase):
         self.assertEqual(maintenance.calls,0)
         self.assertEqual([j["kind"] for j in running.values()],["memory"])
 
+    def test_publication_drains_before_isolated_timing(self):
+        coordinator=self.enterContext(dispatch.Research(self.base,"fixture"))
+        class Held:
+            def submit(self,*args): return Future()
+        coordinator.publication_active=True
+        with self.db:
+            self.db.execute("UPDATE labs SET paused=1 WHERE lab='FRA-01'")
+            work_queue.add(self.db,"fixture",{},kind="memory",
+                           spec=("MEMORY","Fixture timing","bytes","Fixture"))
+        running={}
+        with (patch.object(next_phase.q,"live",return_value=True),
+              patch.object(dispatch,"capacity",return_value=(64,64,True)),
+              patch.object(timed_studies,"enqueue")):
+            coordinator.fill(self.db,Held(),running,64)
+            self.assertFalse(running)
+            self.assertTrue(coordinator.review_drain)
+            self.assertIn("public edition",coordinator.hold)
+            coordinator.publication_active=False
+            coordinator.fill(self.db,Held(),running,64)
+            self.assertEqual([j["kind"] for j in running.values()],["memory"])
+
     def test_protocol_change_and_reactivated_digest_do_not_reuse_receipt(self):
         identity=self.finish("LAB-001",research.sweep(2,0))
         job=meta.claim(self.db,16)[0]

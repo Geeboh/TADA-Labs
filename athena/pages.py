@@ -19,6 +19,7 @@ REMOTE = "refs/remotes/origin/gh-pages"
 BEGIN, END = b"<!-- ATHENA start -->", b"<!-- ATHENA end -->"
 REVIEW = "athena/reviewed/"
 DRAFT = "athena/preliminary/"
+STUDIES = "athena/studies/"
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS publication_session (
     id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER);
@@ -48,7 +49,7 @@ def due(db):
     return state["enabled"] and time.time() >= state["checked"] + INTERVAL
 
 
-def link(source, stamp, reviewed, preliminary=0):
+def link(source, stamp, reviewed, preliminary=0, studies=0):
     """Keep the original FRA-01 controls, links, evidence and markup intact."""
     if source.count(BEGIN) != source.count(END) or source.count(BEGIN) > 1:
         raise ValueError("invalid publication markers")
@@ -67,6 +68,7 @@ def link(source, stamp, reviewed, preliminary=0):
            f'<a href="athena/index.html"><b>ATHENA activity →</b></a>'
            f'<a href="athena/preliminary/index.html">{preliminary} preliminary {label} →</a>'
            f'<a href="athena/reviewed/index.html">{reviewed} reviewed trials →</a>'
+           f'<a href="athena/studies/index.html">{studies} preliminary structural studies →</a>'
            f'<small>Updated {stamp[:10]} {stamp[11:16]} UTC</small></nav>').encode()
     return source[:split] + BEGIN + nav + END + source[split:]
 
@@ -80,7 +82,11 @@ def edition(db, prior, now):
     count = len(accepted)
     rolling = publications.preliminary(db, accepted)
     preliminary = len(json.loads(rolling["register.json"])["records"])
+    from . import discoveries, discovery_frontier
+    study_files=discoveries.public_studies(discovery_frontier.library_findings(db))
+    studies=len(json.loads(study_files["register.json"])["study_findings"])
     output = {REVIEW + k: v for k, v in files.items()}
+    output.update({STUDIES + k: v for k, v in study_files.items()})
     output.update({DRAFT + k: v for k, v in rolling.items()})
     if not set(previous) <= files.keys():
         raise ValueError("publication would drop prior reviewed files")
@@ -88,10 +94,10 @@ def edition(db, prior, now):
     def build(stamp):
         if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z", stamp):
             raise ValueError("invalid publication date")
-        record = dict(updated=stamp, reviewed=count, preliminary=preliminary, activity=stats)
+        record = dict(updated=stamp, reviewed=count, preliminary=preliminary, structural_studies=studies, activity=stats)
         return {**output, "athena/activity.json": (json.dumps(record, sort_keys=True) + "\n").encode(),
-                "athena/index.html": bulletin.render(stats, stamp, count, preliminary),
-                **{key: link(prior[key], stamp, count, preliminary) for key in ("index.html", "research.html")}}
+                "athena/index.html": bulletin.render(stats, stamp, count, preliminary, studies),
+                **{key: link(prior[key], stamp, count, preliminary, studies) for key in ("index.html", "research.html")}}
 
     if "athena/activity.json" in prior:
         last = build(json.loads(prior["athena/activity.json"])["updated"])
@@ -135,7 +141,7 @@ def checkout(base, parent):
 
 def owned(key):
     return key in ("index.html", "research.html", "athena/index.html", "athena/activity.json") or bool(
-        re.fullmatch(r"athena/(?:reviewed|preliminary)/(?:index[.]html|register[.]json|q-[a-f0-9]{20}[.]html)", key))
+        re.fullmatch(r"athena/(?:reviewed|preliminary|studies)/(?:index[.]html|register[.]json|q-[a-f0-9]{20}[.]html)", key))
 
 
 def read(tree):
@@ -154,8 +160,8 @@ def read(tree):
 def commit(tree, parent, prior, files):
     # A rejection, promotion or a more recent example retires its draft. Limit
     # deletions to generated question pages, and verify removals in the commit.
-    retired = {k for k in prior.keys() - files.keys() if k.startswith(DRAFT)}
-    if any(not re.fullmatch(r"athena/preliminary/q-[a-f0-9]{20}[.]html", k)
+    retired = {k for k in prior.keys() - files.keys() if k.startswith((DRAFT,STUDIES))}
+    if any(not re.fullmatch(r"athena/(?:preliminary|studies)/q-[a-f0-9]{20}[.]html", k)
            or publications.PRELIMINARY not in prior[k] for k in retired):
         raise ValueError("unexpected preliminary file")
     changes = sorted(retired | {k for k, v in files.items() if prior.get(k) != v})

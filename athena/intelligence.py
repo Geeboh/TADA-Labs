@@ -191,7 +191,9 @@ def _store(base, sample, departments, events, scan):
     if path.is_symlink():
         raise ValueError("Linked telemetry")
     now = sample["time"]
-    with closing(sqlite3.connect(path,timeout=.1)) as db, db:
+    with closing(sqlite3.connect(path,timeout=1)) as db, db:
+        if db.execute("PRAGMA journal_mode").fetchone()[0]!="wal":
+            db.execute("PRAGMA journal_mode=WAL")
         db.executescript("""
             CREATE TABLE IF NOT EXISTS measurements(time REAL, sample TEXT, departments TEXT);
             CREATE TABLE IF NOT EXISTS notices(time REAL, kind TEXT, detail TEXT);
@@ -309,6 +311,7 @@ class Observer:
         self.last_fault = {}
         self.recovered = {}
         self.generation = 0
+        self.pending_sample = None
 
     def fault(self, name, exc):
         # Only a discrete failure becomes an operational lesson. Keep sample data separate.
@@ -361,6 +364,9 @@ class Observer:
                 self.fault("META setup",exc)
 
     def sample(self, scan=None):
+        if self.pending_sample is not None:
+            _store(self.base,*self.pending_sample)
+            self.pending_sample=None
         start = time.thread_time()
         now = time.time()
         elapsed = max(.01,time.monotonic()-self.last)
@@ -410,7 +416,9 @@ class Observer:
                       projectionSlots=supervision.get("awaiting_commit_slots") if fresh else None,
                       throughput=round(sample["jobs"]*60/elapsed,2),
                       overhead=round((time.thread_time()-start)*1000,3))
-        _store(self.base,sample,parts,events,scan)
+        self.pending_sample=(sample,parts,events,scan)
+        _store(self.base,*self.pending_sample)
+        self.pending_sample=None
 
     def accept(self,task):
         self.plan = None

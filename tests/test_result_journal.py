@@ -67,7 +67,7 @@ class ResultJournalTests(unittest.TestCase):
     def test_crash_after_projection_before_ack_is_idempotent(self):
         db, job, result = self.claimed()
         path = j.publish(self.journal, job, research.engine(), result)
-        with patch.object(self.journal, "retire", side_effect=j.JournalError("crash window")):
+        with patch.object(self.journal, "retire_many", side_effect=j.JournalError("crash window")):
             with self.assertRaises(j.JournalError):
                 j.project(self.journal, db, path, research.engine())
         before = list(db.iterdump())
@@ -97,7 +97,7 @@ class ResultJournalTests(unittest.TestCase):
             analyze.assert_not_called()
             self.assertTrue(path.exists())
             self.assertEqual(db.execute("SELECT state FROM trials WHERE id=?",(job["id"],)).fetchone()[0],"done")
-            with patch.object(self.journal,"retire",side_effect=j.JournalError("crash")):
+            with patch.object(self.journal,"retire_many",side_effect=j.JournalError("crash")):
                 with self.assertRaises(j.JournalError):
                     j.replay(self.journal,db,research.engine())
             self.assertEqual(analyze.call_count,1)

@@ -3,7 +3,7 @@ from html import escape
 import re
 from urllib.parse import quote
 
-from . import documentation as doc, fieldwork, layout_graph, methods, playground, research, rules
+from . import documentation as doc, fieldwork, layout_graph, methods, playground, research, rules, explain
 
 ORIGINAL = "https://geeboh.github.io/TADA-Labs/"
 PRELIMINARY = '<span class="tag">Preliminary findings</span>'
@@ -84,22 +84,26 @@ def _story(record):
     n = rows[0]["width"]
     if len(rows) == 2:
         raw = rows[0]["raw"]
-        return ("One bit can erase the saving", f"{sizes[0]} B → {sizes[1]} B", "Predicted frame size",
-                f"A {n} × {n} tile took {raw} bytes to store directly. Prediction cut that to {sizes[0]}. "
-                f"Flipping just one bit in the last sample pushed it back to {sizes[1]} bytes.",
+        title = ("One bit can erase the saving" if sizes[0]<raw<=sizes[1] else
+                 "One bit changes the predicted storage cost" if sizes[0]!=sizes[1] else "One bit leaves the storage cost unchanged")
+        return (title, f"{sizes[0]} B → {sizes[1]} B", "Predicted frame size",
+                f"A {n} × {n} tile took {raw} bytes to store directly. The predicted frame used {sizes[0]}. "
+                f"Flipping just one bit in the last sample produced a {sizes[1]}-byte frame.",
                 "A predictor writes the difference between its guess and the real value. Each strip gives every "
                 "difference enough bits for the largest one. An outlier can make the whole strip wider.",
                 "Try one awkward sample before committing to a predictor. Compare the complete frame with raw storage.")
     if lab.startswith("INV-"):
         k = max((k for k in sizes if k and k % n == 0), key=lambda k: sizes[k]-sizes[0])
-        return ("A whole row can still leave a penalty", f"{sizes[0]} B → {sizes[k]} B", "Before and after full rows",
+        title="A whole row can still leave a penalty" if sizes[k]>sizes[0] else "Testing edits along a whole row"
+        return (title, f"{sizes[0]} B → {sizes[k]} B", "Before and after full rows",
                 f"The unedited tile used {sizes[0]} bytes. Changing the high bit of the last {k} samples ended "
                 f"exactly on a row boundary. The packet still took {sizes[k]} bytes.", result["why"],
                 "Test the predictor at row boundaries as well as inside a row. An aligned edit alone cannot guarantee recovery of the original size.")
     k = max((k for k in sizes if k-1 in sizes), key=lambda k: sizes[k-1]-sizes[k])
-    return ("One more edit made the packet smaller", f"{sizes[k-1]} B → {sizes[k]} B",
+    title="One more edit made the packet smaller" if sizes[k]<sizes[k-1] else "How another edit changes the packet size"
+    return (title, f"{sizes[k-1]} B → {sizes[k]} B",
             f"{k-1} edits vs {k} edits",
-            f"Changing the last {k-1} samples took {sizes[k-1]} bytes. Changing one more cut the packet "
+            f"Changing the last {k-1} samples took {sizes[k-1]} bytes. Changing one more changed the packet "
             f"to {sizes[k]} bytes. Both versions decoded exactly.", result["why"],
             "Try the next edit before rejecting a layout. Stopping at the first increase can miss a smaller packet just beyond it.")
 
@@ -143,6 +147,38 @@ def trial(record):
     return _html(title, body, False, widget.SCRIPT, widget.CSS, archived=True)
 
 
+def _studies(files, cards, studies, *, public):
+    for finding in studies:
+        title=escape(finding["title"])
+        link=finding["page"]
+        if link in files or not re.fullmatch(r"q-[a-f0-9]{20}\.html",link):
+            raise ValueError("Invalid study discovery page")
+        metric=escape(explain.METRICS[finding["objective"]][1])
+        headline=f'{finding["mean_directional_effect"]:.0%} directional effect'
+        cards.insert(0,f'<a class="card" href="{link}"><div class="tag">Preliminary synthetic study</div>'
+            f'<h2>{title}</h2><div class="stat">{headline}</div>'
+            f'<p>{finding["n"]} distinct conditions · {metric}</p><span class="open">See measured evidence →</span></a>')
+        rows=[]
+        for sample in finding["samples"]:
+            a,b=sample["control"],sample["candidate"]
+            comparison="Supports dominant direction" if sample["agrees"] else "Counterexample or tie"
+            rows.append(f'<tr><td>{sample["size"]} B / stress {sample["stress"]}</td>'
+                f'<td>{escape(explain.representation(sample["a"]))}: {a[finding["objective"]]}</td>'
+                f'<td>{escape(explain.representation(sample["b"]))}: {b[finding["objective"]]}</td>'
+                f'<td>{comparison}<br>{escape(sample["report"])} · {escape(sample["id"])}</td></tr>')
+        body=f"""<article><div class="tag">Preliminary synthetic study · Not independently accepted</div>
+<h1>{title}</h1><p class="lede">{headline} on {metric} across {finding["n"]} distinct {"replayed sample" if public else "ledger-recorded"} conditions.
+{finding["agreement"]} observations align in the dominant direction; {finding["counterexamples"]} oppose it.
+{finding["observed_tradeoffs"]} show a cost increase in another measured objective.</p>
+{explain.sections(explain.study(finding))}
+<h2>Recomputed representative measurements</h2><div style="overflow:auto"><table>
+<thead><tr><th>Input size / stress</th><th>Arm A</th><th>Arm B</th><th>Evidence</th></tr></thead>
+<tbody>{''.join(rows)}</tbody></table></div>
+<p class="scope"><strong>Boundary</strong> · Synthetic matched comparisons only; the table independently recomputes a bounded representative sample, not every ledger observation. This is not a universal rule,
+real-corpus qualification, timing win, independent acceptance or production recommendation.</p></article>"""
+        files[link]=_html(title,body,public)
+
+
 def build(records, *, public=False, leads=(), studies=()):
     """Each selected finding has exactly one card and one experiment."""
     files, cards, register = {}, [], []
@@ -164,6 +200,7 @@ def build(records, *, public=False, leads=(), studies=()):
         widget = layout_graph if fieldwork.valid(record["lab"]) else playground
         body = f"""<article id="{anchor}"><div class="row crumb"><a href="index.html">← All discoveries</a>
 <span class="tag">{small}</span></div><h1>{title}</h1><p class="lede">{intro}</p>
+<div class="plain-language">{explain.sections(explain.trial(record))}</div>
 {widget.panel(record)}
 <div class="details"><section><div class="step">01</div><h2>Why it happens</h2><p>{why}</p></section>
 <section><div class="step">02</div><h2>Why it matters</h2><p>{use}</p></section></div>
@@ -179,38 +216,10 @@ Evidence {escape(record['digest'])}</p></details></article>"""
         summary.update(page=link, parent=None, assigned=[], title=title,
                        result={k: result[k] for k in doc.RESULT_FIELDS if k in result})
         register.append(summary)
-    # Study observations are a distinctly labelled local collection. Never
-    # route them through accepted trial publication or trial replay commands.
+    # Private study metadata must never enter the existing public trial renderer.
     if public and studies:
         raise ValueError("Synthetic study library is local only")
-    for finding in studies:
-        title=escape(finding["title"])
-        link=finding["page"]
-        if link in files or not re.fullmatch(r"q-[a-f0-9]{20}\.html",link):
-            raise ValueError("Invalid study discovery page")
-        metric=escape(finding["objective"])
-        headline=f'{finding["mean_directional_effect"]:.0%} directional effect'
-        cards.insert(0,f'<a class="card" href="{link}"><div class="tag">Preliminary synthetic study</div>'
-            f'<h2>{title}</h2><div class="stat">{headline}</div>'
-            f'<p>{finding["n"]} distinct conditions · {metric}</p><span class="open">See measured evidence →</span></a>')
-        rows=[]
-        for sample in finding["samples"]:
-            a,b=sample["control"],sample["candidate"]
-            comparison="Supports dominant direction" if sample["agrees"] else "Counterexample or tie"
-            rows.append(f'<tr><td>{sample["size"]} B / stress {sample["stress"]}</td>'
-                f'<td>{escape(str(sample["a"]))}: {a[finding["objective"]]}</td>'
-                f'<td>{escape(str(sample["b"]))}: {b[finding["objective"]]}</td>'
-                f'<td>{comparison}<br>{escape(sample["report"])} · {escape(sample["id"])}</td></tr>')
-        body=f"""<article><div class="tag">Preliminary synthetic study · Not independently accepted</div>
-<h1>{title}</h1><p class="lede">{headline} on {metric} across {finding["n"]} distinct ledger-recorded conditions.
-{finding["agreement"]} observations align in the dominant direction; {finding["counterexamples"]} oppose it.
-{finding["observed_tradeoffs"]} show a cost increase in another measured objective.</p>
-<h2>Recomputed representative measurements</h2><div style="overflow:auto"><table>
-<thead><tr><th>Input size / stress</th><th>Arm A</th><th>Arm B</th><th>Evidence</th></tr></thead>
-<tbody>{''.join(rows)}</tbody></table></div>
-<p class="scope"><strong>Boundary</strong> · Synthetic matched comparisons only; the table independently recomputes a bounded representative sample, not every ledger observation. This is not a universal rule,
-real-corpus qualification, timing win, independent acceptance or production recommendation.</p></article>"""
-        files[link]=_html(title,body,False)
+    _studies(files,cards,studies,public=False)
     intro = ("These examples passed replay and await independent review." if public else
              "Open a finding to try it, see why it happens and learn where it stops holding.")
     if not cards:
@@ -233,4 +242,19 @@ real-corpus qualification, timing win, independent acceptance or production reco
     files["index.html"] = _html("Discovery library", index, public)
     files["register.json"] = (research.dump(dict(schema="athena-register/1", reviewed_only=False,
                                                     records=register,**({"study_findings":list(studies)} if studies else {}))) + "\n").encode()
+    return files
+
+def public_studies(findings):
+    """Separate edition: only regenerated data-only synthetic witnesses enter here."""
+    from . import study_publication
+    studies=study_publication.sanitize(findings)
+    files,cards={},[]
+    _studies(files,cards,studies,public=True)
+    body=('<h1>Preliminary structural discoveries</h1><p class="lede">These comparisons are '
+          'replayed synthetic examples, not accepted findings or universal rules. Each uses an explicit '
+          'recipe and includes the less favorable measurements.</p><p><a href="../preliminary/index.html">'
+          'Preliminary trials</a> · <a href="../reviewed/index.html">Reviewed trials</a></p>'
+          '<div class="shelf">'+''.join(cards)+'</div>')
+    files["index.html"]=_html("Preliminary structural discoveries",body,True)
+    files["register.json"]=(research.dump(dict(schema="athena-public-studies/1",study_findings=studies))+"\n").encode()
     return files

@@ -7,6 +7,8 @@ import json
 from pathlib import Path
 from shlex import quote
 
+from . import explain
+
 STYLE = Path(__file__).with_name("style.css")
 STATES = {"accepted": "Accepted", "pending": "Awaiting review", "rejected": "Rejected in review"}
 FIELDS = "id lab case revision engine digest review parent reason review_note hypothesis test assigned".split()
@@ -140,6 +142,7 @@ def _trial(r, pages):
 <div class="row"><span class="tag {state}">{STATES[state]} · {e(res['outcome'])}</span>
 <span class="digest">{e(r['id'])}</span></div>
 <p class="lede">{e(res['finding'])}</p>
+<div class="plain-language">{explain.sections(explain.trial(r))}</div>
 {experiment}
 <div class="check"><div><h2>Why it happens</h2><p>{e(res['why'])}</p></div>
 <div class="boundary"><h2>Where it breaks</h2><p>{e(res['boundary'])}</p></div></div>
