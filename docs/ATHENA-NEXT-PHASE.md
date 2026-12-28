@@ -77,3 +77,12 @@ All candidate findings remain advisory until independently qualified under exist
 ## Universal Representational Optimisation
 
 [URO-01 through URO-140](URO-REGISTER.md) link the existing programmes through representation, selection, execution and recovery. [Twenty bounded comparisons](ATHENA-URO.md) join the shared queue. The two DATA recovery checks enter first. Branch pins, shared exclusion, independent transfer review and lab order remain in force.
+
+## DATA qualification priority: partitioned result journals
+
+Start with the [journal-first publication pilot](ATHENA-RESULT-JOURNAL.md).
+Retain the current SQLite baseline and scheduler while testing 48 independent
+producers, replay and exact projection. This is work within ATHENA-RESEARCH
+and LAB-004; it does not create a laboratory, change authoritative storage,
+or admit any production representation. Timing runs use disposable fixtures
+and must not be launched simultaneously from every research slot.

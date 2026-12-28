@@ -1,0 +1,419 @@
+{
+  "base_revision": "3d31ca38c124a2ea97cdd37f8727264947932ee0",
+  "ci_initial_attempt": {
+    "cause": "Test assumed six claims admitted simultaneously; runner defaults to four slots based on CPU affinity. Four admitted receipts were preserved. Implementation was not changed.",
+    "correction": "Explicit four-slot and eight-slot subtests verify exact admitted ID sets before and after replay.",
+    "failed_test": "test_ambiguous_publication_in_director_preserves_pending_claims",
+    "focused_retest": {
+      "default_affinity_ext4": "14/14",
+      "default_affinity_tmpfs": "14/14",
+      "four_cpu_affinity_tmpfs": "14/14"
+    },
+    "head": "10758b6e8ea7c690059994d56df403a58a615882",
+    "result": "failure",
+    "workflow_run": 52195794141
+  },
+  "cpu_affinity_count": 9,
+  "disposition": "Opt-in pilot only; no live ledger migration, ZFS or production qualification. Actual results are host-specific; not a general performance claim.",
+  "protocol": "ATHENA-journal-first-local-qualification-v1",
+  "python": "3.12.16",
+  "runs": [
+    {
+      "file": "benchmark-ext4-1.json",
+      "filesystem_context": "ext4 workspace virtual disk, matched ABBA",
+      "result": {
+        "arms": [
+          {
+            "arm": "sqlite",
+            "logical_file_bytes_after_publication": 5209688,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 0,
+            "projection_seconds": 3.000000106112566e-07,
+            "publication_cpu_seconds": 0.156958026,
+            "publication_latency_ms": {
+              "max": 2635.4234,
+              "p50": 0.7305,
+              "p95": 179.8269,
+              "p99": 1934.0492
+            },
+            "publication_records_per_second": 288.0733080672254,
+            "publication_seconds": 2.6659880610000073,
+            "records": 768,
+            "total_cpu_seconds": 0.15742508100000002,
+            "total_seconds": 2.666458569000042
+          },
+          {
+            "arm": "journal",
+            "logical_file_bytes_after_publication": 934760,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 48,
+            "projection_seconds": 1.1679176060001737,
+            "publication_cpu_seconds": 0.362304313,
+            "publication_latency_ms": {
+              "max": 32.3663,
+              "p50": 12.9851,
+              "p95": 20.664,
+              "p99": 25.0357
+            },
+            "publication_records_per_second": 3280.4976299648633,
+            "publication_seconds": 0.2341108229998099,
+            "records": 768,
+            "total_cpu_seconds": 0.647402909,
+            "total_seconds": 1.4126709719998871
+          },
+          {
+            "arm": "journal",
+            "logical_file_bytes_after_publication": 934760,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 48,
+            "projection_seconds": 0.9610058039997966,
+            "publication_cpu_seconds": 0.4077438360000001,
+            "publication_latency_ms": {
+              "max": 48.9998,
+              "p50": 13.4411,
+              "p95": 28.5293,
+              "p99": 35.9576
+            },
+            "publication_records_per_second": 2905.9773854830455,
+            "publication_seconds": 0.26428285499969206,
+            "records": 768,
+            "total_cpu_seconds": 0.710199333,
+            "total_seconds": 1.2357470749998356
+          },
+          {
+            "arm": "sqlite",
+            "logical_file_bytes_after_publication": 5238504,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 0,
+            "projection_seconds": 2.79999767371919e-07,
+            "publication_cpu_seconds": 0.11511577899999992,
+            "publication_latency_ms": {
+              "max": 2737.3227,
+              "p50": 0.5269,
+              "p95": 129.6481,
+              "p99": 2034.6404
+            },
+            "publication_records_per_second": 278.87601670787933,
+            "publication_seconds": 2.7539119680000113,
+            "records": 768,
+            "total_cpu_seconds": 0.11524488099999997,
+            "total_seconds": 2.7540431859997625
+          }
+        ],
+        "limitations": [
+          "Synthetic records, threads in one process, local disposable filesystem",
+          "Both paths acknowledge durable publication; journal projection measured separately",
+          "No production ledger, useful scientific throughput, power failure, ZFS or energy measurements",
+          "Logical file sizes are not physical bytes written; timings are host-specific"
+        ],
+        "order": "ABBA",
+        "payload_hex_chars": 1024,
+        "protocol": "result-journal-screen-v1",
+        "records_per_worker": 16,
+        "workers": 48
+      }
+    },
+    {
+      "file": "benchmark-ext4-2.json",
+      "filesystem_context": "ext4 workspace virtual disk, concurrent offline suite was running",
+      "result": {
+        "arms": [
+          {
+            "arm": "sqlite",
+            "logical_file_bytes_after_publication": 5197376,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 0,
+            "projection_seconds": 2.3999973564059474e-07,
+            "publication_cpu_seconds": 0.141232726,
+            "publication_latency_ms": {
+              "max": 3337.9192,
+              "p50": 0.5277,
+              "p95": 131.9063,
+              "p99": 2737.4765
+            },
+            "publication_records_per_second": 227.77975001859184,
+            "publication_seconds": 3.371678122999583,
+            "records": 768,
+            "total_cpu_seconds": 0.141506353,
+            "total_seconds": 3.371954779999669
+          },
+          {
+            "arm": "journal",
+            "logical_file_bytes_after_publication": 934760,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 48,
+            "projection_seconds": 0.9195353009999963,
+            "publication_cpu_seconds": 0.36436683000000003,
+            "publication_latency_ms": {
+              "max": 35.1654,
+              "p50": 12.9355,
+              "p95": 22.3911,
+              "p99": 26.8123
+            },
+            "publication_records_per_second": 3233.1607924224363,
+            "publication_seconds": 0.23753844900011245,
+            "records": 768,
+            "total_cpu_seconds": 0.686130549,
+            "total_seconds": 1.1695963500001199
+          },
+          {
+            "arm": "journal",
+            "logical_file_bytes_after_publication": 934760,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 48,
+            "projection_seconds": 0.8548782009997922,
+            "publication_cpu_seconds": 0.363607766,
+            "publication_latency_ms": {
+              "max": 33.4929,
+              "p50": 12.6397,
+              "p95": 21.3986,
+              "p99": 27.1809
+            },
+            "publication_records_per_second": 3238.5013961293052,
+            "publication_seconds": 0.23714672500000233,
+            "records": 768,
+            "total_cpu_seconds": 0.648773438,
+            "total_seconds": 1.1023109010002372
+          },
+          {
+            "arm": "sqlite",
+            "logical_file_bytes_after_publication": 5185016,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 0,
+            "projection_seconds": 3.209997885278426e-07,
+            "publication_cpu_seconds": 0.11697299099999992,
+            "publication_latency_ms": {
+              "max": 2933.7517,
+              "p50": 0.5592,
+              "p95": 134.9772,
+              "p99": 2234.797
+            },
+            "publication_records_per_second": 259.7264577315431,
+            "publication_seconds": 2.9569571259999066,
+            "records": 768,
+            "total_cpu_seconds": 0.11711829699999998,
+            "total_seconds": 2.9571046080000087
+          }
+        ],
+        "limitations": [
+          "Synthetic records, threads in one process, local disposable filesystem",
+          "Both paths acknowledge durable publication; journal projection measured separately",
+          "No production ledger, useful scientific throughput, power failure, ZFS or energy measurements",
+          "Logical file sizes are not physical bytes written; timings are host-specific"
+        ],
+        "order": "ABBA",
+        "payload_hex_chars": 1024,
+        "protocol": "result-journal-screen-v1",
+        "records_per_worker": 16,
+        "workers": 48
+      }
+    },
+    {
+      "file": "benchmark-tmpfs.json",
+      "filesystem_context": "tmpfs, matched ABBA",
+      "result": {
+        "arms": [
+          {
+            "arm": "sqlite",
+            "logical_file_bytes_after_publication": 5193208,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 0,
+            "projection_seconds": 2.599999788799323e-07,
+            "publication_cpu_seconds": 0.058575591999999996,
+            "publication_latency_ms": {
+              "max": 55.2084,
+              "p50": 0.0167,
+              "p95": 8.3788,
+              "p99": 33.5171
+            },
+            "publication_records_per_second": 8421.39789044085,
+            "publication_seconds": 0.0911962609998227,
+            "records": 768,
+            "total_cpu_seconds": 0.058822129,
+            "total_seconds": 0.09144531599986294
+          },
+          {
+            "arm": "journal",
+            "logical_file_bytes_after_publication": 934760,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 48,
+            "projection_seconds": 0.13636279899992587,
+            "publication_cpu_seconds": 0.26615749,
+            "publication_latency_ms": {
+              "max": 44.9906,
+              "p50": 9.1246,
+              "p95": 23.5023,
+              "p99": 30.6946
+            },
+            "publication_records_per_second": 3941.987636296787,
+            "publication_seconds": 0.19482557299988912,
+            "records": 768,
+            "total_cpu_seconds": 0.41141498,
+            "total_seconds": 0.34073749799972575
+          },
+          {
+            "arm": "journal",
+            "logical_file_bytes_after_publication": 934760,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 48,
+            "projection_seconds": 0.11854564300028869,
+            "publication_cpu_seconds": 0.26081244299999995,
+            "publication_latency_ms": {
+              "max": 36.4646,
+              "p50": 9.1403,
+              "p95": 23.1381,
+              "p99": 29.0897
+            },
+            "publication_records_per_second": 4070.1876729607748,
+            "publication_seconds": 0.18868908800004647,
+            "records": 768,
+            "total_cpu_seconds": 0.387646069,
+            "total_seconds": 0.31621662199995626
+          },
+          {
+            "arm": "sqlite",
+            "logical_file_bytes_after_publication": 5481464,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 0,
+            "projection_seconds": 2.70999862550525e-07,
+            "publication_cpu_seconds": 0.04912379899999997,
+            "publication_latency_ms": {
+              "max": 105.3406,
+              "p50": 0.0195,
+              "p95": 8.3104,
+              "p99": 34.4942
+            },
+            "publication_records_per_second": 6338.385505258516,
+            "publication_seconds": 0.12116650200005097,
+            "records": 768,
+            "total_cpu_seconds": 0.04923988199999996,
+            "total_seconds": 0.12129093899966392
+          }
+        ],
+        "limitations": [
+          "Synthetic records, threads in one process, local disposable filesystem",
+          "Both paths acknowledge durable publication; journal projection measured separately",
+          "No production ledger, useful scientific throughput, power failure, ZFS or energy measurements",
+          "Logical file sizes are not physical bytes written; timings are host-specific"
+        ],
+        "order": "ABBA",
+        "payload_hex_chars": 1024,
+        "protocol": "result-journal-screen-v1",
+        "records_per_worker": 16,
+        "workers": 48
+      }
+    },
+    {
+      "file": "benchmark-tmpfs-initial-before-fsync-optimization.json",
+      "filesystem_context": "tmpfs, earlier implementation with two directory syncs",
+      "result": {
+        "arms": [
+          {
+            "arm": "sqlite",
+            "logical_file_bytes_after_publication": 5526712,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 0,
+            "projection_seconds": 2.6099996830453165e-07,
+            "publication_cpu_seconds": 0.073476806,
+            "publication_latency_ms": {
+              "max": 55.204,
+              "p50": 0.018,
+              "p95": 8.508,
+              "p99": 35.3806
+            },
+            "publication_records_per_second": 7834.248359274693,
+            "publication_seconds": 0.09803110199982257,
+            "records": 768,
+            "total_cpu_seconds": 0.073753488,
+            "total_seconds": 0.09831018199975006
+          },
+          {
+            "arm": "journal",
+            "logical_file_bytes_after_publication": 934760,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 48,
+            "projection_seconds": 0.13555828499966083,
+            "publication_cpu_seconds": 0.31448571399999997,
+            "publication_latency_ms": {
+              "max": 38.6719,
+              "p50": 11.3406,
+              "p95": 23.5289,
+              "p99": 30.6537
+            },
+            "publication_records_per_second": 3480.4819309133923,
+            "publication_seconds": 0.22065909699995245,
+            "records": 768,
+            "total_cpu_seconds": 0.458732479,
+            "total_seconds": 0.365779547999864
+          },
+          {
+            "arm": "journal",
+            "logical_file_bytes_after_publication": 934760,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 48,
+            "projection_seconds": 0.12422912600004565,
+            "publication_cpu_seconds": 0.3180385360000001,
+            "publication_latency_ms": {
+              "max": 42.2672,
+              "p50": 10.8632,
+              "p95": 26.0763,
+              "p99": 33.2184
+            },
+            "publication_records_per_second": 3475.509613338709,
+            "publication_seconds": 0.2209747880001487,
+            "records": 768,
+            "total_cpu_seconds": 0.45061817800000015,
+            "total_seconds": 0.35423752299993794
+          },
+          {
+            "arm": "sqlite",
+            "logical_file_bytes_after_publication": 5312664,
+            "output_sha256": "3e3e0be71382f4f5588ccad5024f37ca2aa0e7c76fc85d923eed3e0f86bf54c1",
+            "partitions_used": 0,
+            "projection_seconds": 2.499996298865881e-07,
+            "publication_cpu_seconds": 0.05320026899999997,
+            "publication_latency_ms": {
+              "max": 104.998,
+              "p50": 0.0166,
+              "p95": 8.3851,
+              "p99": 53.7998
+            },
+            "publication_records_per_second": 6388.456963288538,
+            "publication_seconds": 0.12021682300019165,
+            "records": 768,
+            "total_cpu_seconds": 0.05331398900000006,
+            "total_seconds": 0.12033206600017365
+          }
+        ],
+        "limitations": [
+          "Synthetic records, threads in one process, local disposable filesystem",
+          "Both paths acknowledge durable publication; journal projection measured separately",
+          "No production ledger, useful scientific throughput, power failure, ZFS or energy measurements",
+          "Logical file sizes are not physical bytes written; timings are host-specific"
+        ],
+        "order": "ABBA",
+        "payload_hex_chars": 1024,
+        "protocol": "result-journal-screen-v1",
+        "records_per_worker": 16,
+        "workers": 48
+      }
+    }
+  ],
+  "sqlite": "3.55.0",
+  "tests": {
+    "journal_focused_ext4": {
+      "passed": 14,
+      "run": 14
+    },
+    "offline_suite": {
+      "passed": 470,
+      "run": 471,
+      "skip_reason": "Hosted runner LAN only",
+      "skipped": 1
+    },
+    "phase_database_ext4": {
+      "passed": 2,
+      "run": 2
+    }
+  }
+}

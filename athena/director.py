@@ -14,6 +14,8 @@ import time
 
 from . import ledger as l, dispatch, research, workspace as w, editions, reflection, improvement, frontier, pages, exchange, fieldwork, highlights, discoveries, extraction, relationship_lab, resilience, intelligence, instrument, experiment
 
+from . import result_journal
+
 WORKER = Path(__file__).with_name("worker.py")
 
 
@@ -42,6 +44,12 @@ def perform(tree, job, engine):
         raise RuntimeError(result.stderr.decode(errors="replace")[-400:] or f"exit {result.returncode}")
     return json.loads(result.stdout)
 
+
+
+def perform_journalled(journal, tree, job, engine):
+    """Return a durable receipt rather than an in-memory result."""
+    result = perform(tree, job, engine)
+    return result_journal.publish(journal, job, engine, result)
 
 def _selection(db):
     ids = highlights.selected(db, review=None)
@@ -192,6 +200,10 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             raise ValueError("engine changed. Keep earlier evidence and run with its pinned revision")
         frontier.check_runtime(db)
         exchange.check_runtime(db)
+        journal = result_journal.open_existing(base)
+        if journal is not None:
+            result_journal.replay(journal, db, engine)
+        journal_writes = journal is not None and os.environ.get(result_journal.FLAG) == "on"
         l.recover(db)
         comparisons = dispatch.Research(base,session if continuous else None)
         comparisons.recover(db)
@@ -331,7 +343,11 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         if not job:
                             break
                         study_turn = True
-                        running[workers.submit(perform, prepared[job["lab"]], job, engine)] = job
+                        if journal_writes:
+                            future = workers.submit(perform_journalled, journal, prepared[job["lab"]], job, engine)
+                        else:
+                            future = workers.submit(perform, prepared[job["lab"]], job, engine)
+                        running[future] = job
                         count += 1
                     if not reserved:
                         observed("Research admission", comparisons.fill, db, workers, running, config["slots"])
@@ -350,7 +366,10 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                             del running[future]
                             continue
                         try:
-                            l.finish(db, job, future.result())
+                            if journal_writes:
+                                result_journal.project(journal, db, future.result(), engine)
+                            else:
+                                l.finish(db, job, future.result())
                             if job["number"] > frontier.OFFSET:
                                 next_frontier = 0
                             successes["Result commit"] = time.time()
@@ -359,6 +378,10 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                                 raise
                             resilience.incident(base, "Result commit", exc)
                             continue
+                        except result_journal.JournalError:
+                            # The receipt may already be durable. Never mark its
+                            # claim failed, and let restart replay before recovery.
+                            raise
                         except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
                             if isinstance(exc, ValueError):
                                 with db:

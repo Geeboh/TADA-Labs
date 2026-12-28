@@ -1,4 +1,4 @@
-"""Independent FULL/WAL restart witnesses for the existing DATA candidates.
+"""Independent FULL/WAL recovery and publication-isolation DATA witnesses.
 
 Only private disposable databases, not production tuning or a ledger migration.
 Reported VM steps are counts of progress callbacks at a fixed 100-step interval;
@@ -18,6 +18,7 @@ import tempfile
 import time
 
 TOPICS = {
+    "data-journal-isolation": ("DATA", "Partitioned journals: denied publications under a held SQLite write lock", "compute", "ATHENA-RESEARCH / LAB-004: journal-first publication"),
     "data-batch-recovery": ("DATA", "Durable batching: process-death replay", "compute", "ATHENA-ENGINEERING: transaction batching"),
     "data-index-recovery": ("DATA", "Covering index: process-death replay", "compute", "ATHENA-ENGINEERING: historical reader"),
 }
@@ -52,9 +53,74 @@ def writer(path, batch):
         time.sleep(60)
 
 
+def journal_isolation(arm):
+    """Small deterministic witness, safe to run in the unified worker pool.
+
+    The 48-producer timing benchmark is deliberately separate to avoid
+    oversubscribing the configured research slots.
+    """
+    from athena.result_journal import Journal
+    rows = [record(i) for i in range(8)]
+    start, cpu = time.perf_counter(), time.process_time()
+    with tempfile.TemporaryDirectory(prefix="athena-journal-isolation-") as d:
+        root = Path(d)
+        path = root / "fixture.db"
+        spool = Journal(root) if arm == "B" else None
+        with closing(connection(path)) as holder, closing(connection(path)) as sink:
+            if holder.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
+                raise ValueError("No WAL")
+            with holder:
+                holder.execute("CREATE TABLE evidence(id INTEGER PRIMARY KEY,lab INTEGER,score INTEGER,payload TEXT)")
+            sink.execute("PRAGMA busy_timeout=0")
+            holder.execute("BEGIN IMMEDIATE")
+            denied, published = 0, []
+            try:
+                for row in rows:
+                    if spool:
+                        published.append(spool.append(str(row[0]), list(row)))
+                    else:
+                        try:
+                            with sink:
+                                sink.execute("INSERT INTO evidence VALUES(?,?,?,?)", row)
+                        except sqlite3.OperationalError as exc:
+                            if getattr(exc, "sqlite_errorcode", 0) & 255 not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                                raise
+                            denied += 1
+            finally:
+                holder.rollback()
+            if spool:
+                for receipt in published:
+                    item = spool.read(receipt)
+                    with sink:
+                        sink.execute("INSERT INTO evidence VALUES(?,?,?,?)", item["body"])
+                    spool.retire(receipt, item)
+            else:
+                # No baseline publication was acknowledged while the lock
+                # was held. Retry identical in-memory results after release.
+                for row in rows:
+                    with sink:
+                        sink.execute("INSERT INTO evidence VALUES(?,?,?,?)", row)
+            actual = sink.execute("SELECT * FROM evidence ORDER BY id").fetchall()
+            integrity = sink.execute("PRAGMA integrity_check").fetchone()[0]
+            checks = (actual == rows and integrity == "ok" and
+                      (denied == 0 and len(published) == len(rows) and not list(spool.pending())
+                       if spool else denied == len(rows)))
+    return dict(protocol="next-phase-1", arm=arm, source=signature([rows,"held-write-lock","FULL/WAL"]),
+                output=signature(actual), checks=checks,
+                cost=dict(Bs=None,Bt=None,Bio=None,Tcpu=time.process_time()-cpu,Twall=time.perf_counter()-start,M=None,E=None,R=None),
+                work=dict(compute=denied,touched=0),
+                scope="Eight synthetic records; direct zero-timeout SQLite publication vs durable partitioned journal while a separate SQLite writer holds BEGIN IMMEDIATE; exact eventual FULL/WAL projection",
+                limitations=["Compute metric counts denied publication attempts, not CPU operations or end-to-end latency",
+                             "No live ledger, physical I/O, power failure, or 48-producer performance claim"],
+                recovery=dict(committed=len(actual),published_under_lock=len(published),denied_under_lock=denied,
+                              integrity=integrity))
+
+
 def probe(topic,arm):
     if topic not in TOPICS or arm not in ("A","B"):
         raise ValueError("Unknown DATA qualification arm")
+    if topic=="data-journal-isolation":
+        return journal_isolation(arm)
     start=time.perf_counter(); cpu=time.process_time()
     child_start=resource.getrusage(resource.RUSAGE_CHILDREN)
     batch=16 if topic=="data-batch-recovery" and arm=="B" else 1
