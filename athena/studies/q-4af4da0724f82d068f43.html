@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Multichannel difference coding versus identity · ATHENA</title><style>:root{--paper:#f6f5ef;--ink:#112f33;--soft:#4a6265;--teal:#006f64;--pale:#d9eee5;--line:#cad4ce;--orange:#9a4609;--mono:ui-monospace,Consolas,"Liberation Mono",monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1030px;margin:auto;padding:0 34px 48px}
+a{color:var(--teal);text-underline-offset:3px}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid #d88031;outline-offset:4px}
+header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+header{border-bottom:1px solid var(--ink);padding:19px 0}
+.brand,.tag,small,.step{font:600 12px/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase}
+.brand{display:flex;gap:10px;align-items:center;text-decoration:none;color:var(--ink)}
+.logo{display:grid;grid-template-columns:repeat(4,7px);gap:2px}.logo i{width:7px;height:7px;background:var(--teal)}.logo i:nth-child(3n){background:#b4d6ca}
+.tag,.step{color:var(--teal)}
+h1,h2,h3,p{margin:0}
+h1,h2,h3{font-family:Georgia,"Times New Roman",serif;font-weight:400;letter-spacing:-.035em;line-height:1.09;text-wrap:balance}
+h1{font-size:clamp(40px,5.6vw,67px);margin:28px 0 12px}h2{font-size:clamp(26px,3.1vw,35px);margin:7px 0 12px}
+p{max-width:76ch}p+p{margin-top:10px}
+.lede{margin-bottom:24px;font-size:18px;max-width:73ch}
+.play{background:#123b3c;color:#fffefa;border-radius:14px;padding:24px 28px;font-variant-numeric:tabular-nums}
+.play .tag,.play output,.play strong{color:#9cead0}
+.play .tag{display:block;margin:0 0 11px}
+.play p{margin:13px 0 6px}
+.play .hint,.play small{color:#c1d9d1;font-size:13px}
+.controls,.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:18px;margin:8px 0 16px}
+.metrics{margin:18px 0 12px;gap:12px}
+.metrics>div{padding:6px 0 6px 16px;border-left:2px solid #538584}
+.metrics strong{display:block;font:normal clamp(24px,3.2vw,34px)/1.15 Georgia,serif;letter-spacing:-.01em;overflow-wrap:anywhere}
+.metrics small{display:block;text-transform:none;letter-spacing:0;margin-top:3px}
+label{font-size:14px;font-weight:600;display:block}
+input,select,button{font:inherit;max-width:100%}
+select,input[type=number],input[type=search]{background:#fffefa;color:var(--ink);border-radius:6px;padding:9px 10px;border:1px solid #adbeb9;width:100%;display:block;margin-top:6px}
+input,select,button{accent-color:#74dbb5}
+button,summary,select,input[type=range]{cursor:pointer}
+button{background:transparent;color:inherit;border:1px solid #9dbab3;border-radius:22px;padding:7px 14px;font-size:14px;font-weight:600;margin:8px 3px 2px 0}
+button:hover,button[aria-pressed=true]{background:var(--pale);color:var(--ink)}
+.check{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;margin:28px 0 22px}
+.boundary{border-left:3px solid #bd7341;padding-left:20px}
+.boundary .tag,.Negative{color:var(--orange)}
+.finding{font:normal 24px/1.3 Georgia,serif;margin:9px 0}
+details{border-top:1px solid var(--line);padding:10px 0}
+summary{color:var(--teal);font-weight:650;padding:4px 0}
+details p{margin:8px 0}
+code,.digest{font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.digest{display:block;color:var(--soft);padding:7px 0}
+footer{margin-top:24px;border-top:1px solid var(--ink);padding-top:16px}
+footer a{display:block;margin:6px 0}
+.filters{display:grid;grid-template-columns:2fr 1fr 1fr auto;align-items:end;gap:14px;padding:18px 22px;border-radius:12px;background:var(--pale)}
+.filters button{min-height:41px;margin:0}
+.shelf{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.card{background:#fffefa;display:flex;flex-direction:column;color:inherit;text-decoration:none;border:1px solid var(--line);border-radius:12px;padding:21px 23px}
+.card:hover{border-color:var(--teal)}
+.card p{color:var(--soft);font-size:15px}
+.card h2{font-size:29px}
+.card .row{margin-bottom:8px}
+.card .open{color:var(--teal);margin-top:auto;padding-top:17px;font-weight:600;font-size:14px}
+.card:first-child{background:#123b3c;color:#fffefa}
+.card:first-child .tag,.card:first-child p,.card:first-child .open{color:#bde9d8}
+#library-count{margin:20px 0 10px;color:var(--soft)}
+noscript{display:block;margin:12px 0}
+@media(max-width:720px){main{padding:0 17px 30px}.shelf,.check{grid-template-columns:1fr}.play,.card{padding:17px}.lede{font-size:16px}.filters{grid-template-columns:1fr 1fr;padding:14px;gap:10px}.filters label:first-child,.filters button{grid-column:1/-1}.filters>*{min-width:0}.controls,.metrics{gap:10px}.metrics{grid-template-columns:repeat(auto-fit,minmax(min(130px,100%),1fr))}.brand,.tag,.step{font-size:11px}}
+@media print{body{background:white}button,.filters{display:none}*{print-color-adjust:exact}.play,.card{break-inside:avoid}}
+/* ATHENA keeps FRA-01's paper, typography and eight-cell mark. */
+main{overflow-wrap:anywhere}
+article{margin:20px 0 36px}
+article .row{margin:0 0 12px}
+article .tag.pending,article .tag.rejected{color:var(--orange)}
+article .row .tag{border:1px solid currentColor;padding:5px 10px;border-radius:20px}
+nav{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+nav label{flex:1 1 220px;min-width:0}
+nav button{min-height:41px;margin:0}
+.card .counts{margin-top:12px}
+select{min-width:0;text-overflow:ellipsis}
+button{min-height:41px}
+summary{min-height:36px}
+details a{display:block}
+.interactive article{scroll-margin-top:100vh}
+.interactive .play section>.tag{display:none}
+@media(min-width:940px){.shelf:has(>.card:nth-child(3):last-child){grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+main{max-width:1090px}
+header nav,footer nav{align-items:center;gap:10px 20px;font-size:14px;font-weight:600}
+h1{max-width:23ch;line-height:1.04;margin:28px 0 16px}
+.shelf{margin:20px 0 32px}
+.card h2{font-size:clamp(25px,3vw,32px);margin:12px 0 8px}
+.card p{line-height:1.55}
+.card .stat{font:normal clamp(27px,3vw,39px)/1.2 Georgia,serif;margin:13px 0 4px}
+.card .caption{font-size:14px;margin:0 0 15px}
+.card .tag{white-space:normal}
+.next{border-top:1px solid var(--line);padding:16px 0 0;margin:20px 0}
+.next a{font-weight:600}
+.next p{font-size:15px;color:var(--soft);max-width:66ch}
+.crumb{margin-top:16px}
+.crumb a{font-size:14px}
+article{margin:0;scroll-margin-top:80px}
+article .lede{max-width:70ch}
+.details{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin:18px 0}
+.details>section{background:#fffefa;border:1px solid var(--line);border-radius:12px;padding:20px}
+.details h2{font-size:26px;margin-bottom:9px}
+.scope{border-left:3px solid var(--orange);padding-left:14px;color:var(--soft);margin:20px 0}
+.scope strong{color:var(--orange)}
+details{font-size:14px}
+details summary{color:var(--teal);font-weight:600}
+details code{display:block;padding:6px 0}
+details p{max-width:90ch}
+@media(max-width:700px){.details{grid-template-columns:1fr}header nav{gap:14px}}
+</style>
+<main><header><a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+ATHENA / TADA Labs</a><nav><a href="../reviewed/index.html">Reviewed findings</a></nav></header><article><div class="tag">Preliminary synthetic study · Not independently accepted</div>
+<h1>Multichannel difference coding versus identity</h1><p class="lede">75% directional effect on unrecovered bytes across 8 distinct replayed sample conditions.
+8 observations align in the dominant direction; 0 oppose it.
+0 show a cost increase in another measured objective.</p>
+<h2>What is it?</h2><p>ATHENA compared two reversible ways of arranging artificial data representing several related channels. Both restored every original byte in the undamaged test. The lower-cost approach used 256-byte blocks: difference coding; the comparison used 1,024-byte blocks: no transformation.</p><h2>What does it do?</h2><p>In one replayed example with 4,096 input bytes, it reduced data lost when one stored frame is destroyed from 1,024 to 256 unrecovered bytes (75.0% less). This percentage compares the two costs in that example, not the average across all conditions.</p><h2>Why might it work?</h2><p>The representations work by replace each byte by its difference from the previous byte (with wraparound at 256). Changing the arrangement can change how the compressed data repeats; block size also changes the directory overhead and how much must be decoded or can be lost at once. These are plausible explanations, not an isolated proof of which operation caused the difference.</p><h2>Why does it matter?</h2><p>Smaller independently decodable frames may limit the damage from a lost frame; they do not recover its contents. No increase in the other two measured structural costs was observed in this example.</p><h2>What should happen next?</h2><p>Repeat on new synthetic conditions and representative real data; compare complete storage, access, resilience, speed and energy costs. Independent scientific review is still required.</p>
+<h2>Recomputed representative measurements</h2><div style="overflow:auto"><table>
+<thead><tr><th>Input size / stress</th><th>Arm A</th><th>Arm B</th><th>Evidence</th></tr></thead>
+<tbody><tr><td>4096 B / stress 7</td><td>256-byte blocks: difference coding: 256</td><td>1,024-byte blocks: no transformation: 1024</td><td>Supports dominant direction<br>2b25df68f6ac64b5ddf2c95e76f3d1f64600674c27368ab21fdc4e560e646fce · 524615947631526a2b6a6039dcf020cb12ac166feabff40553cd01bcb23b028d</td></tr><tr><td>2048 B / stress 7</td><td>256-byte blocks: difference coding: 256</td><td>1,024-byte blocks: no transformation: 1024</td><td>Supports dominant direction<br>25004764f83621129cdb82f5648fc3fd8aaf4c876ef9f66eb0921b45f3998086 · 7bceb09cb28c30524f43ad2daf4c15181995b5cdf8e9bc2608af54f458f5c6d3</td></tr><tr><td>1024 B / stress 7</td><td>256-byte blocks: difference coding: 256</td><td>1,024-byte blocks: no transformation: 1024</td><td>Supports dominant direction<br>2808635c895f72ac6dc85ddecfd7fa993cdb97df93cdd501eed2f3ffe10bf728 · dbc078a70ed2438a963f05abfc4a3e1e0876c88c076faadf76ce44a20b80c4a3</td></tr><tr><td>4096 B / stress 6</td><td>256-byte blocks: difference coding: 256</td><td>1,024-byte blocks: no transformation: 1024</td><td>Supports dominant direction<br>f747da45633b7629314b09a68084646296151af9585003243f3faeb6b2c16c43 · eb561f0608c11ee2459261d8bf5ed177c787b3a3cc6012ceb2d3849cc1012254</td></tr><tr><td>2048 B / stress 6</td><td>256-byte blocks: difference coding: 256</td><td>1,024-byte blocks: no transformation: 1024</td><td>Supports dominant direction<br>58f355eb0e384b1b29cffb5df9ad14d5c7c944eef9ac3c4deeb1a68f6e99743b · 68395fd3689ad6176fc25a57be889c2cf9475b7ca093255df3e5e06349595714</td></tr><tr><td>1024 B / stress 6</td><td>256-byte blocks: difference coding: 256</td><td>1,024-byte blocks: no transformation: 1024</td><td>Supports dominant direction<br>1a9282d2cf7acf9ddee9075a7c6d88c01af368776d3732e44068b32f1f089b69 · 95e4a816dec112a3c912c01c9068141f0f286d615c0ce2271cf3af201b4525aa</td></tr><tr><td>4096 B / stress 5</td><td>256-byte blocks: difference coding: 256</td><td>1,024-byte blocks: no transformation: 1024</td><td>Supports dominant direction<br>a2b77f58ccb18bbd06ebebc950583935d1e1ea5fdfd6013b2e015fe5d52edfc7 · 168129580da109cad317c02f22c5aa85cb2acc4ad59822fc31805ef7de2fc43f</td></tr><tr><td>1024 B / stress 5</td><td>256-byte blocks: difference coding: 256</td><td>1,024-byte blocks: no transformation: 1024</td><td>Supports dominant direction<br>a3e4ea24e6b62b9290921c789bdcbf1108409657275bd067f84662f52cf47bc6 · 8b957a6944608198adc78c015b90fe65b1cf5d0e172fd12a4c4f10e29e5f58fc</td></tr></tbody></table></div>
+<p class="scope"><strong>Boundary</strong> · Synthetic matched comparisons only; the table independently recomputes a bounded representative sample, not every ledger observation. This is not a universal rule,
+real-corpus qualification, timing win, independent acceptance or production recommendation.</p></article>
+<footer><span class="tag">Preliminary findings</span><a href="index.html">All discoveries</a>
+<a href="register.json" download>Discovery register</a></footer>
+<small>These synthetic findings have been replayed and are awaiting independent review.</small></main><script>"use strict";
+</script></html>

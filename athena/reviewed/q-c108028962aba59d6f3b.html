@@ -130,6 +130,7 @@ ATHENA / Documentation</a><span class="tag">Accepted findings</span></header>
 <div class="row"><span class="tag accepted">Accepted · Positive</span>
 <span class="digest">INV-LAB-001-00281</span></div>
 <p class="lede">Synthetic 4 × 4, step 1. 4 of 4 row endings fell back to the original 14 B. At 3 → 4 edits, the packet went from 23 to 14 B. All 12 trials decoded exactly.</p>
+<div class="plain-language"><h2>What is it?</h2><p>This experiment tests whether changing a small part of synthetic data affects how much space is needed to store it exactly.</p><h2>What does it do?</h2><p>For the recorded case “0 edits · step 1”, the reference was 14 B unedited and the comparison was 14 B predicted. 0 full rows and 0 extra samples. Packet size change +0 B. See the other cases below.</p><h2>Why does it matter?</h2><p>A successful result under these conditions is a reason to test on new data, not a guarantee of savings. A negative or mixed result is also useful: it shows where an approach should not be assumed to work.</p><h2>What should happen next?</h2><p>INV-FRA-01 · Repeat the row boundary test under the next predictor.</p></div>
 <section class="play pg" data-comparison="2">
 <div class="tag">Try it · Complete a row</div><div class="pg-chart">
 <div class="pg-label"><small>Frame size (bytes)</small><small class="pg-key">◆ Row boundary</small></div>
@@ -161,6 +162,7 @@ Evidence SHA-256 20ed4846d88f8093d426f47a5b9ed91826af328a9e7b38ba72ec3a4c5d76299
 <div class="row"><span class="tag accepted">Accepted · Negative</span>
 <span class="digest">INV-LAB-001-00344</span></div>
 <p class="lede">Synthetic 4 × 4, step 64. 0 of 4 row endings fell back to the original 23 B. At 3 → 4 edits, the packet went from 23 to 23 B. All 12 trials decoded exactly.</p>
+<div class="plain-language"><h2>What is it?</h2><p>This experiment tests whether changing a small part of synthetic data affects how much space is needed to store it exactly.</p><h2>What does it do?</h2><p>For the recorded case “0 edits · step 64”, the reference was 23 B unedited and the comparison was 23 B predicted. 0 full rows and 0 extra samples. Packet size change +0 B. See the other cases below.</p><h2>Why does it matter?</h2><p>A successful result under these conditions is a reason to test on new data, not a guarantee of savings. A negative or mixed result is also useful: it shows where an approach should not be assumed to work.</p><h2>What should happen next?</h2><p>INV-FRA-01 · Repeat the row boundary test under the next predictor.</p></div>
 <section class="play pg" data-comparison="2">
 <div class="tag">Try it · Complete a row</div><div class="pg-chart">
 <div class="pg-label"><small>Frame size (bytes)</small><small class="pg-key">◆ Unchanged · 23 B</small></div>

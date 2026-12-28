@@ -149,7 +149,8 @@ details p{max-width:90ch}
 </style>
 <main><header><a class="brand" href="index.html"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
 ATHENA / TADA Labs</a><nav><a href="../reviewed/index.html">Reviewed findings</a></nav></header><article id="t-01b4b728123d6ecc52ec"><div class="row crumb"><a href="index.html">← All discoveries</a>
-<span class="tag">Preliminary · LAB-001</span></div><h1>One more edit made the packet smaller</h1><p class="lede">Changing the last 47 samples took 254 bytes. Changing one more cut the packet to 66 bytes. Both versions decoded exactly.</p>
+<span class="tag">Preliminary · LAB-001</span></div><h1>One more edit made the packet smaller</h1><p class="lede">Changing the last 47 samples took 254 bytes. Changing one more changed the packet to 66 bytes. Both versions decoded exactly.</p>
+<div class="plain-language"><h2>What is it?</h2><p>This experiment tests whether changing a small part of synthetic data affects how much space is needed to store it exactly.</p><h2>What does it do?</h2><p>For the recorded case “0 edits · step 0”, the reference was 2310 B raw and the comparison was 66 B predicted. Change from the unaltered predictor frame: +0 B. See the other cases below.</p><h2>Why does it matter?</h2><p>A successful result under these conditions is a reason to test on new data, not a guarantee of savings. A negative or mixed result is also useful: it shows where an approach should not be assumed to work.</p><h2>What should happen next?</h2><p>FRA-01 · Check the same suffixes under a different prediction rule.</p></div>
 <section class="play pg" data-comparison="48">
 <div class="tag">Try it · Change one more sample</div><div class="pg-chart">
 <div class="pg-label"><small>Frame size (bytes)</small><small class="pg-key">◆ Largest drop</small></div>
