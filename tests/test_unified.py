@@ -242,7 +242,7 @@ class Unified(unittest.TestCase):
 
     def test_submission_failure_drains_then_recovers_unassigned_claims(self):
         def reject(self,fn,*args,**kwargs):
-            if fn is research_worker.perform:
+            if fn in (research_worker.perform,director.result_journal.perform_study):
                 raise RuntimeError("simulated thread limit")
             return original(self,fn,*args,**kwargs)
         original = ThreadPoolExecutor.submit

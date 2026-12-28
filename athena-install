@@ -379,18 +379,40 @@ def running_dashboard(state):
             return True
 
 
+def require_drained_journal(state):
+    """An exact-runtime receipt must not be orphaned by activation/rollback."""
+    root = state / "result-journal-v1"
+    if root.exists() and any(root.glob("*/*.json")):
+        raise RuntimeError("Pending result journal receipts: restart the pinned current runtime to replay before updating or rolling back.")
+
+
+def guarded_switch(state, link, target):
+    """Exclude other director ownership from receipt check through selection."""
+    with (state/"director.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError("Director still active; drain the pinned runtime before switching releases") from exc
+        require_drained_journal(state)
+        switch(link,target)
+
+
 def activate(link, previous, current, target, state, options, mode, address,
              *, restart_address=None):
     """Commit a manual selection only after requested startup succeeds."""
     marker = state / "shutdown"
     disabled = (state / "updates.off").exists()
     stopped = marker.exists()
-    attempted_start = False
+    attempted_start = changed = False
     try:
         policy(state, options.auto_update)
         if link is not None:
             link.parent.mkdir(parents=True, exist_ok=True)
-            switch(link, target)
+            if current!=target:
+                guarded_switch(state,link,target)
+                changed=True
+            else:
+                switch(link,target)
         if address is not None:
             marker.unlink(missing_ok=True)
             attempted_start = True
@@ -399,10 +421,11 @@ def activate(link, previous, current, target, state, options, mode, address,
         # The previous-release pointer is not modified until startup succeeds.
         # Restore ownership even if restarting the old process subsequently fails.
         try:
-            if link is not None:
+            if link is not None and changed:
                 if current:
-                    switch(link, current)
+                    guarded_switch(state,link,current)
                 else:
+                    require_drained_journal(state)
                     link.unlink(missing_ok=True)
             if options.auto_update is not None:
                 policy(state, not disabled)

@@ -1,5 +1,5 @@
 """Run the managed updater against a disposable launcher and a real SQLite ledger."""
-from contextlib import closing, redirect_stdout
+from contextlib import closing, redirect_stdout, ExitStack
 from io import StringIO
 import json
 from pathlib import Path
@@ -30,10 +30,11 @@ class MaintenanceTests(unittest.TestCase):
         self.link.symlink_to(self.current)
         self.db = self.enterContext(closing(ledger.initialize(self.base)))
         ledger.control(self.db, {"mode": "running"})
-        self.enterContext(m.w.exclusive(self.base))
+        director_lock=self.enterContext(ExitStack())
+        director_lock.enter_context(m.w.exclusive(self.base))
         m.write(self.base, "dashboard.url", f"http://{IP}:8789/")
         self.app = runpy.run_path(str(Path(__file__).resolve().parents[1] / "athena-install"))
-        self.app.update(LINK=self.link, materialize=Mock(return_value=self.target), drain=Mock(),
+        self.app.update(LINK=self.link, materialize=Mock(return_value=self.target), drain=Mock(side_effect=lambda *a,**kw:director_lock.close()),
                         selected_address=Mock(return_value=IP), launch=Mock())
         self.enterContext(patch.object(m.w, "ROOT", self.current.parent))
         self.enterContext(patch.object(m.runpy, "run_path", return_value=self.app))

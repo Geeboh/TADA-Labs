@@ -241,6 +241,22 @@ class ManualLifecycleTests(unittest.TestCase):
         self.app["candidate_doctor"](self.base, target, explicit_legacy=True)
         self.assertEqual(self.doctor_commands[-1][-1], "doctor")
 
+    def test_guarded_switch_refuses_active_director_and_pending_receipt(self):
+        from athena import workspace
+        self.seed_user_state()
+        self.link.parent.mkdir(parents=True,exist_ok=True)
+        target=self.versions/NEW/"athena-install"
+        with workspace.exclusive(self.base):
+            with self.assertRaisesRegex(RuntimeError,"Director still active"):
+                self.app["guarded_switch"](self.base,self.link,target)
+        receipt=self.base/"result-journal-v1"/"00"/("a"*64+".json")
+        receipt.parent.mkdir(parents=True)
+        receipt.write_text("retained")
+        with self.assertRaisesRegex(RuntimeError,"Pending result journal"):
+            self.app["guarded_switch"](self.base,self.link,target)
+        self.assertFalse(self.link.is_symlink())
+        self.assertTrue(receipt.exists())
+
     def test_failed_preflight_does_not_drain_or_activate(self):
         self.successful("install", OLD)
         self.ref = NEW

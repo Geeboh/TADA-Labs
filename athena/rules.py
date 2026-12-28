@@ -2,7 +2,7 @@
 from itertools import combinations
 import json
 
-from . import documentation, extraction, fieldwork, methods, research, science, synthesis
+from . import documentation, extraction, fieldwork, methods, research, science, synthesis, discovery_frontier
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS rule_scan(id INTEGER PRIMARY KEY, pos INTEGER);
@@ -208,5 +208,19 @@ def report(db, base):
     remaining = db.execute("""SELECT count(*) FROM trials t WHERE t.rowid>(SELECT pos FROM rule_scan)
         AND t.state='done' AND t.review!='rejected' AND t.digest IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM rule_evidence e WHERE e.trial=t.id)""").fetchone()[0]
+    # Empirical comparisons are not foundational identities: label and
+    # separate them within Notable, never promote to Groundbreaking.
+    for finding in discovery_frontier.library_findings(db):
+        groups["Notable"]["rules"].append(dict(id="study/"+finding["id"],
+            title=finding["title"],formula="Measured directional effect: "+format(finding["mean_directional_effect"],".1%"),
+            variables="Paired synthetic measurements of "+finding["objective"]+" under distinct sizes/stress conditions.",
+            implication="Prioritise independent replication, scale and transfer testing.",
+            boundary="Preliminary empirical relationship based on ledger aggregates and bounded representative remeasurement, not a mathematical identity or independent acceptance. "
+                     +str(finding["counterexamples"])+" opposite-direction observations; "
+                     +str(finding["observed_tradeoffs"])+" observed objective tradeoffs.",
+            observations=finding["n"],accepted=0,labs=["ATHENA-RESEARCH"],examples=[
+                dict(id=s["id"],lab="ATHENA-RESEARCH",review="Preliminary synthetic study",
+                     measurement=str(s["control"])+" → "+str(s["candidate"]),matches=s["agrees"],
+                     page="/library/"+finding["page"]) for s in finding["samples"][:3]]))
     lab = extraction.report(db, base, groups)
     return dict(extraction=lab, trials=stats[0], labs=stats[1], updated=stats[2], remaining=remaining, groups=list(groups.values()))

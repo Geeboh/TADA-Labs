@@ -282,20 +282,25 @@ def complete(db, job, future):
         reason="Independent verification worker "+type(exc).__name__+"; "+("manual review required" if state=="escalated" else "retry queued")
     with db:
         db.execute("BEGIN IMMEDIATE")
-        matching=db.execute("SELECT 1 FROM trials WHERE id=? AND coalesce(digest,'')=? AND review='pending' AND state='done'",
-                            (job["id"],job["digest"])).fetchone()
-        held=db.execute("""SELECT reason,current FROM meta_trial_reviews WHERE trial=? AND digest=? AND policy=?
-            AND state='running' AND attempts=?""",(job["id"],job["digest"],job["policy"],job["attempt"])).fetchone()
-        if not held or not held["current"] or not matching:
-            state,reason="superseded","Evidence or manual decision changed"
-        elif held["reason"] in ("Evidence or protocol changed without a new digest","Evidence reactivated during verification"):
-            state,reason="escalated",held["reason"]
-        elif state=="superseded":
-            state,reason="escalated","Evidence changed during verification; independent assessment required"
-        db.execute("""UPDATE meta_trial_reviews SET state=?,reason=?,finished=?
-            WHERE trial=? AND digest=? AND policy=? AND state='running' AND attempts=?""",
-            (state,reason,time.time() if state!="queued" else None,job["id"],job["digest"],job["policy"],job["attempt"]))
+        apply_result(db,job,state,reason)
 
+
+def apply_result(db,job,state,reason):
+    if state not in ("verified","escalated","superseded","queued") or not isinstance(reason,str) or len(reason)>400:
+        raise ValueError("Invalid META receipt")
+    matching=db.execute("SELECT 1 FROM trials WHERE id=? AND coalesce(digest,'')=? AND review='pending' AND state='done'",
+                        (job["id"],job["digest"])).fetchone()
+    held=db.execute("""SELECT reason,current FROM meta_trial_reviews WHERE trial=? AND digest=? AND policy=?
+        AND state='running' AND attempts=?""",(job["id"],job["digest"],job["policy"],job["attempt"])).fetchone()
+    if not held or not held["current"] or not matching:
+        state,reason="superseded","Evidence or manual decision changed"
+    elif held["reason"] in ("Evidence or protocol changed without a new digest","Evidence reactivated during verification"):
+        state,reason="escalated",held["reason"]
+    elif state=="superseded":
+        state,reason="escalated","Evidence changed during verification; independent assessment required"
+    db.execute("""UPDATE meta_trial_reviews SET state=?,reason=?,finished=?
+        WHERE trial=? AND digest=? AND policy=? AND state='running' AND attempts=?""",
+        (state,reason,time.time() if state!="queued" else None,job["id"],job["digest"],job["policy"],job["attempt"]))
 
 def status(db):
     if not available(db):

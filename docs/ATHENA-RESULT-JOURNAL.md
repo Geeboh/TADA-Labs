@@ -1,13 +1,13 @@
-# ATHENA — Partitioned append-only result journal pilot
+# ATHENA — Partitioned append-only result journal
 
 Owner-approved priority in ATHENA-RESEARCH DATA / LAB-004 Adaptive Storage
-Intelligence. This first implementation is an opt-in, journal-first **spool**,
+Intelligence. The managed implementation is a default-on, journal-first **spool**,
 not a replacement for the transactional scheduler or a new public discovery.
 
 ## Flow and boundaries
 
 1. Existing SQLite claims reserve trial slots as before.
-2. A normal lab worker completes its pinned experiment and publishes its
+2. Each ordinary trial, technical study or independent META review worker publishes its
    entire result plus original claim, engine, runtime and attempt identity.
    The result is one immutable append-only segment in one of 48 deterministic
    hash partitions. Distinct records never overwrite one another. There is no
@@ -15,11 +15,13 @@ not a replacement for the transactional scheduler or a new public discovery.
 3. Acknowledgement requires file fsync, atomic hard-link publication with
    no replacement, and directory fsync. The key and body are checksummed,
    canonical JSON and bounded to 8 MiB per record.
-4. The existing director validates and commits the result with its usual
-   descendants and evidence. Only after FULL-synchronous SQLite commit and
-   exact result/digest readback may the segment be retired. Historical
-   evidence remains in SQLite. Technical studies retain their existing
-   durable private reports; do not duplicate or migrate them.
+4. Verification runs on the completing worker before publication; restart
+   revalidates retained receipts. The director projects bounded batches with
+   ordinary descendants, technical measurements and META receipts. The batch
+   size adapts to observed latency. Timing-study duty continues to count
+   reserved cohort wall time including durable commitment (not actual CPU time). FULL-synchronous SQLite commit records an
+   exact receipt digest in the same transaction; only then may segments be
+   retired. Technical studies retain their existing private arm reports.
 5. Restart scans and replays published receipts **before** requeuing interrupted
    claims, including if the feature is turned off. A crash after commit but
    before acknowledgement is idempotent. A wrong attempt, runtime, digest,
@@ -35,7 +37,7 @@ not automatically reclaimed. Integrity hashes detect accidental corruption,
 not an adversary with write access to the runtime. A same-filesystem POSIX
 hard link, fsync, and a local lab-owned filesystem are required.
 
-The feature is off by default. Resource admission retains a conservative
+The feature is on by default. Resource admission retains a conservative
 additional reserve for all 64 possible executor threads and bounded record
 size. Sustained disk failure or exhausted space halts ambiguous journal
 claims; never silently drop evidence to maintain a slot count.
@@ -76,19 +78,17 @@ tmpfs. The ext4 screen showed lower publication tail latency and faster
 complete ingestion, but neither observation substitutes for the host ZFS
 screen or useful-science measurements.
 
-## Pilot use and rollback
+## Managed use and rollback
 
-Only after guarded review and CI, first qualify on an isolated test runtime.
-For a controlled foreground pilot after the existing director has drained:
+After guarded review and CI, update through the existing lifecycle command.
 
 ```sh
-ATHENA_RESULT_JOURNAL=on python3 -m athena start --continuous
+athena update --start
 ```
 
 Do not run against a shared production ledger or launch a second director.
-For the pilot, disable automatic updates and ensure the exact compatible runtime
-is retained. To stop new journal writes, drain cleanly, restart with
-ATHENA_RESULT_JOURNAL=off (default), and confirm all receipts have been
+Retain the exact compatible runtime. To stop new journal writes, drain cleanly, restart with
+ATHENA_RESULT_JOURNAL=off, and confirm all receipts have been
 projected. Recovery runs even when disabled. Never roll back to a version
 without this replay code while published receipts remain; older versions
 would treat those claims as interrupted. Preserve the journal directories,
@@ -100,14 +100,40 @@ receipts if recovery is blocked; no private data is published.
 
 ## Next engineering steps
 
-The initial implementation decouples evidence publication but **does not
+The managed implementation decouples evidence publication but **does not
 eliminate the SQLite scheduler's claim and projection contention**: completed
 jobs still occupy their reserved ledger slots until their projection commits.
 It does not support continued admissions during a database outage. Qualify
-true segmented append logs with one exclusive writer per partition, adaptive
-group commit and bounded background projection; measure actual 48-slot useful
+true contiguous segmented append logs and further projection optimization; measure actual 64-slot useful
 research throughput, tail latency, disk reserve, interruption recovery and
 historical queries against the baseline. Preserve assignment fairness, slot
 accounting, evidence validation, STD-KTR-01, STD-BDL-01 and STD-MFE-01. Promote
 the journal to authoritative storage only after explicit qualification and
 a reversible migration plan, including rollback compatibility.
+
+
+## Discovery allocation and qualification
+
+`test_journal_throughput.py` exercises repeated mixed 64-slot waves with real
+bounded synthetic study verification and independent META review while a
+separate SQLite connection holds the writer. Projection must preserve every
+receipt, respect the total slot budget and leave owner trial decisions pending.
+This is not a live-host or filesystem performance qualification.
+
+META maintains directional effect estimates grouped by representation pair,
+fixture family and objective; distinct sizes/stress conditions contribute once.
+Repeated agreement raises the screening score, contradiction and tradeoffs
+reduce it. Historical retained comparisons are swept in bounded batches.
+Evidence-weighted selection can borrow part of the lead and dispatch budgets,
+while FIFO and independent grammar exploration retain protected passage. No
+score confers scientific acceptance or authorizes a paid deep dive.
+
+## Local discovery and rule readers
+
+Verified synthetic study measurements feed a separate local preliminary
+collection, with named transformations, effect across distinct conditions,
+representative remeasured observations, counterexamples and objective tradeoffs.
+The Foundational Rules reader includes these under Notable empirical
+relationships, never as general identities or independently accepted rules.
+The reviewed and public trial registers are unchanged; no automatic scientific
+endorsement or new public-data pathway is introduced.

@@ -14,7 +14,7 @@ import time
 
 from . import ledger as l, dispatch, research, workspace as w, editions, reflection, improvement, frontier, pages, exchange, fieldwork, highlights, discoveries, extraction, relationship_lab, resilience, intelligence, instrument, experiment
 
-from . import result_journal, flow_events, trial_review
+from . import result_journal, flow_events, trial_review, meta, discovery_frontier
 
 WORKER = Path(__file__).with_name("worker.py")
 
@@ -49,8 +49,9 @@ def perform(tree, job, engine):
 def perform_journalled(journal, tree, job, engine):
     """Return a durable receipt rather than an in-memory result."""
     result = perform(tree, job, engine)
-    return result_journal.publish(journal, job, engine, result)
+    return result_journal.stage(journal,"trial",job,engine,result)
 
+@instrument.measured("Documentation selection")
 def _selection(db):
     ids = highlights.selected(db, review=None)
     # The editor computes replication statistics. The scheduler only needs a
@@ -58,7 +59,7 @@ def _selection(db):
     links = tuple(map(tuple, db.execute("""SELECT m.id,m.pos FROM extraction_methods m
         JOIN extraction_rounds r ON r.generation=m.generation
         WHERE m.pos>=r.last_seq ORDER BY m.id""")))
-    return links, tuple(map(tuple, db.execute("""SELECT id,review,digest FROM trials
+    return links, tuple(discovery_frontier.library_selection(db)), tuple(map(tuple, db.execute("""SELECT id,review,digest FROM trials
                           WHERE id IN (SELECT value FROM json_each(?)) ORDER BY id""", (json.dumps(ids),))))
 
 
@@ -78,7 +79,8 @@ def render(base, reviewed=False, check=False, *, curated=True):
                     (not marker.is_file() or marker.read_text() != json.dumps(shortlist)))):
                 raise ValueError("stale or linked library.selection")
             records = l.records(db, shortlist=shortlist, reviewed_only=reviewed)
-            output = (discoveries.build(records, leads=extraction.leads(db)).items()
+            output = (discoveries.build(records, leads=extraction.leads(db),
+                                     studies=discovery_frontier.library_findings(db)).items()
                       if curated else editions.emit(records, reviewed))
             for key, data in output:
                 if not (reviewed or curated) and key.endswith(".html"):
@@ -108,6 +110,14 @@ def render(base, reviewed=False, check=False, *, curated=True):
                 record.write_text(json.dumps(shortlist))
                 record.replace(marker)
     return folder
+
+
+def refresh_edition(base,previous):
+    with closing(l.connect(base)) as db:
+        selection=_selection(db)
+    if selection!=previous:
+        render(base)
+    return selection
 
 
 def replay(db, identity, *, allow_published=True):
@@ -249,6 +259,12 @@ def interrupted_improvement(db):
         db.execute("UPDATE improvements SET decision='blocked',reason='Study interrupted' WHERE decision='running'")
 
 
+@instrument.measured("Knowledge exchange")
+def advance_exchange(base):
+    with closing(l.connect(base)) as db:
+        exchange.advance(db)
+
+
 def prepare_ready(base, db, prepared, pending, setup):
     """One Git writer. Other labs continue during setup and when a peer is blocked."""
     if pending is not None:
@@ -279,6 +295,8 @@ def prepare_ready(base, db, prepared, pending, setup):
 
 def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=None, session=None):
     with w.exclusive(base), closing(l.initialize(base)) as db, flow_events.recording(base):
+        db.execute("PRAGMA busy_timeout=150")
+        db.admission_seconds=.15
         engine = l.settings(db)["engine"]
         if engine != research.engine():
             raise ValueError("engine changed. Keep earlier evidence and run with its pinned revision")
@@ -287,10 +305,11 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         journal = result_journal.open_existing(base)
         if journal is not None:
             result_journal.replay(journal, db, engine)
-        journal_writes = journal is not None and os.environ.get(result_journal.FLAG) == "on"
+        journal_writes = journal is not None and os.environ.get(result_journal.FLAG,"on") == "on"
         l.recover(db)
         trial_review.recover(db)
         comparisons = dispatch.Research(base,session if continuous else None)
+        comparisons.journal = journal if journal_writes else None
         comparisons.recover(db)
         if continuous:
             extraction.check_engine(db)
@@ -301,6 +320,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             l.event(db, "Director started")
         successes = {}
         def observed(name, operation, *args, **kwargs):
+            began=time.monotonic()
             try:
                 result = operation(*args, **kwargs)
             except dispatch.SubmissionError:
@@ -312,6 +332,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             else:
                 successes[name] = time.time()
                 return result
+            finally:
+                instrument.emit("Director · "+name,time.monotonic()-began)
 
         def admit_reviews(workers,running,slots,*,elastic=False):
             with ExitStack() as stack:
@@ -323,13 +345,16 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         stack.enter_context(w.exclusive(base,"qualification-study"))
                     except (OSError,RuntimeError):
                         return []
+                if journal_writes and not result_journal.admission_ready(base):
+                    return []
                 technical=sum("kind" in j for j in running.values())
                 ordinary=sum("kind" not in j and not j.get("review_task") for j in running.values())
                 ceiling=trial_review.capacity(base,slots,technical,ordinary_active=ordinary,elastic=elastic)
                 jobs=observed("META review admission",trial_review.claim,db,ceiling,elastic=elastic) or []
                 for job in jobs:
                     try:
-                        running[workers.submit(trial_review.perform,base,job)] = job
+                        running[(workers.submit(result_journal.perform_review,journal,base,job,engine) if journal_writes
+                                 else workers.submit(trial_review.perform,base,job))] = job
                     except Exception as exc:
                         raise dispatch.SubmissionError("Claimed META review could not start") from exc
                 return jobs
@@ -346,19 +371,121 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         study_turn = False
         review_turn = True
         review_reserved = False
-        pending = edition = study = publication = None
+        pending = edition = study = publication = exchange_task = None
         side = relationship_lab.Service()
         from . import next_phase
         phase = next_phase.Provisioner()
         next_check = next_frontier = 0
+        projection=meta.ProjectionBudget()
+        comparisons.projection=projection
+        def collect(done, running):
+            nonlocal next_frontier
+            # Preflight exceptional journal futures before committing any receipt.
+            for future in done:
+                if isinstance(future.exception(),result_journal.JournalError):
+                    raise future.exception()
+            receipts=[]
+            for future in done:
+                if future.exception() is None and isinstance(future.result(),result_journal.Prepared):
+                    job=running[future]
+                    lane="review" if job.get("review_task") else "study" if "kind" in job else "trial"
+                    if future.result().path!=journal.path(result_journal.task_key(lane,job)):
+                        raise result_journal.JournalError("Future and journal claim differ")
+                    receipts.append((future,job,future.result()))
+            # Oldest durable receipts first. One latency-bounded batch per
+            # collection pass allows admissions to interleave with projection.
+            receipts.sort(key=lambda item:item[2].finished)
+            if receipts:
+                batch=receipts[:projection.limit]
+                began=time.monotonic()
+                try:
+                    result_journal.project_many(journal,db,[entry for _,_,entry in batch],engine)
+                except sqlite3.OperationalError as exc:
+                    if not resilience.busy(exc):
+                        raise
+                    resilience.incident(base,"Result journal batch projection",exc)
+                    projection.observe(time.monotonic()-began,0)
+                    batch=[]
+                else:
+                    projection.observe(time.monotonic()-began,len(batch))
+                for future,job,entry in batch:
+                    if not job.get("review_task"):
+                        flow_events.emit(base,"done",job)
+                        if "kind" in job:
+                            if job["kind"]!="phase":
+                                comparisons.next_check=0
+                                comparisons.throughput.finish_timing(time.monotonic())
+                        elif job["number"]>frontier.OFFSET:
+                            next_frontier=0
+                        successes["Result commit"]=time.time()
+                    del running[future]
+            done=[future for future in done if future in running and
+                  (future.exception() is not None or not isinstance(future.result(),result_journal.Prepared))]
+            for future in done:
+                job = running[future]
+                if job.get("review_task"):
+                    try:
+                        trial_review.complete(db,job,future)
+                    except sqlite3.OperationalError as exc:
+                        if not resilience.busy(exc):
+                            raise
+                        resilience.incident(base,"META review commit",exc)
+                        continue
+                    del running[future]
+                    continue
+                if "kind" in job:
+                    try:
+                        comparisons.complete(db,job,future)
+                    except sqlite3.OperationalError as exc:
+                        if not resilience.busy(exc):
+                            raise
+                        resilience.incident(base,"Research result commit",exc)
+                        continue
+                    del running[future]
+                    continue
+                try:
+                    l.finish(db, job, future.result())
+                    if job["number"] > frontier.OFFSET:
+                        next_frontier = 0
+                    successes["Result commit"] = time.time()
+                    state = "done"
+                except sqlite3.OperationalError as exc:
+                    if not resilience.busy(exc):
+                        raise
+                    resilience.incident(base, "Result commit", exc)
+                    continue
+                except result_journal.JournalError:
+                    # The receipt may already be durable. Never mark its
+                    # claim failed, and let restart replay before recovery.
+                    raise
+                except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
+                    if isinstance(exc, ValueError):
+                        with db:
+                            db.execute("""UPDATE trials SET state=CASE WHEN attempts<3 THEN
+                                'queued' ELSE 'failed' END, error=? WHERE id=?""", (str(exc), job["id"]))
+                            reflection.incident(db, job["lab"], job["id"], exc)
+                            l.event(db, f"{job['id']} held · {exc}")
+                        # Trial claims expose the pre-increment attempts counter.
+                        state = "queued" if job["attempts"] + 1 < 3 else "failed"
+                        prepared[job["lab"]] = None
+                        with db:
+                            db.execute("UPDATE labs SET blocked=? WHERE lab=?", (str(exc), job["lab"]))
+                    else:
+                        state = l.fail(db, job, exc)
+                flow_events.emit(base, "retry" if state == "queued" else state, job)
+                del running[future]
+
         rendered, next_edition, previous_selection = -1, 0, None
         # Provisioning, experiments and documentation have independent lifetimes.
         with (comparisons, ThreadPoolExecutor(1) as setup, ThreadPoolExecutor(64) as workers,
-              ThreadPoolExecutor(1) as editor, ThreadPoolExecutor(1) as analyst,
+              ThreadPoolExecutor(1) as editor, ThreadPoolExecutor(1) as analyst, ThreadPoolExecutor(1) as knowledge,
               intelligence.Observer(base, continuous) as observer):
             if ready is not None:
                 ready.set()
             while True:
+                instrument.heartbeat()
+                if running:
+                    collect([future for future in running if future.done()],running)
                 if shutdown and shutdown.is_set() and l.settings(db)["mode"] != "stopped":
                     l.control(db, {"mode": "stopped"})
                 config = l.settings(db)
@@ -380,18 +507,27 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         previous_selection = None
                     else:
                         successes["Documentation"] = time.time()
+                        if continuous:
+                            previous_selection=edition.result()
                     edition = None
                 generation = db.execute("SELECT generation FROM editorial").fetchone()[0]
                 if (continuous or rendered != generation) and not edition and time.monotonic() >= next_edition:
-                    selection = observed("Documentation selection", _selection, db) if continuous else generation
-                    if selection != previous_selection:
-                        edition = editor.submit(render, base)
-                        previous_selection = selection
+                    if continuous:
+                        edition=editor.submit(refresh_edition,base,previous_selection)
+                    elif generation!=previous_selection:
+                        edition=editor.submit(render,base)
+                        previous_selection=generation
                     rendered = generation
                     next_edition = time.monotonic() + (15 if continuous else max(3, generation / 100))
-                if mode == "running" and not full:
+                journal_ready=not journal_writes or result_journal.admission_ready(base)
+                if mode=="running" and not journal_ready:
+                    comparisons.hold="Result journal disk reserve: waiting for free space"
+                if mode == "running" and not full and journal_ready:
                     if continuous and time.monotonic() >= next_frontier:
-                        observed("Knowledge exchange", exchange.advance, db)
+                        if exchange_task is None or exchange_task.done():
+                            if exchange_task and exchange_task.exception():
+                                resilience.incident(base,"Knowledge exchange",exchange_task.exception())
+                            exchange_task=knowledge.submit(advance_exchange,base)
                         observed("Methods", frontier.commission, db)
                         plan = observer.plan
                         if plan and plan.get("reopen") and plan is not last_reopen:
@@ -445,6 +581,10 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         if len(running)>before:
                             study_turn = False
                     while ready and (limit is None or count < limit):
+                        if journal_writes and not result_journal.admission_ready(base):
+                            comparisons.hold="Result journal disk reserve: waiting for free space"
+                            admission_failed=True
+                            break
                         if shutil.disk_usage(base).free < 512 << 20:
                             l.control(db, {"mode": "paused"})
                             with db:
@@ -501,69 +641,14 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     publishing=bool(publication and not publication.done()))
                 if running:
                     done, _ = wait(running, timeout=0.2, return_when=FIRST_COMPLETED)
-                    for future in done:
-                        job = running[future]
-                        if job.get("review_task"):
-                            try:
-                                trial_review.complete(db,job,future)
-                            except sqlite3.OperationalError as exc:
-                                if not resilience.busy(exc):
-                                    raise
-                                resilience.incident(base,"META review commit",exc)
-                                continue
-                            del running[future]
-                            continue
-                        if "kind" in job:
-                            try:
-                                comparisons.complete(db,job,future)
-                            except sqlite3.OperationalError as exc:
-                                if not resilience.busy(exc):
-                                    raise
-                                resilience.incident(base,"Research result commit",exc)
-                                continue
-                            del running[future]
-                            continue
-                        try:
-                            if journal_writes:
-                                result_journal.project(journal, db, future.result(), engine)
-                            else:
-                                l.finish(db, job, future.result())
-                            if job["number"] > frontier.OFFSET:
-                                next_frontier = 0
-                            successes["Result commit"] = time.time()
-                            state = "done"
-                        except sqlite3.OperationalError as exc:
-                            if not resilience.busy(exc):
-                                raise
-                            resilience.incident(base, "Result commit", exc)
-                            continue
-                        except result_journal.JournalError:
-                            # The receipt may already be durable. Never mark its
-                            # claim failed, and let restart replay before recovery.
-                            raise
-                        except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as exc:
-                            if isinstance(exc, ValueError):
-                                with db:
-                                    db.execute("""UPDATE trials SET state=CASE WHEN attempts<3 THEN
-                                        'queued' ELSE 'failed' END, error=? WHERE id=?""", (str(exc), job["id"]))
-                                    reflection.incident(db, job["lab"], job["id"], exc)
-                                    l.event(db, f"{job['id']} held · {exc}")
-                                # Trial claims expose the pre-increment attempts counter.
-                                state = "queued" if job["attempts"] + 1 < 3 else "failed"
-                                prepared[job["lab"]] = None
-                                with db:
-                                    db.execute("UPDATE labs SET blocked=? WHERE lab=?", (str(exc), job["lab"]))
-                            else:
-                                state = l.fail(db, job, exc)
-                        flow_events.emit(base, "retry" if state == "queued" else state, job)
-                        del running[future]
+                    collect(done,running)
                     continue
                 if mode == "stopped" or full:
                     break
                 if pending and mode == "running":
                     time.sleep(0.05)
                     continue
-                if mode == "running" and observed("Methods", frontier.commission, db):
+                if mode == "running" and journal_ready and observed("Methods", frontier.commission, db):
                     continue
                 if not continuous:
                     break

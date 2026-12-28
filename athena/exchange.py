@@ -110,11 +110,10 @@ def _open(db, flags):
     return lab
 
 
-def _transfer(db, recipient):
-    from . import ledger
+def _candidate(db, recipient):
     # Only route compatible experiments. Other findings stay available in briefs.
     # One replication per originating programme/question/outcome and destination.
-    rows = db.execute("""SELECT o.* FROM observed o JOIN trials t ON t.id=o.source
+    return db.execute("""SELECT o.* FROM observed o JOIN trials t ON t.id=o.source
         WHERE o.sender!=? AND t.review!='rejected' AND t.state='done'
         AND o.number>=? AND o.number<? AND NOT EXISTS (
             SELECT 1 FROM cross_checks c WHERE c.sender=o.sender AND c.recipient=?
@@ -122,7 +121,21 @@ def _transfer(db, recipient):
         AND NOT EXISTS (SELECT 1 FROM trials x WHERE x.lab=? AND x.number=o.number)
         ORDER BY o.finished DESC LIMIT 1""",
         (recipient, science.COUNT, science.COUNT + 63*128, recipient, recipient)).fetchone()
+ 
+
+def _transfer(db, recipient, rows):
+    from . import ledger
+    # Recheck mutable source and destination state after the read-only scan.
     if not rows:
+        return
+    if not db.execute("""SELECT 1 FROM labs, director WHERE lab=? AND enabled AND NOT paused
+                         AND blocked='' AND mode='running'""",(recipient,)).fetchone():
+        return
+    if not db.execute("SELECT 1 FROM trials WHERE id=? AND state='done' AND review!='rejected'",
+                      (rows["source"],)).fetchone():
+        return
+    if db.execute("SELECT 1 FROM cross_checks WHERE sender=? AND recipient=? AND question=? AND outcome=?",
+                  (rows["sender"],recipient,rows["question"],rows["outcome"])).fetchone():
         return
     reason = f"Check {rows['source']} under the local protocol. Source outcome was {rows['outcome']}."
     target = ledger.propose(db, recipient, rows["number"], rows["source"], reason, 5)
@@ -143,11 +156,17 @@ def advance(db):
         backfill(db)
         rules.backfill(db)
         opened = _open(db, interests.flags(db))
-        for lab, in db.execute("""SELECT lab FROM labs WHERE enabled AND NOT paused AND blocked=''
+    # Historical search can be expensive. Never hold SQLite's writer lock
+    # across the per-lab anti-joins. Recheck eligibility inside each short write.
+    for lab, in db.execute("""SELECT lab FROM labs WHERE enabled AND NOT paused AND blocked=''
                 AND lab!='METHODS'""").fetchall():
-            if lab != opened:
-                _transfer(db, lab)
-        return opened
+        if lab != opened:
+            candidate=_candidate(db,lab)
+            if candidate:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    _transfer(db,lab,candidate)
+    return opened
 
 
 def report(db):

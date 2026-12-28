@@ -862,6 +862,9 @@ function showStudies(s) {
   if (r?.hold && s.active) notes.push(r.hold);
   const supervision=r?.supervision;
   const age=Date.now()/1000-supervision?.time;
+  if (s.active && supervision && age>=20) notes.push("META supervision sample is "+Math.round(age)+"s old; current admission state is unknown.");
+  if (s.active && supervision && age>=0 && age<20 && supervision.awaiting_commit_slots>0)
+    notes.push(supervision.awaiting_commit_slots+" completed slots awaiting result projection · oldest "+Math.round(supervision.oldest_commit_wait_seconds||0)+"s.");
   if (s.active && supervision && age>=0 && age<20 && supervision.idle_with_eligible_seconds>=10){
     const delay=supervision.unexplained_seconds>=10;
     const ceiling=Number.isFinite(supervision.resource_slots)&&Number.isFinite(s.slots)
