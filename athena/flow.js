@@ -359,7 +359,7 @@ const researchCycle = (() => {
         "Evidence from other labs · Open Lab transfers to inspect all routes",cyan],
       ["frontier","Discovery",short(d.leads)+" leads",short(r.followups)+" follow-ups",
         [num(d.generated)+" hypotheses",d.status,num(d.target)+" target",num(h?.methods?.admitted)+" methods admitted"].filter(Boolean).join(" · "),mint],
-      ["review","Trial review",short(s.pending)+" pending",short(s.accepted)+" accepted  ·  "+short(s.rejected)+" rejected",
+      ["review","Trial review",short(s.meta_review?.queued ?? s.pending)+" queued",s.meta_review ? short(s.meta_review.verified)+" verified · "+short(s.meta_review.escalated)+" escalated" : short(s.accepted)+" accepted  ·  "+short(s.rejected)+" rejected",
         "Trial reviews · "+(site?.enabled?site.status:site?"Automatic publication off":"Publication unavailable"),gold],
       ["results","Results",short(t.done)+" done",short(t.failed)+" failed",
         "Lab trials and current-build studies · "+num(r.done)+" studies done · "+num(r.failed)+" studies failed",cyan]

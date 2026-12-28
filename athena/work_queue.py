@@ -7,6 +7,8 @@ import hashlib
 import json
 import time
 
+from . import trial_review
+
 from . import next_phase as phase, resilience, workspace as w, discovery, discovery_frontier
 
 SCHEMA = """
@@ -118,7 +120,7 @@ def claim(db, capacity, pins, *, kind="phase"):
         if cfg["mode"] != "running" or capacity <= 0:
             return []
         trial_slots = db.execute("SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
-        used = trial_slots + occupied(db)
+        used = trial_slots + occupied(db) + trial_review.occupied(db)
         count = min(capacity,cfg["slots"]-used)
         if count < 1:
             return []
@@ -255,7 +257,7 @@ def summary(db, *, details=True):
     data["active"]=items("state='running' ORDER BY started")
     data["upcoming"]=items("state='queued' ORDER BY rowid LIMIT 64")
     mode, slots = db.execute("SELECT mode,slots FROM director").fetchone()
-    used = data["running"] + db.execute("SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
+    used = data["running"] + trial_review.occupied(db) + db.execute("SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
     paused = db.execute("SELECT paused FROM labs WHERE lab='FRA-01'").fetchone()[0]
     fresh = sample and 0 <= time.time()-sample["time"] < 20
     for job in data["upcoming"]:

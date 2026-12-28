@@ -41,6 +41,17 @@ ATHENA-META compares two recent windows of 8–32 definitive outcomes per lab an
 3. **Decide.** Wait for 128 settled assignments, including failures, with at least 32 per arm. Adoption requires valid evidence and timing, at least five percentage points more reversals, no higher failure rate, at most 10% more slot time per assignment and lower slot cost per reversal when both arms have hits. The one-sided Fisher threshold for block *r* is `0.05 / (r × (r + 1))`. Queue interactions make this comparison exploratory. It measures the pooled ranking policy across labs and moves. Individual moves may perform differently.
 4. **Recheck.** Adoption permits one monitored block before random comparison resumes. Only moves represented in both randomised arms that still qualify historically can enter this block. Withdrawn support, invalid observations, failure or deteriorating yield or cost can end deployment early. Plans expire within 15 minutes. Changes to completed evidence invalidate them. Ordinary scheduling continues without an eligible comparison. Sparse queues may never fill a block.
 
+## Independent trial review
+
+ATHENA-META's autonomous review lane uses digest-pinned evidence, independent
+deterministic packet reconstruction and full recorded-protocol replay. The
+historic backlog is enrolled automatically without changing the evidence or
+manual review decisions. New completions enter the same durable queue.
+The review panel reports machine verification, escalation, and active claims.
+It never grants publication or proposed-research approval; unsupported or
+significant findings require separate scientific judgement. See the
+[review protocol and operator escalation workflow](ATHENA.md#throughput-starvation-and-independent-review).
+
 ## Operations and self-improvement
 
 The guarded setup thread provisions `improvement/athena-meta` or a private branch at the same revision if occupied. The dashboard shows the assignment. A low-priority worker runs installed analysis code with a 512 MiB address-space limit and a 120-second timeout. Only a pinned scan can supply a live plan. Analysis normally waits at least a minute between scans and backs off with CPU cost and contention. The director can continue ordinary work when analysis is deferred.

@@ -9,7 +9,7 @@ from typing import NamedTuple
 from . import research as r, interests, documentation, funding, trends, reflection, improvement, frontier, pages
 from .science import LABS
 from . import resilience, experiment, operating_policy
-from . import work_queue, maintenance, exchange, fieldwork, highlights, rules, extraction, flow
+from . import trial_review, work_queue, maintenance, exchange, fieldwork, highlights, rules, extraction, flow
 from .workspace import PORTFOLIO, active, assigned_branch, portfolio
 
 ADAPTERS = tuple(k for k, v in PORTFOLIO.items() if v["mode"] in ("active", "eligible"))
@@ -72,7 +72,7 @@ def _initialize(db):
     with db:
         db.executescript("BEGIN IMMEDIATE;\n" + SCHEMA + reflection.SCHEMA + improvement.SCHEMA
                          + work_queue.SCHEMA + frontier.SCHEMA + pages.SCHEMA + exchange.SCHEMA + highlights.SCHEMA
-                         + rules.SCHEMA + extraction.SCHEMA + experiment.SCHEMA)
+                         + rules.SCHEMA + extraction.SCHEMA + experiment.SCHEMA + trial_review.SCHEMA)
         db.execute("INSERT OR IGNORE INTO director VALUES(1,'stopped',?,60,?)", (slots, r.engine()))
         for lab in ADAPTERS:
             db.execute("INSERT OR IGNORE INTO labs(lab,cap,enabled) VALUES(?,4,?)", (lab, lab in LABS))
@@ -80,6 +80,7 @@ def _initialize(db):
                 continue
             for i in (0, 1):
                 propose(db, lab, i, None, "Seed a matched small-tile comparison.", 10)
+        trial_review.seed(db)
         extraction.initialize(db)
         exchange.backfill(db)
         rules.backfill(db)
@@ -205,7 +206,7 @@ def claim(db, allowed, plan=None, *, report_wait=False):
         if cfg["mode"] != "running":
             return None
         used = dict(db.execute("SELECT lab,sum(allocated) FROM trials WHERE state='running' GROUP BY lab"))
-        free = cfg["slots"] - sum(used.values()) - work_queue.occupied(db)
+        free = cfg["slots"] - sum(used.values()) - work_queue.occupied(db) - trial_review.occupied(db)
         if free < 1:
             return None
         for spec in db.execute("""SELECT *, (SELECT coalesce(max(bonus),0) FROM trials
@@ -439,6 +440,7 @@ def status(db, base):
         response["labs"].append(info)
     response.update(dict(db.execute("SELECT review,count(*) FROM trials WHERE state='done' GROUP BY review")))
     oldest = db.execute("SELECT min(finished) FROM trials WHERE state='done' AND review='pending'").fetchone()[0]
+    response["meta_review"] = trial_review.status(db)
     response["review_queue"] = dict(pending=response["pending"],oldest_age_seconds=max(0,time.time()-oldest) if oldest is not None else None,
                                     authority="Independent review required; replay does not confer acceptance")
     response["events"] = [dict(x) for x in db.execute("SELECT * FROM events ORDER BY rowid DESC LIMIT 14")]

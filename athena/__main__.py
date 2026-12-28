@@ -66,6 +66,7 @@ def cli():
     review_queue.add_argument("--limit",type=int,default=32)
     review_queue.add_argument("--lab")
     review_queue.add_argument("--after",help="continue after the last ID of a previous packet")
+    review_queue.add_argument("--escalated",action="store_true",help="only META escalations requiring independent judgement")
     review_queue.add_argument("--verify",action="store_true",help="replay evidence without deciding")
     batch = subs.add_parser("review-batch",help="record explicit digest-pinned independent review decisions")
     batch.add_argument("file",type=Path)
@@ -317,7 +318,7 @@ def main():
         elif cmd == "review":
             director.review(base, args.id, args.decision, args.note)
         elif cmd == "review-queue":
-            show(director.review_queue(db,args.limit,args.lab,verify=args.verify,after=args.after))
+            show(director.review_queue(db,args.limit,args.lab,verify=args.verify,after=args.after,escalated=args.escalated))
         elif cmd == "review-batch":
             if args.file.stat().st_size > 2<<20:
                 raise ValueError("Review batch exceeds 2 MiB")

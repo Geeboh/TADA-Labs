@@ -713,7 +713,9 @@ function render(s) {
       return line;
     }));
   }
-  put($("reviews"),s.pending+" awaiting review · "+s.accepted+" accepted · "+s.rejected+" rejected");
+  const mr=s.meta_review;
+  put($("reviews"),mr?.policy ? mr.queued+" awaiting META · "+mr.running+" verifying · "+mr.verified+" machine verified · "+mr.escalated+" escalated · "+s.accepted+" manually accepted · "+s.rejected+" manually rejected" :
+    s.pending+" awaiting review · "+s.accepted+" accepted · "+s.rejected+" rejected");
   const trials = $("recent");
   const signature = JSON.stringify(s.recent);
   if (signature !== trials.dataset.signature) {
@@ -740,8 +742,8 @@ function workTotals(s) {
   const r=s.research || {};
   const sum = key => s.labs.reduce((n,l)=>n+(l[key] || 0),0);
   // Claims can survive a director crash. They are not live workers or occupied slots.
-  const running=sum("busy")+(r.running || 0), interrupted=s.active===false ? running : 0;
-  return {running:running-interrupted, interrupted, slots:s.active===false ? 0 : sum("cost")+(r.slots || 0),
+  const running=sum("busy")+(r.running || 0)+(s.meta_review?.running || 0), interrupted=s.active===false ? running : 0;
+  return {running:running-interrupted, interrupted, slots:s.active===false ? 0 : sum("cost")+(r.slots || 0)+(s.meta_review?.running || 0),
     queued:sum("queued")+(r.queued || 0), done:sum("done")+(r.done || 0), failed:sum("failed")+(r.failed || 0)};
 }
 function activity(s) {
@@ -755,7 +757,7 @@ function activity(s) {
       held:lab.blocked || (lab.mode==="paused" ? "Lab paused" : (lab.next?.blocking_reason?.startsWith("Eligible:") ? "" : lab.next?.blocking_reason || ""))});
   }
   const results = (s.recent || []).map(t=>({...t,state:"done"})).concat(r.recent || []);
-  active.push(...(r.active || []));
+  active.push(...(r.active || []),...(s.meta_review?.active || []));
   if (s.active===false) {
     for (const job of active) queue.push({...job,state:"interrupted",held:"Awaiting director recovery"});
     active.length=0;
@@ -863,7 +865,9 @@ function showStudies(s) {
     notes.push("META: free slots with eligible technical work for "+Math.round(supervision.idle_with_eligible_seconds)+"s. "+
       (supervision.hold || "Inspect admission/commit latency.")+
       (Number.isFinite(supervision.resource_slots) ? " Resource ceiling: "+supervision.resource_slots+" technical slots." : ""));
-  if (s.review_queue?.pending) notes.push(s.review_queue.pending.toLocaleString()+" trials await independent review; replay alone does not approve them. Use athena review-queue.");
+  if (s.meta_review?.escalated) notes.push(s.meta_review.escalated.toLocaleString()+" META escalations need independent scientific judgement. Use athena review-queue --escalated.");
+  if (s.meta_review?.examples?.length) notes.push(s.meta_review.examples.map(x=>x.id+": "+x.reason).join(" · "));
+  if (s.meta_review?.queued) notes.push(s.meta_review.queued.toLocaleString()+" trials awaiting bounded autonomous verification · "+s.meta_review.blocking_reason+". "+s.meta_review.completed_last_5_minutes+" receipts in the last 5 min.");
   if (waiting && paused) notes.push("Lab controls show paused and blocked queues.");
   if (empty && waiting) notes.push("No work is queued. Check the latest outcomes and follow-up decisions.");
   put($("studyStatus"),notes.join(" "));
@@ -936,6 +940,14 @@ function flowModel(s) {
     else {lane.running+=claims;lane.slots+=claims;}
   }
   get("ATHENA-RESEARCH");
+  if (s.meta_review) {
+    const review=get("ATHENA-META"), claims=s.meta_review.running || 0;
+    review.queued+=s.meta_review.queued || 0;
+    if (s.active===false) review.interrupted+=claims;
+    else {review.running+=claims;review.slots+=claims;}
+    review.name="Independent verification · "+(s.meta_review.verified || 0)+" verified";
+    review.hold=s.meta_review.queued ? s.meta_review.blocking_reason : "";
+  }
   const laneOf=j=>j.lab || (research.lanes ? studyLane(j) : "ATHENA-RESEARCH");
   for (const job of work.active) get(laneOf(job)).jobs.push(job);
   const rows=[...lanes.values()];

@@ -129,9 +129,11 @@ def _health(db, base):
              "Stopped" if mode == "stopped" else "Running" if active else "Interrupted")
     counts = dict(db.execute("SELECT state,count(*) FROM trials GROUP BY state"))
     used = db.execute("SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
-    from . import work_queue
+    from . import work_queue, trial_review
     technical = work_queue.summary(db,details=False)
-    used += technical.get("slots",0)
+    review = trial_review.status(db)
+    used += technical.get("slots",0)+review["running"]
+    counts["running"] = counts.get("running",0)+review["running"]
     for key in ("queued","running","done","failed"):
         counts[key] = counts.get(key,0)+technical.get(key,0)
     lessons = reflection.report(db)
@@ -151,7 +153,7 @@ def _health(db, base):
         branch = "Unverified"
     return dict(active=active, mode=mode, state=state, slots=slots, busy=used if active else 0,
                 workers=counts.get("running",0) if active else 0,
-                discovery=technical.get("discovery",{}),
+                discovery=technical.get("discovery",{}), meta_review=review,
                 outstanding=0 if active else counts.get("running",0),
                 failed=counts.get("failed",0), queued=counts.get("queued",0), done=counts.get("done",0),
                 incidents=lessons["incidents"], recovered=lessons["recovered"], open=lessons["open"],
@@ -354,9 +356,10 @@ class Observer:
             used, slots = db.execute("""SELECT (SELECT coalesce(sum(allocated),0) FROM trials
                                         WHERE state='running'),slots FROM director""").fetchone()
             # Include technical claims from the same unified slot pool.
-            from . import work_queue
+            from . import work_queue, trial_review
             if work_queue.available(db):
                 used += work_queue.occupied(db)
+            used += trial_review.occupied(db)
             event = dict(publication=db.execute("SELECT status FROM publication").fetchone()[0],
                          director=self.mode, meta=self.status)
         try:
