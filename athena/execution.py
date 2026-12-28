@@ -16,10 +16,12 @@ class Window:
     def __init__(self):
         self.pending={}
         self.inflight=()
+        self.analysis={}
+        self.review_headroom=0
 
     def release(self,journal,job,entry):
         key=identity(job)
-        if (not isinstance(entry,result_journal.Prepared) or key in self.pending
+        if (not isinstance(entry,result_journal.Prepared) or key in self.pending or key in self.analysis
                 or entry.path!=journal.path(result_journal.task_key(key[0],job))):
             raise result_journal.JournalError("Future and journal claim differ")
         record=journal.read(entry.path)
@@ -33,6 +35,10 @@ class Window:
     def batch(self,limit):
         return sorted(self.pending.values(),key=lambda item:item[1].finished)[:limit]
 
+    def defer(self,job):
+        key=identity(job)
+        self.analysis[key]=self.pending.pop(key)
+
     def retire(self,job):
         del self.pending[identity(job)]
 
@@ -44,12 +50,12 @@ def outstanding(db):
         (SELECT count(*) FROM meta_trial_reviews WHERE state='running')""").fetchone()[0]
 
 
-def remaining(db,slots):
+def debt(db):
     # Bound unprojected claims plus workers; do not silently grow the ledger
     # backlog if the projector or storage cannot keep up.
     window=getattr(db,"execution_window",None)
     if window is None:
-        return slots
+        return 0
     # A background projector can commit before the director observes its
     # future. The row is no longer running in SQL, but its receipt is still
     # in the local pending window. Count both from the same SQL snapshot.
@@ -61,7 +67,19 @@ def remaining(db,slots):
         (SELECT count(*) FROM meta_trial_reviews WHERE state='running')+
         (SELECT coalesce(sum(CAST(j.value AS INTEGER)),0) FROM json_each(?) j
          JOIN projected_receipts p ON p.key=j.key)""",(json.dumps(costs),)).fetchone()[0]
-    return max(0,3*slots-total)
+    return total+sum(job["cost"] for job,_ in window.analysis.values())
+
+
+def remaining(db,slots,*,science=False):
+    window=getattr(db,"execution_window",None)
+    if window is None:
+        return slots
+    # When verified review demand can consume unused slots, protect only
+    # as much durable headroom as the measured scientific derivation debt.
+    # Reviews never bypass the absolute cap, and the reservation expires on
+    # the next director observation of demand and resource availability.
+    reserve=window.review_headroom if science else 0
+    return max(0,3*slots-debt(db)-reserve)
 
 
 def pending(db,key):

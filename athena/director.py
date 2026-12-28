@@ -316,6 +316,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         journal = result_journal.open_existing(base)
         if journal is not None:
             result_journal.replay(journal, db, engine)
+        else:
+            result_journal.require_analysis_drained(db)
         journal_writes = journal is not None and os.environ.get(result_journal.FLAG,"on") == "on"
         l.recover(db)
         trial_review.recover(db)
@@ -330,6 +332,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             pages.record_session(db, continuous)
             l.event(db, "Director started")
         successes = {}
+        native_contention={}
         def observed(name, operation, *args, **kwargs):
             began=time.monotonic()
             try:
@@ -339,7 +342,13 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 # task even if creating its underlying thread raised an error.
                 raise
             except Exception as exc:
-                resilience.incident(base, name, exc)
+                if getattr(db,"concurrent",False) and resilience.busy(exc):
+                    now=time.monotonic()
+                    if now>=native_contention.get(name,0):
+                        resilience.diagnostic(base,name,exc)
+                        native_contention[name]=now+30
+                else:
+                    resilience.incident(base, name, exc)
             else:
                 successes[name] = time.time()
                 return result
@@ -362,6 +371,13 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 ordinary=sum("kind" not in j and not j.get("review_task") for j in running.values())
                 ceiling=trial_review.capacity(base,slots,technical,ordinary_active=ordinary,elastic=elastic)
                 jobs=observed("META review admission",trial_review.claim,db,ceiling,elastic=elastic) or []
+                if (not elastic and getattr(db,"concurrent",False) and window.analysis
+                        and (jobs or any(j.get("review_task") for j in running.values()))
+                        and db.execute("SELECT 1 FROM meta_trial_reviews WHERE current=1 AND state='queued' AND policy=? LIMIT 1",
+                                       (trial_review.POLICY,)).fetchone()):
+                    headroom=trial_review.capacity(base,slots,technical,ordinary_active=ordinary,elastic=True)
+                    active=sum(j["cost"] for j in running.values() if j.get("review_task"))+len(jobs)
+                    window.review_headroom=min(max(0,headroom-active),sum(j["cost"] for j,_ in window.analysis.values()))
                 for job in jobs:
                     try:
                         running[(workers.submit(result_journal.perform_review,journal,base,job,engine) if journal_writes
@@ -472,6 +488,23 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         projection_fault=0
         native_projection=hasattr(db,"concurrent") and db.concurrent
 
+        from . import projection as projection_service
+        def projected(job):
+            if not job.get("review_task"):
+                flow_events.emit(base,"done",job)
+                successes["Result commit"]=time.time()
+
+        def plan_methods(plan):
+            with closing(l.connect(base,timeout=.15)) as sink:
+                sink.admission_seconds=.15
+                frontier.commission(sink)
+                if plan:
+                    experiment.resume(sink,plan)
+
+        method_task=None
+        parallel=projection_service.Native(base,journal,engine,window,projected) if (
+            native_projection and continuous and journal_writes) else None
+
         def project_worker(batch):
             # A separate, thread-owned connection. Only this service projects
             # receipts; scheduling continues using its original connection.
@@ -537,13 +570,19 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         # Provisioning, experiments and documentation have independent lifetimes.
         with (comparisons, ThreadPoolExecutor(1) as setup, ThreadPoolExecutor(64) as workers,
               ThreadPoolExecutor(1) as editor, ThreadPoolExecutor(1) as analyst, ThreadPoolExecutor(1) as knowledge,
-              ThreadPoolExecutor(1) as projector,
+              ThreadPoolExecutor(4 if parallel else 1) as projector, ThreadPoolExecutor(1) as derivations,
+              ThreadPoolExecutor(1) as planning, ThreadPoolExecutor(1) as reservoir,
               intelligence.Observer(base, continuous) as observer):
+            if parallel:
+                comparisons.maintenance_pool=reservoir
+                comparisons.native_projector=parallel
             if ready is not None:
                 ready.set()
             while True:
                 instrument.heartbeat()
-                if projection_task is not None and projection_task.done():
+                if parallel:
+                    parallel.poll(projector,derivations)
+                elif projection_task is not None and projection_task.done():
                     project_pending(projector)
                 if running:
                     collect([future for future in running if future.done()],running)
@@ -587,7 +626,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 # against *new* admissions. Live workers and their immutable
                 # receipt writes continue; non-conflicting services remain
                 # independent. Resume admission as soon as a batch commits.
-                projection_recovering=native_projection and projection.contested and bool(window.pending)
+                window.review_headroom=0
+                projection_recovering=not parallel and native_projection and projection.contested and bool(window.pending)
                 if projection_recovering:
                     comparisons.hold="PostgreSQL result projection retry: admitting after durable commit"
                 if (mode == "running" and not full and journal_ready and not projection_recovering
@@ -597,11 +637,20 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                             if exchange_task and exchange_task.exception():
                                 resilience.incident(base,"Knowledge exchange",exchange_task.exception())
                             exchange_task=knowledge.submit(advance_exchange,base)
-                        observed("Methods", frontier.commission, db)
                         plan = observer.plan
-                        if plan and plan.get("reopen") and plan is not last_reopen:
-                            observed("META reconsideration", experiment.resume, db, plan)
-                            last_reopen = plan
+                        reopen=plan if plan and plan.get("reopen") and plan is not last_reopen else None
+                        if parallel:
+                            if method_task is not None and method_task.done():
+                                observed("Methods",method_task.result)
+                                method_task=None
+                            if method_task is None:
+                                method_task=planning.submit(plan_methods,reopen)
+                                last_reopen=plan if reopen else last_reopen
+                        else:
+                            observed("Methods", frontier.commission, db)
+                            if reopen:
+                                observed("META reconsideration", experiment.resume, db, plan)
+                                last_reopen = plan
                         next_frontier = time.monotonic() + 5
                     pending = observed("Provisioning", prepare_ready, base, db, prepared, pending, setup)
                     if continuous:
@@ -665,7 +714,13 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         except sqlite3.OperationalError as exc:
                             if not resilience.busy(exc) or not continuous:
                                 raise
-                            resilience.incident(base, "Assignment", exc)
+                            if native_projection:
+                                now=time.monotonic()
+                                if now>=native_contention.get("Assignment",0):
+                                    resilience.diagnostic(base,"Assignment",exc)
+                                    native_contention["Assignment"]=now+30
+                            else:
+                                resilience.incident(base, "Assignment", exc)
                             admission_failed = True
                             break
                         if isinstance(job,l.Reservation):
@@ -708,7 +763,9 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     editorial=bool(edition and not edition.done()),
                     improvement=bool(study and not study.done()),
                     publishing=bool(publication and not publication.done()))
-                if continuous:
+                if parallel:
+                    parallel.poll(projector,derivations)
+                elif continuous:
                     project_pending(projector)
                 elif window.pending:
                     project_pending()
@@ -716,7 +773,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     done, _ = wait(running, timeout=0.2, return_when=FIRST_COMPLETED)
                     collect(done,running)
                     continue
-                if window.pending:
+                if window.pending or window.analysis:
                     time.sleep(.05)
                     continue
                 if mode == "stopped" or full:
@@ -724,7 +781,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 if pending and mode == "running":
                     time.sleep(0.05)
                     continue
-                if mode == "running" and journal_ready and observed("Methods", frontier.commission, db):
+                if not parallel and mode == "running" and journal_ready and observed("Methods", frontier.commission, db):
                     continue
                 if not continuous:
                     break

@@ -89,6 +89,36 @@ class ResultJournalTests(unittest.TestCase):
             j.project(self.journal, db, path, research.engine())
         self.assertTrue(path.exists())
 
+    def test_deferred_analysis_replays_exactly_once(self):
+        db, job, result = self.claimed()
+        path = j.publish(self.journal, job, research.engine(), result)
+        with patch.object(ledger,"analyze_result",wraps=ledger.analyze_result) as analyze:
+            self.assertEqual(j.project_many(self.journal,db,[path],research.engine(),defer_analysis=True),{path})
+            analyze.assert_not_called()
+            self.assertTrue(path.exists())
+            self.assertEqual(db.execute("SELECT state FROM trials WHERE id=?",(job["id"],)).fetchone()[0],"done")
+            with patch.object(self.journal,"retire",side_effect=j.JournalError("crash")):
+                with self.assertRaises(j.JournalError):
+                    j.replay(self.journal,db,research.engine())
+            self.assertEqual(analyze.call_count,1)
+            self.assertEqual(j.replay(self.journal,db,research.engine()),1)
+            self.assertEqual(analyze.call_count,1)
+            self.assertFalse(path.exists())
+            self.assertEqual(db.execute("SELECT count(*) FROM projected_receipts").fetchone()[0],1)
+
+    def test_orphan_analysis_fails_closed(self):
+        db,job,result=self.claimed()
+        path=j.publish(self.journal,job,research.engine(),result)
+        j.project_many(self.journal,db,[path],research.engine(),defer_analysis=True)
+        path.unlink()
+        with self.assertRaisesRegex(j.JournalError,"Missing deferred"):
+            j.replay(self.journal,db,research.engine())
+        import shutil
+        shutil.rmtree(self.journal.root)
+        with patch.dict(os.environ,{j.FLAG:"off"}):
+            with self.assertRaisesRegex(j.JournalError,"Missing deferred"):
+                director.run(self.base,limit=1)
+
     def test_process_death_after_durable_publication(self):
         script = """
 from pathlib import Path

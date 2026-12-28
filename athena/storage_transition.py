@@ -73,6 +73,8 @@ def sha_file(path):
 def assert_drained(db):
     if db.execute("SELECT mode FROM director").fetchone()[0]!="stopped":
         raise ValueError("Stop and drain ATHENA before staging a migration")
+    if db.execute("SELECT 1 FROM projected_receipts WHERE key LIKE 'analysis-pending:%' LIMIT 1").fetchone():
+        raise ValueError("Outstanding durable analysis; recover and drain before staging")
     for table,state in (("trials","state"),("research_jobs","state"),("meta_trial_reviews","state")):
         if db.execute(f"SELECT count(*) FROM {quote(table)} WHERE {quote(state)}='running'").fetchone()[0]:
             raise ValueError("Outstanding durable claims; recover and drain before staging")

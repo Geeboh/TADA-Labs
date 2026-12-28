@@ -125,7 +125,7 @@ def claim(db, capacity, pins, *, kind="phase"):
             return []
         trial_slots = sum(execution.trial_usage(db).values())
         used = trial_slots + occupied(db) + trial_review.occupied(db)
-        count = min(capacity,cfg["slots"]-used,execution.remaining(db,cfg["slots"]))
+        count = min(capacity,cfg["slots"]-used,execution.remaining(db,cfg["slots"],science=kind=="phase"))
         if count < 1:
             return []
         paused = db.execute("SELECT paused FROM labs WHERE lab='FRA-01'").fetchone()[0]
@@ -200,8 +200,8 @@ def finish(db, job, values, reason, children, report=None, *, failed=False, retr
         return apply_result(db,job,values,reason,children,report,failed=failed,retry=retry,evidence=evidence)
 
 
-def apply_result(db, job, values, reason, children, report=None, *, failed=False, retry=False, evidence=None):
-    """Apply a comparison and all its derived evidence in one transaction."""
+def commit_result(db, job, values, reason, report=None, *, failed=False, retry=False):
+    """Commit a comparison without scientific derivations."""
     state = "queued" if retry and job["attempts"]<ATTEMPTS else "failed" if failed else "done"
     updated = db.execute("""UPDATE research_jobs SET state=?, finished=?,reason=?,a=?,b=?,
            step=CASE WHEN ?='done' THEN 4 ELSE step END,report=?
@@ -209,14 +209,24 @@ def apply_result(db, job, values, reason, children, report=None, *, failed=False
            (state,time.time(),reason[:300],*(values or [None,None]),state,report,job["id"],job["stamp"],job["revision"]))
     if updated.rowcount!=1:
         raise ValueError("Duplicate or stale research receipt")
-    if state!="done":
-        return state
+    return state
+
+
+def analyze_result(db,job,values,children,report,evidence):
+    """Derive new comparisons and merit after the measured result is durable."""
     for params in children:
         add(db,job["topic"],params,job)
     if evidence and job["topic"]==discovery.TOPIC:
         discovery_frontier.learn(db,job,evidence,evidence["decision"])
     elif job["kind"]=="phase":
         discovery_frontier.learn_original(db,job,values,report)
+
+
+def apply_result(db, job, values, reason, children, report=None, *, failed=False, retry=False, evidence=None):
+    """Legacy/finite path: completion and derivations remain atomic."""
+    state=commit_result(db,job,values,reason,report,failed=failed,retry=retry)
+    if state=="done":
+        analyze_result(db,job,values,children,report,evidence)
     return state
 
 @resilience.transaction
@@ -348,4 +358,6 @@ def refresh(db):
         db.execute("""UPDATE research_jobs SET state='queued',attempts=0,step=0,reason='Daily recheck',
                       started=NULL,finished=NULL,a=NULL,b=NULL,report=NULL
                       WHERE revision=? AND kind='phase' AND depth=0 AND topic<>'DISCOVERY' AND state IN ('done','failed')
-                      AND finished <= ?""",(w.ROOT.name,time.time()-86400))
+                      AND finished <= ?
+                      AND NOT EXISTS (SELECT 1 FROM projected_receipts p WHERE
+                          p.key LIKE 'analysis-pending:study:%')""",(w.ROOT.name,time.time()-86400))

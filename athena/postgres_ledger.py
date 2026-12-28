@@ -471,6 +471,19 @@ class Session:
         if typ: self.rollback()
         else: self.commit()
 
+    def begin_receipts(self):
+        """Only for receipt-only projection with explicit per-claim row locks.
+
+        Scientific derivation, admission, owner decisions and schema operations
+        retain SERIALIZABLE. These writes have no range/predicate invariant:
+        the caller locks the exact source before inspecting or changing it.
+        """
+        if not self.concurrent or self.read_only or self.in_transaction:
+            raise ValueError("Invalid native receipt transaction")
+        self.raw.execute("BEGIN ISOLATION LEVEL READ COMMITTED")
+        self._snapshot=False
+        self._write=True
+
     def begin(self,write):
         if write and self.read_only: raise ValueError("Read-only native connection")
         if not self.in_transaction:

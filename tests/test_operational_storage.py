@@ -318,29 +318,79 @@ with closing(intelligence.readonly(Path(sys.argv[2]))) as db:
                     ledger.control(db,{"slots":64,"seconds":60})
                     ledger.control(db,{"mode":"running"})
                     db.execution_window=window=execution.Window()
-                    for _ in range(3):
-                        f.refill(db,64,{})
-                        reviews=trial_review.claim(db,16)
-                        studies=work_queue.claim(db,64,{})
-                        self.assertEqual((len(reviews),len(studies)),(16,48))
-                        self.assertEqual(trial_review.occupied(db)+work_queue.occupied(db),64)
-                        # Do not use synthetic approval: independent process
-                        # replay and actual ABBA measurements create receipts.
-                        futures=[pool.submit(result_journal.perform_review,journal,base,j,engine) for j in reviews]
-                        futures += [pool.submit(measurement,j) for j in studies]
-                        for job,future in zip(reviews+studies,futures):
-                            window.release(journal,job,future.result(timeout=60))
-                        self.assertEqual(trial_review.occupied(db)+work_queue.occupied(db),0)
-                        while window.pending:
-                            batch=window.batch(32)
-                            with closing(ledger.connect(base)) as projector:
-                                result_journal.project_many(journal,projector,[entry for _,entry in batch],engine)
-                            for job,_ in batch: window.retire(job)
+                    from athena import projection, resilience
+                    import time
+                    service=projection.Native(base,journal,engine,window,lambda job:None)
+                    f.refill(db,64,{})
+                    deadline=time.monotonic()+120
+                    with ThreadPoolExecutor(4) as projectors, ThreadPoolExecutor(1) as analysis:
+                        def tick():
+                            service.poll(projectors,analysis)
+                            self.assertLessEqual(execution.debt(db),192)
+                            self.assertLess(time.monotonic(),deadline,"Native projection failed to drain")
+                        def admit(operation):
+                            while True:
+                                try:
+                                    return operation()
+                                except sqlite3.OperationalError as error:
+                                    if not resilience.busy(error): raise
+                                    tick()
+                                    time.sleep(.01)
+                        for wave in range(3):
+                            while execution.remaining(db,64)<64:
+                                tick()
+                                time.sleep(.01)
+                            # Replenish while older receipts/derivations are
+                            # still outstanding, not after a per-wave drain.
+                            if wave:
+                                self.assertTrue(window.pending or window.analysis)
+                            reviews=admit(lambda:trial_review.claim(db,16))
+                            studies=admit(lambda:work_queue.claim(db,64,{}))
+                            self.assertEqual((len(reviews),len(studies)),(16,48))
+                            self.assertEqual(trial_review.occupied(db)+work_queue.occupied(db),64)
+                            self.assertLessEqual(execution.debt(db),192)
+                            futures=[pool.submit(result_journal.perform_review,journal,base,j,engine) for j in reviews]
+                            futures += [pool.submit(measurement,j) for j in studies]
+                            for job,future in zip(reviews+studies,futures):
+                                window.release(journal,job,future.result(timeout=60))
+                            self.assertEqual(trial_review.occupied(db)+work_queue.occupied(db),0)
+                            if wave==0:
+                                # Hold one review's exact source while an
+                                # independent structural receipt commits.
+                                with psycopg.connect(dsn) as blocker:
+                                    blocker.execute("SET search_path TO "+postgres_ledger.schema_name(schema))
+                                    blocker.execute("SELECT id FROM trials WHERE id=%s FOR UPDATE",(reviews[0]["id"],))
+                                    until=time.monotonic()+15
+                                    while db.execute("SELECT state FROM research_jobs WHERE id=?",(studies[0]["id"],)).fetchone()[0]!="done":
+                                        tick()
+                                        self.assertLess(time.monotonic(),until,"Locked review blocked independent study")
+                                        time.sleep(.01)
+                                    blocker.rollback()
+                            # Start the old wave's projection, then refill the
+                            # physical workers without waiting for its drain.
+                            tick()
+                        while window.pending or window.analysis:
+                            tick()
+                            time.sleep(.01)
                     self.assertEqual(execution.outstanding(db),0)
                     self.assertEqual(db.execute("SELECT count(*) FROM projected_receipts").fetchone()[0],192)
                     self.assertEqual(db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],144)
                     self.assertEqual(db.execute("SELECT count(*) FROM trials WHERE review!='pending'").fetchone()[0],0)
                     self.assertEqual(list(journal.pending()),[])
+                    # Kill the projection/derivation boundary and restart
+                    # from persisted PostgreSQL authority and immutable receipt.
+                    job=work_queue.claim(db,1,{})[0]
+                    entry=measurement(job)
+                    with closing(ledger.connect(base)) as sink:
+                        self.assertEqual(result_journal.project_many(journal,sink,[entry],engine,defer_analysis=True),{entry.path})
+                    self.assertTrue(entry.path.exists())
+                    self.assertEqual(db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],144)
+                    with closing(ledger.connect(base)) as restarted:
+                        self.assertEqual(result_journal.replay(journal,restarted,engine),1)
+                        self.assertEqual(result_journal.replay(journal,restarted,engine),0)
+                    self.assertEqual(db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],145)
+                    self.assertEqual(db.execute("SELECT count(*) FROM projected_receipts").fetchone()[0],193)
+                    self.assertFalse(entry.path.exists())
                     ledger.control(db,{"mode":"stopped"})
             finally:
                 if schema:
