@@ -86,3 +86,12 @@ producers, replay and exact projection. This is work within ATHENA-RESEARCH
 and LAB-004; it does not create a laboratory, change authoritative storage,
 or admit any production representation. Timing runs use disposable fixtures
 and must not be launched simultaneously from every research slot.
+
+## Adaptive Mathematical Geometry — owner approved
+
+[Adaptive Mathematical Geometry](ATHENA-ADAPTIVE-GEOMETRY.md) connects
+URO-41/61/95, LAB-003 seam energy and FRA-01 progressive certainty, with
+RAD-14, BIT-06/11, URO-13/20/116/134. The finite initial study wave is
+seeded after DATA witnesses; every older root remains. Measured positive,
+equal and adverse relationships feed additional bounded grammar questions.
+No new lab identity or production admission.

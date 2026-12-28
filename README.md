@@ -6,6 +6,8 @@ TADA Labs is an independent research, experimentation, and incubation project as
 
 ## ATHENA · Research Directorate
 
+[Adaptive Mathematical Geometry](docs/ATHENA-ADAPTIVE-GEOMETRY.md) connects measured discoveries through transform-dependent seams, hidden dimensions, exact queries and resilience.
+
 [Public activity](https://geeboh.github.io/TADA-Labs/athena/) · [Reviewed trials](https://geeboh.github.io/TADA-Labs/athena/reviewed/) · [Run the director](docs/ATHENA.md) · [Try the first discoveries offline](docs/athena-library/index.html) · [Read the evidence](docs/ATHENA-IMPROVEMENT.md) · [OMP continuation](prompts/athena.md)
 
 ATHENA assigns falsifiable experiments to parallel workers in separate laboratory branches. Its Documentation Department maintains an interactive register. Evidence, user interests and historical results influence the next experiments. The [Research activity](docs/ATHENA.md#research-activity) view shows lab trials and managed studies together, with shared slot counts, follow-up questions and measured results. Idle laboratories collapse under the active controls. The [methods lab](docs/ATHENA.md#how-athena-develops-new-methods) invents and verifies new prediction rules and ways to challenge them, then sends successful pairs back to the labs. A separate improvement lab tests changes to future scheduling while research continues.

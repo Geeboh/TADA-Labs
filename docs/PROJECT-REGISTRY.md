@@ -32,3 +32,11 @@ Institutional register: see [next-phase research](ATHENA-NEXT-PHASE.md) for CE, 
 [FRA-01 / LAB-F01 mathematical representations](ATHENA-REPRESENTATION.md) links the 61 BIT, RAD, NUM and CON work packages to twenty executable ATHENA-RESEARCH comparisons, including negative and mixed results. Historical FRA-01 and F01 directions keep their original identifiers and research branch.
 
 [Universal Representational Optimisation](ATHENA-URO.md) coordinates [140 approved URO directions](URO-REGISTER.md) through ATHENA-RESEARCH and existing laboratories. Twenty executable comparisons join FRA-01's representation queue. Registration is separate from execution, independent qualification and admission.
+
+## Adaptive Mathematical Geometry
+
+Owner-approved coordination programme within FRA-01, LAB-F01, LAB-001–004,
+URO, CE and ER (no new laboratory ID). See
+[the research register and executable pilot controls](ATHENA-ADAPTIVE-GEOMETRY.md).
+All original identifiers, evidence, sequencing and receiving qualification
+remain intact.
