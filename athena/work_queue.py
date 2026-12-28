@@ -195,12 +195,28 @@ def summary(db, *, details=True):
         return {}
     data=dict(state, revision=revision, queued=0,running=0,done=0,failed=0,followups=0,
               atlas_queued=0,atlas_running=0)
-    for status,count,children,atlas in db.execute("""SELECT state,count(*),sum(depth>0),sum(atlas)
-            FROM research_jobs WHERE revision=? GROUP BY state""",(revision,)):
+    # Partition the existing state aggregate, not the bounded upcoming list.
+    # Keep the revision/state index's grouping order: no second scan or sort
+    # of the growing research history. Owners come from the current registry.
+    owners = sorted({phase.owner_lab(topic) for topic in phase.TOPICS} - {None}) if details else []
+    columns = (" ,sum(CASE WHEN atlas=1 AND topic<>'DISCOVERY' THEN 1 ELSE 0 END)"
+               + ",sum(CASE WHEN atlas=0 AND topic<>'DISCOVERY' AND owner=? THEN 1 ELSE 0 END)"*len(owners)
+               if details else "")
+    lanes = {}
+    for status,count,children,atlas,*parts in db.execute(
+            "SELECT state,count(*),sum(depth>0),sum(atlas)"+columns+
+            " FROM research_jobs WHERE revision=? GROUP BY state",(*owners,revision)):
         data[status]=count
         data["followups"]+=children
         if status in ("queued","running"):
             data["atlas_"+status]=atlas
+        if details:
+            # Discovery shares the FRA admission gate but is institutional research.
+            for lane,n in zip(("FRA-01",*owners,"ATHENA-RESEARCH"),(*parts,count-sum(parts))):
+                if n:
+                    lanes.setdefault(lane,dict(queued=0,running=0,done=0,failed=0))[status]=n
+    if details:
+        data["lanes"]=lanes
     data["slots"]=data["running"]
     data["discovery"]=discovery_frontier.status(db)
     if not details:
