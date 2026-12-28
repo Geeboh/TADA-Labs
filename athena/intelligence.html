@@ -77,8 +77,11 @@ input[type=range]{display:block;width:100%;height:28px;margin:0;accent-color:var
 .dive-card{border-top:1px solid var(--line);padding:14px 0}
 .dive-card h4{margin:6px 0;font:normal 22px/1.3 Georgia,serif;overflow-wrap:anywhere}
 .dive-card .controls input,.dive-card .controls select{width:100%;min-width:0}
-.dive-card .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.decision-actions,.dive-card .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .dive-card button{white-space:normal}
+button:disabled{opacity:.45;cursor:not-allowed}
+.decision-selection{padding:10px 12px;background:#e6f2eb;border-radius:8px;margin:12px 0}
+.decision-selection input{flex:none;accent-color:var(--teal)}
 .decision-brief,.decision-merit{border:1px solid var(--line);border-radius:8px;padding:14px;margin:12px 0}.decision-brief p,.decision-merit p{margin:7px 0}.decision-brief pre{font-size:12px}.dive-report{white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto}
 .kicker{font:normal 21px/1.3 Georgia,serif}
 @media(max-width:800px){.pair{grid-template-columns:minmax(0,1fr)}.panel{padding:16px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}#tabs{gap:0 16px}#tabs a{font-size:14px}.metrics>div{padding-left:10px}.controls{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))}}
@@ -577,8 +580,9 @@ async function diveAction(item,action,draft,reason="",batch=false){
     d.archived_total=d.archive.length;
     diveMessages[item.id]=action==="approve"?"Approved · awaiting an independent research worker":
       action==="reopen"?"Reopened for review. No model request authorized.":"Saved";
+    if(!batch)diveBatchMessage=item.scope.question+" · "+diveMessages[item.id];
     return true;
-  }catch(error){diveMessages[item.id]=error.message||"Control failed; refresh and retry";return false}
+  }catch(error){diveMessages[item.id]=error.message||"Control failed; refresh and retry";if(!batch)diveBatchMessage=item.scope.question+" · "+diveMessages[item.id];return false}
   finally{delete divePending[item.id];if(!batch){draw();update()}}
 }
 function diveMerit(item){
@@ -626,16 +630,17 @@ function diveHistory(item){
   };
   return el("div","",load,output);
 }
-function diveCard(item,d){
+function diveCard(item,d,selectionChanged=()=>{}){
   const sc=item.scope||{},approved=item.approval?.settings;
   const card=el("article","dive-card",row(el("span","tag",item.status),note(sc.labs?.join(" · ")||sc.lab||"")),
     el("h4","",sc.question||"Science opportunity"),note(item.reason||""),
     metrics([["Trials",num(sc.done)],["Positive",num(sc.positive)],["Negative",num(sc.negative)],["Finding families",num(sc.findings)]]),
     el("p","sub","Evidence observed "+stamp(item.snapshot)+" UTC · Example: ",trial(sc.example)),
     diveSpecification(item),diveMerit(item),diveHistory(item));
+  card.id="open-proposal";
   const draft=diveDraft(item);
   const reason=el("input");reason.type="text";reason.maxLength=500;reason.placeholder="Optional explanation";reason.id="dive-reason-"+item.id;
-  reason.value=choice[reason.id]||"";reason.oninput=()=>{choice[reason.id]=reason.value;delete diveSelected[item.id];if(item.status==="Proposed")selection.checked=false};
+  reason.value=choice[reason.id]||"";reason.oninput=()=>{choice[reason.id]=reason.value;delete diveSelected[item.id];if(item.status==="Proposed"&&!item.report_conflict)selection.checked=false;selectionChanged()};
   const button=(label,action,disabled=false)=>{const n=el("button","",label);n.type="button";n.disabled=!!divePending[item.id]||diveBatch||disabled;n.onclick=()=>diveAction(item,action,draft,reason.value);return n};
   if(item.report_conflict)card.append(note("A previous report survives without a confirmed terminal state. It is unverified; another paid approval is blocked until reconciled."));
   if(item.status!=="Proposed"||item.report_conflict){
@@ -664,7 +669,7 @@ function diveCard(item,d){
     return card;
   }
   const mode=el("span","tag",draft.mode==="auto"?"Automatic defaults":"Manual settings");
-  const changed=()=>{draft.mode="manual";diveDrafts[item.id]=draft;delete diveSelected[item.id];mode.textContent="Manual settings";selection.checked=false};
+  const changed=()=>{draft.mode="manual";diveDrafts[item.id]=draft;delete diveSelected[item.id];mode.textContent="Manual settings";selection.checked=false;selectionChanged()};
   const modelInput=(key,label)=>{
     const input=el("select");input.id="dive-"+item.id+"-"+key;
     const choices=[...new Set([...(d.models||[]),draft.settings[key]])];
@@ -677,23 +682,27 @@ function diveCard(item,d){
     input.oninput=()=>{draft.settings[key]=input.value===""?null:Number(input.value);changed()};
     return el("label","",label,input);
   };
-  const selection=el("input");selection.type="checkbox";
+  const selection=el("input");selection.type="checkbox";selection.id="review-"+item.id;
   selection.checked=diveSelected[item.id]?.item.revision===item.revision;
   selection.disabled=diveBatch;
   selection.onchange=()=>{
     if(selection.checked)diveSelected[item.id]={item,draft:{...draft,settings:{...draft.settings}},reason:reason.value};
-    else delete diveSelected[item.id];draw();
+    else delete diveSelected[item.id];selectionChanged();
   };
   card.append(row(mode,note("Defaults: "+item.defaults.model+" · USD "+num(item.defaults.cost)+" · "+duration(item.defaults.seconds))),
     controls(modelInput("model","Model"),modelInput("max_model","Maximum model"),numberInput("cost","Spend threshold (USD)",.01,10,.01),numberInput("seconds","Maximum wall time (seconds)",15,3600,15)),
     el("label","","Decision explanation",reason),
+    el("label","legend decision-selection",selection," I have reviewed this specific revision and settings; include in bulk selection"),
     el("div","actions",button("Approve deep dive","approve",!diveEligible(item)),button("Save settings","save"),button("Reset to auto","reset"),button("Defer","defer"),button("Request revision","revise"),button("Deny","deny")),
-    el("label","legend",selection," I have reviewed this specific revision and settings; include in bulk selection"),
     el("p","sub",diveMessages[item.id]||(!diveEligible(item)?"Waiting for current exact-scope evidence before approval.":"No model request is made until approved.")));
   return card;
 }
 async function diveBulk(action,entries){
-  if(diveBatch||!entries.length||action==="approve"&&entries.some(e=>!diveEligible(e.item)))return;
+  if(diveBatch)return;
+  if(!entries.length||action==="approve"&&entries.some(e=>!diveEligible(e.item))){
+    diveBatchMessage=entries.length?"Approval blocked: current exact-scope evidence is required.":"No proposals selected. Read each proposal and tick its review checkbox first.";
+    draw();return;
+  }
   const cost=entries.reduce((n,e)=>n+(e.draft.settings.cost||0),0);
   const summary=entries.map(e=>e.item.scope.question+" · "+e.draft.settings.model+" · USD "+e.draft.settings.cost+" · "+duration(e.draft.settings.seconds)).join("\n");
   if(!window.confirm("Apply "+action+" to "+entries.length+" individually reviewed proposals?\n"+summary+
@@ -710,9 +719,9 @@ async function diveBulk(action,entries){
 function deepDives(root,d){
   const active=d.active||[],archive=d.archive||[],all=diveRows(d);
   for(const [id,e] of Object.entries(diveSelected)){
-    if(!active.some(r=>r.id===id&&r.revision===e.item.revision&&r.status==="Proposed"))delete diveSelected[id];
+    const current=active.find(r=>r.id===id&&r.revision===e.item.revision&&r.status==="Proposed"&&!r.report_conflict);
+    if(!current)delete diveSelected[id];else e.item=current;
   }
-  const picks=Object.values(diveSelected);
   const recovery=d.recovery||{};
   const filters=[["all","All retained"],["pending","Awaiting approval"],["reconsider","Recommended for reconsideration"],["archive","Archived"],["running","Approved / running"]];
   const picker=select("diveFilter","View",filters,"pending");
@@ -726,18 +735,29 @@ function deepDives(root,d){
     (r.scope?.question+" "+r.scope?.lab+" "+r.scope?.labs?.join(" ")+" "+r.status).toLowerCase().includes(query.value.toLowerCase()));
   shown.sort((a,b)=>choice.diveSort==="recent"?b.updated-a.updated:choice.diveSort==="question"?a.scope.question.localeCompare(b.scope.question):
     Number(!!b.assessment?.recommend)-Number(!!a.assessment?.recommend)||(b.assessment?.score||0)-(a.assessment?.score||0)||a.id.localeCompare(b.id));
-  const actions=el("div","actions");
+  const actions=el("div","decision-actions"), selectionStatus=el("p","sub");
+  selectionStatus.setAttribute("role","status");
+  const buttons=[];
   for(const [action,label] of [["approve","Approve selected"],["defer","Defer selected"],["deny","Deny selected"]]){
-    const b=el("button","",label);b.disabled=diveBatch||!picks.length||action==="approve"&&picks.some(e=>!diveEligible(e.item));
-    b.onclick=()=>diveBulk(action,Object.values(diveSelected));actions.append(b);
+    const b=el("button","",label);b.type="button";
+    b.onclick=()=>diveBulk(action,Object.values(diveSelected));actions.append(b);buttons.push([b,action]);
   }
-  const clear=el("button","","Clear selection");clear.disabled=diveBatch||!picks.length;clear.onclick=()=>{for(const id of Object.keys(diveSelected))delete diveSelected[id];draw()};actions.append(clear);
+  const clear=el("button","","Clear selection");clear.type="button";clear.onclick=()=>{for(const id of Object.keys(diveSelected))delete diveSelected[id];draw()};actions.append(clear);
+  function syncSelection(){
+    const picks=Object.values(diveSelected), blocked=picks.some(e=>!diveEligible(e.item));
+    selectionStatus.textContent=picks.length+" individually reviewed selections. "+(!picks.length?
+      "Open a proposal, read its specification and tick the review checkbox before using bulk actions. You can also approve one proposal directly in its card.":
+      blocked?"Approval is blocked until every selected proposal has current exact-scope evidence.":"Ready to apply an explicit bulk decision.");
+    for(const [b,action] of buttons)b.disabled=diveBatch||!picks.length||action==="approve"&&blocked;
+    clear.disabled=diveBatch||!picks.length;
+  }
+  syncSelection();
   const box=panel("Research Decision Centre",
     note("Read proposals before deciding. Reassessment is advisory, and a denial never becomes an approval without an explicit decision."),
     metrics([["Awaiting approval",num(active.filter(r=>r.status==="Proposed").length)],["Recommended to reconsider",num(archive.filter(r=>r.assessment?.recommend&&Date.now()/1000-r.assessment.snapshot<=3600).length)],
       ["Approved / running",num(active.filter(r=>r.status!=="Proposed").length)],["Retained archive",num(archive.length)]]),
     el("aside","",el("strong","","Resource limits"),el("p","",d.cost_notice||""),el("p","",d.time_notice||"")),
-    controls(picker,sort,el("label","","Search",query)),note(picks.length+" individually reviewed selections"),actions,
+    controls(picker,sort,el("label","","Search",query)),selectionStatus,actions,
     el("p","sub",diveBatchMessage),
     note("Recovery · "+num(recovery.readable)+" readable · "+num(recovery.legacy)+" legacy records · "+num(recovery.unreadable?.length)+" unreadable. "+(recovery.boundary||"")),
     recovery.unreadable?.length?note("Unreadable IDs: "+recovery.unreadable.join(", ")):null,
@@ -745,12 +765,14 @@ function deepDives(root,d){
   if(shown.length){
     const selected=select("decisionDive","Open proposal",shown.map(r=>[r.id,(r.assessment?.recommend?"Reconsider · ":"")+r.status+" · "+(r.scope?.lab||"")+" · "+r.scope?.question]));
     const item=shown.find(r=>r.id===choice.decisionDive)||shown[0];
-    box.append(controls(selected),note(num(shown.length)+" matching proposals"),
+    const read=el("button","","Read open proposal");read.type="button";
+    read.onclick=()=>document.getElementById("open-proposal")?.scrollIntoView({block:"start"});
+    box.append(controls(selected),read,note(num(shown.length)+" matching proposals"),
       table("Decision priorities",["Question","Status","Current assessment","Priority","Model threshold"],shown.map(r=>{
-        const open=el("button","",r.scope.question);open.onclick=()=>{choice.decisionDive=r.id;draw()};
+        const open=el("button","",r.scope.question);open.onclick=()=>{choice.decisionDive=r.id;draw();document.getElementById("open-proposal")?.scrollIntoView({block:"start"})};
         const a=r.assessment, fresh=a&&Date.now()/1000-a.snapshot>=0&&Date.now()/1000-a.snapshot<=3600;
         return [open,r.status,fresh?a.label:"Unavailable / stale",fresh?num(a.score):"—","USD "+num(r.settings?.cost)];
-      }),[0,2]),diveCard(item,d));
+      }),[0,2]),diveCard(item,d,syncSelection));
   }else box.append(empty("No proposals match this view. Try All retained or check the next evidence refresh."));
   root.append(box);
 }

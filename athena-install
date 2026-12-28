@@ -22,6 +22,9 @@ DASHBOARD_PORT = 8789
 STARTUP_TIMEOUT = 30
 SUPERVISED_STARTUP_TIMEOUT = 120
 STARTUP_STOP_TIMEOUT = 10
+DRAIN_PROGRESS_SECONDS = 5
+FOREGROUND_DRAIN_TIMEOUT = 90
+MANAGED_DRAIN_TIMEOUT = 900
 
 
 def output(root, *args):
@@ -168,8 +171,10 @@ def compatible(state, target):
     db_path = state / "director.db"
     if not db_path.exists():
         return
-    db = sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True)
+    db = sqlite3.connect(db_path.as_uri() + "?mode=ro", uri=True, timeout=15)
     try:
+        db.execute("PRAGMA query_only=ON")
+        db.execute("BEGIN")
         for table, adapter, label in (("method_rounds", "frontier.py", "generated methods"),
                                       ("field_labs", "fieldwork.py", "field experiments")):
             if (not (target.parent / "athena" / adapter).is_file()
@@ -178,6 +183,28 @@ def compatible(state, target):
                 raise ValueError(f"This ledger contains {label}. Select a compatible runtime.")
     finally:
         db.close()
+
+
+def candidate_doctor(state, target, *, explicit_legacy=False):
+    """Never run a legacy write-mode doctor against an active director."""
+    command = [sys.executable, "-B", "-S", "-m", "athena", "doctor"]
+    if not (state / "director.db").is_file():
+        subprocess.run(command, cwd=target.parent, check=True, timeout=600)
+        return
+    if '"--read-only"' in (target.parent / "athena" / "__main__.py").read_text():
+        subprocess.run(command + ["--read-only"], cwd=target.parent, check=True, timeout=600)
+        return
+    if not explicit_legacy:
+        raise ValueError("Candidate lacks read-only doctor. An explicit offline rollback or revision pin is required.")
+    # Older runtimes predate the flag. Rollback already requires a stopped
+    # dashboard; also exclude separately owned research before legacy doctor.
+    with (state / "dashboard.lock").open("a") as dashboard, (state / "director.lock").open("a") as director:
+        try:
+            fcntl.flock(dashboard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(director, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError("Stop the dashboard and any independent director before legacy validation.") from exc
+        subprocess.run(command, cwd=target.parent, check=True, timeout=600)
 
 
 def selected_address(version, mode):
@@ -208,6 +235,26 @@ def policy(state, enabled):
         marker.unlink(missing_ok=True)
 
 
+def drain_status(state):
+    """Read durable claims without acquiring the ledger writer lock."""
+    path = state / "director.db"
+    try:
+        db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=.2)
+        try:
+            db.execute("BEGIN")
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            counts = [(label, db.execute(f"SELECT count(*) FROM {table} WHERE state='running'").fetchone()[0])
+                      for table, label in (("trials", "lab trials"), ("research_jobs", "studies"),
+                                           ("meta_trial_reviews", "trial reviews")) if table in tables]
+            if not counts:
+                return "claim status unavailable"
+            return " · ".join(f"{count} {label}" for label, count in counts) if any(count for _, count in counts) else "no running ledger claims; waiting for dashboard services"
+        finally:
+            db.close()
+    except sqlite3.Error:
+        return "ledger status unavailable; still waiting for dashboard lock"
+
+
 def drain(state, address, *, managed=False):
     """Stop taking new work and wait for all of the dashboard's workers."""
     marker = state / "shutdown"
@@ -224,22 +271,30 @@ def drain(state, address, *, managed=False):
             with socket.socket() as probe:
                 probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 probe.bind((address, DASHBOARD_PORT))
-        print("Draining the managed dashboard. Foreground sessions require Ctrl+C.",
+        session = state / "dashboard.session"
+        managed_session = managed or (session.is_file() and not session.is_symlink()
+                                      and bool(re.fullmatch(r"[0-9a-f]{32}", session.read_text().strip())))
+        print("ATHENA · Draining dashboard safely. Foreground sessions require Ctrl+C.",
               flush=True)
         marker.touch()
-        if managed:
-            # The supervisor verified the running session. Even long assignments
-            # must finish before switching, without an arbitrary drain timeout.
-            fcntl.flock(running, fcntl.LOCK_EX)
-            return
-        deadline = time.monotonic() + 90
-        while time.monotonic() < deadline:
+        start = time.monotonic()
+        # An authenticated supervisor already verified its session. Manual
+        # updates allow the configured worker bound plus shutdown overhead.
+        deadline = None if managed else start + (MANAGED_DRAIN_TIMEOUT if managed_session else FOREGROUND_DRAIN_TIMEOUT)
+        next_progress = start
+        while True:
             try:
                 fcntl.flock(running, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                print(f"ATHENA · Dashboard drained in {time.monotonic()-start:.1f}s", flush=True)
                 return
             except BlockingIOError:
+                now = time.monotonic()
+                if deadline is not None and now >= deadline:
+                    raise RuntimeError("Dashboard still active. Wait for its safe drain or close the foreground session; no version was switched.")
+                if now >= next_progress:
+                    print(f"ATHENA · Draining · {now-start:.0f}s · {drain_status(state)}", flush=True)
+                    next_progress = now + DRAIN_PROGRESS_SECONDS
                 time.sleep(.2)
-        raise RuntimeError("Dashboard still active. Wait for a managed drain or close the foreground session.")
 
 
 def dashboard_responds(address, timeout):
@@ -473,8 +528,7 @@ def main(args):
             target = materialize(root, versions, ref)
             print("ATHENA · Checking compatibility, branch pins and evidence",flush=True)
             compatible(state, target)
-            subprocess.run([sys.executable, "-B", "-S", "-m", "athena", "doctor"],
-                           cwd=target.parent, check=True)
+            candidate_doctor(state, target, explicit_legacy=cmd == "rollback" or bool(options.revision))
         if not target:
             raise ValueError("Install ATHENA first")
         address = None
