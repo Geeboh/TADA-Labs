@@ -6,6 +6,7 @@ import importlib.util
 import os
 import sqlite3
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -17,7 +18,7 @@ class StorageTransition(unittest.TestCase):
     def setUp(self):
         self.base=Path(self.enterContext(tempfile.TemporaryDirectory()))
 
-    def fixture(self):
+    def fixture(self,historical=0):
         with closing(ledger.initialize(self.base)) as db:
             with db:
                 db.execute("CREATE TABLE odd_values(id INTEGER PRIMARY KEY, mixed, binary BLOB)")
@@ -25,6 +26,9 @@ class StorageTransition(unittest.TestCase):
                     [(4,1,b"\0"),(9,1.5,b"\xff"),(11,"a\0b",None),(15,None,b"")])
                 db.execute("CREATE TABLE natural_key(id TEXT PRIMARY KEY,value TEXT) WITHOUT ROWID")
                 db.executemany("INSERT INTO natural_key VALUES(?,?)",[("b","2"),("a","1")])
+                db.executemany("""INSERT INTO trials(id,lab,number,state,finished,review)
+                                  VALUES(?, 'LAB-001', ?, 'done', ?, 'pending')""",
+                               ((f"migration-history-{i}",100000+i,i) for i in range(historical)))
                 db.execute("UPDATE director SET mode='stopped'")
         return st.snapshot(self.base)
 
@@ -32,6 +36,11 @@ class StorageTransition(unittest.TestCase):
     def backend_contract(self, name, location):
         with storage_backends.fixture(name,location) as db:
             db.seed(192)
+            for owner,count in ((None,16),(" ",16),("a",-1),("a",0),("a",True)):
+                with self.assertRaises(ValueError):
+                    db.claim(owner,count)
+            with self.assertRaises(ValueError):
+                db.record(None,0,"unowned")
             def worker(owner):
                 # Separate transactional connections. Repeated waves model
                 # continuously refilled 64-slot capacity, not a live benchmark.
@@ -102,11 +111,16 @@ class StorageTransition(unittest.TestCase):
                     result_journal.project(journal,db,path,research.engine())
             self.assertTrue(path.exists())
             self.assertEqual(db.execute("SELECT state FROM trials WHERE id=?",(job["id"],)).fetchone()[0],"running")
-            result_journal.project(journal,db,path,research.engine())
+            inode=path.stat().st_ino
+            # Already-published evidence is linked even at the publication
+            # floor, not duplicated out of the admitted workers' reserve.
+            with patch.object(result_journal.shutil,"disk_usage",return_value=SimpleNamespace(free=result_journal.PUBLICATION_FLOOR)):
+                result_journal.project(journal,db,path,research.engine())
             key=db.execute("SELECT object_sha256 FROM evidence_objects").fetchone()[0]
             store=evidence_store.Store(self.base)
             self.assertEqual(store.get(key),result_journal.encode(record))
-            self.assertEqual(store.put(store.get(key)),key)
+            self.assertEqual(store.path(key).stat().st_ino,inode)
+            self.assertEqual(store.put(store.path(key),store.get(key)),key)
             self.assertFalse(path.exists())
             store.path(key).write_bytes(b"tamper")
             with self.assertRaisesRegex(result_journal.JournalError,"digest"):
@@ -131,13 +145,14 @@ class StorageTransition(unittest.TestCase):
         import psycopg
         dsn=os.environ["ATHENA_TEST_POSTGRES_DSN"]
         schema="athena_stage_"+uuid4().hex
-        path=self.fixture()
+        path=self.fixture(historical=66000)
         before=st.sha_file(path)
         try:
             manifest=st.postgres_stage(path,dsn,schema)
             self.assertEqual(before,st.sha_file(path))
             self.assertEqual(manifest["authority"],"staged-only")
             self.assertEqual(manifest["tables"]["odd_values"]["rows"],4)
+            self.assertGreaterEqual(manifest["tables"]["trials"]["rows"],66000)
             with self.assertRaises(psycopg.errors.DuplicateSchema):
                 st.postgres_stage(path,dsn,schema)
             qualified=st.quote(schema)+'.claims'

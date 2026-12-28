@@ -13,13 +13,14 @@ fallback, dual-writer mode or deletion of historical research is introduced.
   durable claims are retained until acknowledgement, with the existing bounded
   outstanding window and timed comparison safeguards.
 - Full canonical journal receipts are stored as immutable SHA-256-addressed
-  objects in `evidence-objects-v1/XX/<digest>` before their ledger transaction
+  objects in `evidence-objects-v1/XX/<digest>` using a same-filesystem hard link
+  to the already durable receipt, before their ledger transaction
   commits. Existing ledger evidence remains intact. Old receipts already retired
   by earlier releases are not reconstructed. No automatic object collection or
   source pruning; an interrupted projection may leave an unreferenced object.
 - `athena.storage_backends.fixture(name,location)` is a selectable adapter
   registry for disposable comparative fixtures. SQLite and PostgreSQL implement
-  identical seed, claim, record, replay, read and close operations. Backend-specific
+  identical seed, claim, record (including idempotent replay), read and close operations. Backend-specific
   SQL stays inside those adapters. Unknown backends fail; no implicit fallback.
   This is a qualification interface, **not** a switch for the production ledger.
 - PostgreSQL staging loads every source user table and SQLite sequence, preserving

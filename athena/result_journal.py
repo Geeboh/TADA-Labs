@@ -362,7 +362,7 @@ def project_many(journal,db,receipts,engine):
             prepared=(entry if isinstance(entry,Prepared) else
                       Prepared(path,record["sha256"],None,time.monotonic()) if ack else prepare(journal,db,path,engine))
             # Persist immutable evidence before acknowledging the indexed projection.
-            object_sha=archive.put(encode(record))
+            object_sha=archive.put(path,encode(record))
             verified.append((path,record,prepared,object_sha))
         with db:
             db.execute("BEGIN IMMEDIATE")

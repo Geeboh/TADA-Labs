@@ -3,11 +3,9 @@ from hashlib import sha256
 import os
 from pathlib import Path
 import re
-import shutil
 import stat
-import tempfile
 
-from .result_journal import JournalError, private_directory, sync_directory, MAX_RECORD, PUBLICATION_FLOOR
+from .result_journal import JournalError, private_directory, sync_directory, MAX_RECORD
 
 KEY=re.compile(r"[0-9a-f]{64}")
 
@@ -39,36 +37,26 @@ class Store:
             raise JournalError("Evidence object digest mismatch")
         return raw
 
-    def put(self,raw):
-        if not isinstance(raw,bytes) or len(raw)>MAX_RECORD:
+    def put(self,source,raw):
+        """Link a verified and already fsynced immutable journal receipt.
+
+        No payload copy competes with the reserve for admitted journal writers.
+        A different filesystem or unsupported hard links fail closed; the
+        journal remains available for recovery.
+        """
+        if not isinstance(raw,bytes) or not 0<len(raw)<=MAX_RECORD:
             raise JournalError("Evidence object exceeds record bound")
         key=sha256(raw).hexdigest()
         path=self.path(key)
         private_directory(path.parent)
         sync_directory(self.root)
-        if path.exists() or path.is_symlink():
-            if self.get(key)!=raw:
-                raise JournalError("Conflicting content-addressed object")
-            sync_directory(path.parent)
-            return key
-        if shutil.disk_usage(self.base).free<PUBLICATION_FLOOR+len(raw):
-            raise JournalError("Evidence free-space reserve reached")
-        fd,name=tempfile.mkstemp(prefix=".pending-",dir=path.parent)
-        temp=Path(name)
         try:
-            with os.fdopen(fd,"wb") as stream:
-                stream.write(raw)
-                stream.flush()
-                os.fsync(stream.fileno())
-            try:
-                os.link(temp,path,follow_symlinks=False)
-            except FileExistsError:
-                if self.get(key)!=raw:
-                    raise JournalError("Conflicting content-addressed object")
-            temp.unlink()
-            sync_directory(path.parent)
-            return key
-        finally:
-            if temp.exists():
-                temp.unlink()
-                sync_directory(path.parent)
+            os.link(source,path,follow_symlinks=False)
+        except FileExistsError:
+            pass
+        except OSError as exc:
+            raise JournalError("Cannot link durable journal evidence") from exc
+        if self.get(key)!=raw:
+            raise JournalError("Conflicting content-addressed object")
+        sync_directory(path.parent)
+        return key

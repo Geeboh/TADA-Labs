@@ -13,8 +13,9 @@ from pathlib import Path
 import re
 import sqlite3
 import tempfile
+import time
 
-from . import workspace, result_journal
+from . import workspace, result_journal, resilience
 
 
 def quote(name):
@@ -69,16 +70,21 @@ def sha_file(path):
     return h.hexdigest()
 
 
+def assert_drained(db):
+    if db.execute("SELECT mode FROM director").fetchone()[0]!="stopped":
+        raise ValueError("Stop and drain ATHENA before staging a migration")
+    for table,state in (("trials","state"),("research_jobs","state"),("meta_trial_reviews","state")):
+        if db.execute(f"SELECT count(*) FROM {quote(table)} WHERE {quote(state)}='running'").fetchone()[0]:
+            raise ValueError("Outstanding durable claims; recover and drain before staging")
+
+
 def snapshot(base):
     """A stopped, drained source snapshot; preserve original database and journals."""
     base=Path(base)
-    with workspace.exclusive(base,"dashboard"),workspace.exclusive(base):
+    with (workspace.exclusive(base,"dashboard"),workspace.exclusive(base),
+          resilience.admission(base/"control-admission.lock",priority=True,deadline=time.monotonic()+20)):
         with closing(read_only(base/"director.db")) as source:
-            if source.execute("SELECT mode FROM director").fetchone()[0]!="stopped":
-                raise ValueError("Stop and drain ATHENA before staging a migration")
-            for table,state in (("trials","state"),("research_jobs","state"),("meta_trial_reviews","state")):
-                if source.execute(f"SELECT count(*) FROM {quote(table)} WHERE {quote(state)}='running'").fetchone()[0]:
-                    raise ValueError("Outstanding durable claims; recover and drain before staging")
+            assert_drained(source)
             journal=base/result_journal.DIRECTORY
             if journal.is_symlink() or (journal.exists() and any(journal.glob("*/*.json"))):
                 raise ValueError("Pending journal evidence; replay before staging")
@@ -89,6 +95,7 @@ def snapshot(base):
             with closing(sqlite3.connect(path)) as destination:
                 source.backup(destination)
                 destination.execute("PRAGMA journal_mode=DELETE")
+                assert_drained(destination)
                 if destination.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
                     raise ValueError("Snapshot integrity check failed")
                 if destination.execute("PRAGMA foreign_key_check").fetchone():

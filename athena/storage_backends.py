@@ -11,6 +11,23 @@ import re
 from uuid import uuid4
 
 
+def valid_count(count):
+    if type(count) is not int or not 1<=count<=1_000_000:
+        raise ValueError("Fixture count must be a positive bounded integer")
+
+
+def valid_text(value):
+    if not isinstance(value,str) or not value.strip() or "\0" in value or len(value)>1024:
+        raise ValueError("Invalid fixture owner or receipt")
+
+
+def valid_record(owner,task,receipt):
+    valid_text(owner)
+    valid_text(receipt)
+    if type(task) is not int or not 0<=task<1_000_000:
+        raise ValueError("Invalid fixture task ID")
+
+
 class SQLiteFixture:
     name = "sqlite"
 
@@ -19,7 +36,8 @@ class SQLiteFixture:
         if self.path.exists():
             raise FileExistsError(self.path)
         with self.transaction() as db:
-            db.execute("PRAGMA journal_mode=WAL")
+            if db.execute("PRAGMA journal_mode=WAL").fetchone()[0]!="wal":
+                raise ValueError("SQLite WAL must be enabled")
             db.execute("CREATE TABLE claims(id INTEGER PRIMARY KEY, owner TEXT, receipt TEXT)")
 
     @contextmanager
@@ -30,10 +48,13 @@ class SQLiteFixture:
                 yield db
 
     def seed(self, count):
+        valid_count(count)
         with self.transaction() as db:
             db.executemany("INSERT INTO claims(id) VALUES(?)", ((i,) for i in range(count)))
 
     def claim(self, owner, count):
+        valid_text(owner)
+        valid_count(count)
         with self.transaction() as db:
             db.execute("BEGIN IMMEDIATE")
             ids = [r[0] for r in db.execute(
@@ -42,6 +63,7 @@ class SQLiteFixture:
             return ids
 
     def record(self, owner, task, receipt):
+        valid_record(owner,task,receipt)
         with self.transaction() as db:
             db.execute("BEGIN IMMEDIATE")
             row = db.execute("SELECT owner,receipt FROM claims WHERE id=?", (task,)).fetchone()
@@ -82,12 +104,15 @@ class PostgreSQLFixture:
             yield db
 
     def seed(self,count):
+        valid_count(count)
         with self.transaction() as db:
             with db.cursor().copy("COPY "+self.table+"(id) FROM STDIN") as copy:
                 for i in range(count):
                     copy.write_row((i,))
 
     def claim(self,owner,count):
+        valid_text(owner)
+        valid_count(count)
         with self.transaction() as db:
             return [r[0] for r in db.execute(
                 "WITH picked AS (SELECT id FROM "+self.table+
@@ -96,6 +121,7 @@ class PostgreSQLFixture:
                 (count,owner))]
 
     def record(self,owner,task,receipt):
+        valid_record(owner,task,receipt)
         with self.transaction() as db:
             row=db.execute("SELECT owner,receipt FROM "+self.table+" WHERE id=%s FOR UPDATE",(task,)).fetchone()
             if not row or row[0]!=owner or row[1] not in (None,receipt):
