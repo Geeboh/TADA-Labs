@@ -359,8 +359,12 @@ def main(args):
             target = materialize(root, versions, ref)
             print("ATHENA · Checking compatibility, branch pins and evidence",flush=True)
             compatible(state, target)
-            subprocess.run([sys.executable, "-B", "-S", "-m", "athena", "doctor"],
-                           cwd=target.parent, check=True)
+            command = [sys.executable, "-B", "-S", "-m", "athena", "doctor"]
+            if (state / "director.db").exists():
+                # Match the automatic updater: no schema initialization on
+                # the running ledger during staged compatibility checks.
+                command.append("--read-only")
+            subprocess.run(command, cwd=target.parent, check=True, timeout=600)
         if not target:
             raise ValueError("Install ATHENA first")
         if starting:

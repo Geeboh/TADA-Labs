@@ -100,6 +100,19 @@ class LanInstallerTests(unittest.TestCase):
             self.app["main"](["update", "--start", "--revision", self.version.name])
             self.assertTrue((self.state / "updates.off").exists())
 
+    def test_manual_update_doctor_is_read_only_for_an_existing_ledger(self):
+        from athena import ledger
+        with (patch.dict(self.variables, {"selected_address": lambda version, mode: "127.0.0.1",
+                                        "launch": Mock(), "materialize": Mock(return_value=self.target)}),
+              patch.object(subprocess, "run") as run, redirect_stdout(StringIO())):
+            self.app["main"](["update", "--start"])
+            self.assertEqual(run.call_args.args[0][-1:], ["doctor"])
+            ledger.initialize(self.state).close()
+            self.app["main"](["update", "--start"])
+            self.assertEqual(run.call_args.args[0][-2:], ["doctor", "--read-only"])
+            self.assertTrue(run.call_args.kwargs["check"])
+            self.assertEqual(run.call_args.kwargs["cwd"], self.target.parent)
+
     def test_explicit_change_drains_managed_dashboard(self):
         marker = self.state / "shutdown"
         with (self.state / "dashboard.lock").open("a") as lock:
