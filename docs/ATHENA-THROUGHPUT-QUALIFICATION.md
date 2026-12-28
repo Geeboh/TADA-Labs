@@ -63,3 +63,16 @@ bound recovery, cursor-based review packets, and measured storage-resource
 preflight following a refusal. Tests cover all four paths. The original draft
 ran 510 tests (509 passed, one hosted-runner-only skip) before these reviewed
 corrections. The revised head must pass its own complete suite and CI.
+
+## Execution/projection separation
+
+Host evidence showed 62 reserved slots but only 3–4 unfinished workers, 58–59
+awaiting projection, a projection batch limit of one, and a mean wait of about
+52 seconds. Successful journal commits were absent from the old throughput
+counter. The new regression retains three full 64-slot waves of durable
+receipts while reusing execution capacity, exercises real synthetic
+measurements and independent review with 66,000 historical placeholders, and
+checks the outstanding-claim bound, external-connection isolation, retirement,
+and exact scientific/review counters. Historical placeholders are not
+scientific evidence. This is controlled qualification; it does not establish
+live-host throughput, actual disk durability or an end-to-end speedup.

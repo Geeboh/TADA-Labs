@@ -676,17 +676,18 @@ function render(s) {
   const running = s.active && s.mode === "running";
   const totals = workTotals(s);
   const cost = totals.slots;
-  const liveState = totals.running ? "Running" : totals.queued ? "Waiting to dispatch" : "Listening · queue empty";
+  const liveState = totals.unknown ? "Awaiting execution sample" : totals.running ? "Running" : totals.queued ? "Waiting to dispatch" : "Listening · queue empty";
   put($("state"),running ? liveState : s.mode === "paused" ? "Paused" :
       s.active ? "Stopping" : s.mode === "stopped" ? "Stopped" : "Interrupted · recovering");
   $("status").classList.toggle("running",running && totals.running>0);
   put($("start"),s.mode === "paused" ? "Resume" : "Start");
-  put($("slotsUsed"),cost+" / "+s.slots);
-  put($("workers"),totals.running);
+  const unknown=totals.unknown;
+  put($("slotsUsed"),unknown ? "Unconfirmed" : cost+" / "+s.slots);
+  put($("workers"),unknown ? "—" : totals.running);
   for (const id of ["queued","done","failed"]) put($(id),totals[id].toLocaleString());
   showFlow(s);
   showStudies(s);
-  $("meter").replaceChildren(...Array.from({length:s.slots},(_,i)=>node("i","",i<cost?"used":"")));
+  $("meter").replaceChildren(...Array.from({length:s.slots},(_,i)=>node("i","",!unknown && i<cost?"used":"")));
   syncForm($("limits"),{slots:s.slots,seconds:s.seconds});
   const enabled = s.labs.filter(l => l.mode === "active" || l.mode === "paused");
   const inactive = s.labs.filter(l => !enabled.includes(l));
@@ -744,7 +745,10 @@ function workTotals(s) {
   const sum = key => s.labs.reduce((n,l)=>n+(l[key] || 0),0);
   // Claims can survive a director crash. They are not live workers or occupied slots.
   const running=sum("busy")+(r.running || 0)+(s.meta_review?.running || 0), interrupted=s.active===false ? running : 0;
-  return {running:running-interrupted, interrupted, slots:s.active===false ? 0 : sum("cost")+(r.slots || 0)+(s.meta_review?.running || 0),
+  const sample=r.supervision, age=Date.now()/1000-sample?.time;
+  const fresh=s.active && age>=0 && age<20 && Number.isFinite(sample.worker_slots);
+  return {running:fresh ? (sample.worker_count ?? running) : 0, interrupted, unknown:!!s.active && !fresh,
+    slots:fresh ? sample.worker_slots : 0,
     queued:sum("queued")+(r.queued || 0), done:sum("done")+(r.done || 0), failed:sum("failed")+(r.failed || 0)};
 }
 function activity(s) {
@@ -864,7 +868,7 @@ function showStudies(s) {
   const age=Date.now()/1000-supervision?.time;
   if (s.active && supervision && age>=20) notes.push("META supervision sample is "+Math.round(age)+"s old; current admission state is unknown.");
   if (s.active && supervision && age>=0 && age<20 && supervision.awaiting_commit_slots>0)
-    notes.push(supervision.awaiting_commit_slots+" completed slots awaiting result projection · oldest "+Math.round(supervision.oldest_commit_wait_seconds||0)+"s.");
+    notes.push(supervision.awaiting_commit_slots+" durable claim slots awaiting result projection (not live workers) · oldest "+Math.round(supervision.oldest_commit_wait_seconds||0)+"s.");
   if (s.active && supervision && age>=0 && age<20 && supervision.idle_with_eligible_seconds>=10){
     const delay=supervision.unexplained_seconds>=10;
     const ceiling=Number.isFinite(supervision.resource_slots)&&Number.isFinite(s.slots)
@@ -1021,6 +1025,7 @@ function showFlow(s) {
   const model=flowModel(s), totals=workTotals(s);
   $("researchFlow").classList.remove("stale");
   const director=s.active===false ? (totals.interrupted?"Recovery pending":"Director inactive") :
+    totals.unknown ? "Execution sample unavailable · claims shown below" :
     s.mode==="paused" ? (totals.running?"Paused · draining":"Paused") :
     s.mode!=="running" ? (totals.running?"Stopping · draining":"Stopped") :
     totals.running ? "Live · "+totals.slots+" / "+s.slots+" slots" : "No live workers";

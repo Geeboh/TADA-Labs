@@ -85,7 +85,8 @@ def seed(db):
 
 
 def occupied(db):
-    return db.execute("SELECT count(*) FROM meta_trial_reviews WHERE state='running'").fetchone()[0] if available(db) else 0
+    from . import execution
+    return execution.reviews(db) if available(db) else 0
 
 
 def recover(db):
@@ -113,7 +114,7 @@ def capacity(base, slots, technical_active=0, *, ordinary_active=0, elastic=Fals
 
 def claim(db, ceiling, *, elastic=False):
     """One slot per independent process, recheck capacity and mode transactionally."""
-    from . import work_queue
+    from . import work_queue, execution
     if ceiling<=occupied(db) or not db.execute(
             "SELECT 1 FROM meta_trial_reviews WHERE policy=? AND current=1 AND state='queued' LIMIT 1",(POLICY,)).fetchone():
         return []
@@ -121,12 +122,10 @@ def claim(db, ceiling, *, elastic=False):
         db.execute("BEGIN IMMEDIATE")
         cfg = db.execute("SELECT * FROM director").fetchone()
         active = occupied(db)
-        used = active + work_queue.occupied(db) + db.execute(
-            "SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
+        used = active + work_queue.occupied(db) + sum(execution.trial_usage(db).values())
         share = cfg["slots"] if elastic else protected_share(cfg["slots"])
-        count = min(ceiling-active, share-active, cfg["slots"]-used)
-        if cfg["mode"]!="running" or count<=0 or db.execute(
-                "SELECT 1 FROM research_jobs WHERE state='running' AND kind IN ('storage','memory') LIMIT 1").fetchone():
+        count = min(ceiling-active, share-active, cfg["slots"]-used,execution.remaining(db,cfg["slots"]))
+        if cfg["mode"]!="running" or count<=0 or execution.studies(db,timed=True):
             return []
         rows = db.execute("""SELECT q.trial,q.digest,q.attempts FROM meta_trial_reviews q
           CROSS JOIN trials t ON t.id=q.trial
@@ -302,7 +301,7 @@ def apply_result(db,job,state,reason):
         WHERE trial=? AND digest=? AND policy=? AND state='running' AND attempts=?""",
         (state,reason,time.time() if state!="queued" else None,job["id"],job["digest"],job["policy"],job["attempt"]))
 
-def status(db):
+def status(db, *, director_active=True):
     if not available(db):
         return dict(queued=0,running=0,verified=0,escalated=0,examples=[])
     rows=db.execute("SELECT state,count(*) FROM meta_trial_reviews WHERE policy=? AND current=1 GROUP BY state",(POLICY,))
@@ -322,6 +321,17 @@ def status(db):
     protected=protected_share(ceiling)
     used=len(active)+db.execute("SELECT count(*) FROM research_jobs WHERE state='running'").fetchone()[0]+db.execute(
         "SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
+    from . import workspace
+    sample=db.execute("SELECT sample FROM research_supervision WHERE revision=?",(workspace.ROOT.name,)).fetchone()
+    sample=json.loads(sample[0]) if sample else {}
+    fresh=director_active and 0<=time.time()-sample.get("time",0)<20
+    waiting=set(sample.get("awaiting_commit_ids",[])) if fresh else set()
+    for item in active:
+        if item["id"] in waiting:
+            item["blocking_reason"]="Awaiting durable result projection"
+    live=sum(item["id"] not in waiting for item in active)
+    if fresh:
+        used=sample.get("worker_slots",used)
     if not counts["queued"]:
         hold="No queued META trials"
     elif cfg["mode"]!="running":
@@ -332,11 +342,11 @@ def status(db):
         hold="Shared execution pool occupied"
     else:
         hold="Awaiting unified admission, timing drain, heavy-trial reservation or measured headroom"
-    return dict(queued=counts["queued"],running=len(active),verified=counts["verified"],
+    return dict(queued=counts["queued"],running=live,awaiting_projection=len(active)-live,verified=counts["verified"],
                 escalated=counts["escalated"],examples=examples,active=active,policy=POLICY,
                 oldest_age_seconds=max(0,time.time()-oldest) if oldest is not None else None,
                 completed_last_5_minutes=recent,ceiling=ceiling,protected_share=protected,
-                borrowed_slots=max(0,len(active)-protected),blocking_reason=hold)
+                borrowed_slots=max(0,live-protected),blocking_reason=hold)
 
 
 if __name__!="__main__":

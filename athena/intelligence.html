@@ -1004,7 +1004,7 @@ function refresh(payload){
   data=payload;health=data.health||{};historyData=data.history||{};meta=data.meta||{};telemetry=data.telemetry||{};
   totals=historyData.totals||{};labs=historyData.labs||[];
   $("summary").hidden=false;
-  $("summary").replaceChildren(row(el("span","tag","Director · "+(health.state||"Awaiting status")),el("span","hint",num(health.workers)+" workers · "+num(health.busy)+" / "+num(health.slots)+" slots"+(health.outstanding?" · "+num(health.outstanding)+" claims awaiting recovery":""))),
+  $("summary").replaceChildren(row(el("span","tag","Director · "+(health.state||"Awaiting status")),el("span","hint",(health.active && health.execution_sample_fresh===false ? "Execution sample unavailable" : num(health.workers)+" workers · "+num(health.busy)+" / "+num(health.slots)+" slots")+(health.projection_slots?" · "+num(health.projection_slots)+" claim slots awaiting projection":"")+(health.outstanding?" · "+num(health.outstanding)+" claims awaiting recovery":""))),
     metrics([["Completed jobs",num(health.done??totals.done)],["Queued",num(health.queued)],["Negative share",pct(frac(totals.negative,totals.done))],["Cross-lab trials",num(totals.transfers)],["Dead ends",num(totals.dead_ends)],["Open incidents",num(health.open)]]));
   draw();
 }
