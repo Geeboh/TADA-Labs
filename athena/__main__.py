@@ -24,8 +24,9 @@ def cli():
     for name in ("pause", "resume", "stop", "status", "url", "history", "intelligence", "doctor", "checkpoint", "recover"):
         subs.add_parser(name)
     storage=subs.add_parser("storage",help="inspect or transfer the stopped ledger authority")
-    storage.add_argument("action",choices=["status","migrate","rollback"])
+    storage.add_argument("action",choices=["status","setup","migrate","rollback"])
     storage.add_argument("--backup-confirmed",action="store_true")
+    storage.add_argument("--start",action="store_true",help="launch after successful managed setup")
     site = subs.add_parser("pages", help="inspect the GitHub Pages publisher")
     subs.add_parser("updates", help="inspect managed software updates")
     subs.add_parser("rules", help="show the mathematical rules supported by current experiments").add_argument(
@@ -209,11 +210,37 @@ def main():
         from . import backend, operational_storage
         if args.action=="status":
             cfg=backend.configuration(base)
-            show({k:v for k,v in cfg.items() if k not in ("dsn","authority_id")})
+            from . import environment
+            env=environment.read_ready(base,cfg["backend"]=="postgresql")
+            show({k:v for k,v in cfg.items() if k not in ("dsn","authority_id")} |
+                 {"environment":str(env) if env else None})
             return
         workspace.guard(workspace.ROOT)
-        if args.action=="migrate":
+        if args.action=="setup":
+            import os,runpy
+            from . import managed_storage
+            # Stop admission and drain the managed dashboard before snapshotting.
+            # A prepared transition already excludes normal ledger access.
+            cfg=backend.configuration(base)
+            if cfg.get("phase","active")=="active":
+                subprocess.run([sys.executable,"-B","-S","-m","athena","stop"],
+                               cwd=workspace.ROOT,check=True,timeout=120)
+                app=runpy.run_path(str(workspace.ROOT/"athena-install"))
+                preference=base/"dashboard.network"
+                mode=preference.read_text().strip() if preference.is_file() else "local"
+                app["drain"](base,app["selected_address"](workspace.ROOT,mode))
+                subprocess.run([sys.executable,"-B","-S","-m","athena","doctor","--read-only"],
+                               cwd=workspace.ROOT,check=True,timeout=600)
+            show(managed_storage.setup(base,os.environ.get("ATHENA_POSTGRES_DSN")))
+            subprocess.run([sys.executable,"-B","-S","-m","athena","doctor","--read-only"],cwd=workspace.ROOT,check=True,timeout=600)
+            if args.start:
+                subprocess.run([sys.executable,str(workspace.ROOT/"athena-install"),"launch"],cwd=workspace.ROOT,check=True,timeout=180,
+                               env={k:v for k,v in os.environ.items() if k!="ATHENA_POSTGRES_DSN"})
+        elif args.action=="migrate":
             import os
+            from . import environment
+            if backend.name(base)=="sqlite":
+                environment.ensure(base,True,install_system=True)
             show(operational_storage.migrate(base,os.environ.get("ATHENA_POSTGRES_DSN"),backup_confirmed=args.backup_confirmed))
         else:
             show(operational_storage.rollback(base,backup_confirmed=args.backup_confirmed))

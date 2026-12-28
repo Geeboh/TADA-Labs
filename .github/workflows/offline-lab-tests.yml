@@ -113,3 +113,4 @@ jobs:
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_storage_transition.py -v
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_postgres_ledger.py -v
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_operational_storage.py -v
+          "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_managed_storage.py -v

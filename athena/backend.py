@@ -68,7 +68,9 @@ def name(base):
 
 def driver(base):
     """-S/-I children use a private, explicitly installed dependency directory."""
-    path=base/DRIVER
+    from . import environment
+    managed=environment.storage_site(base)
+    path=managed if managed is not None else base/DRIVER
     if path.exists() or path.is_symlink():
         s=path.lstat()
         if not stat.S_ISDIR(s.st_mode) or s.st_uid!=os.getuid() or s.st_mode&0o022:
@@ -77,6 +79,9 @@ def driver(base):
     try: import psycopg
     except ImportError as exc:
         raise RuntimeError("Install the pinned PostgreSQL driver in the private storage-driver directory") from exc
+    if managed is not None and (Path(psycopg.__file__).resolve().parent.parent!=managed.resolve()
+                                or psycopg.__version__!=environment.VERSIONS["psycopg"]):
+        raise ValueError("PostgreSQL driver does not belong to the pinned managed environment")
     return psycopg
 
 

@@ -44,3 +44,31 @@ Before claiming release/integration readiness, record a second lifecycle assessm
 6. Run remote CI for the exact candidate head and retain the independent review and post-merge verification per repository governance.
 
 **No production rollout, release designation, integration or authorization exception follows from this fixture pass.** The charter's project lifecycle requirement remains open until applicable release-host and project-specific assessments are recorded.
+
+## Managed Python and local PostgreSQL lifecycle
+
+Baseline: main `ea628df51c650f984674860302dec659d71fdb0d`.
+
+This stage adds private contract-keyed virtual environment generations,
+pinned storage dependencies, a fail-closed qualified-generation receipt,
+managed full-runtime backup verification and explicit local PostgreSQL
+provisioning and transfer. Selecting a database remains an operator decision.
+Ordinary updates qualify their own environment, leave previous environments
+untouched and retain the current trusted compatibility check before selection.
+
+The managed lifecycle fixture exercises real venv creation and reuse,
+failed-generation non-publication, installer interpreter selection, complete
+archive verification/tamper detection, pre-provisioning drain rejection,
+private credential reuse, ordered CLI stop/drain/doctor/setup/start and
+existing service protection. The PostgreSQL fixture uses real pinned
+dependencies, a dedicated database and role with a SCRAM verifier, interrupted
+database creation/retry, automatic backup, explicit authority transfer,
+idempotent active setup, new native research state and reverse transfer.
+The OS package manager and service administration boundary is isolated in
+tests; no production or shared host package/service operation is performed.
+Existing mixed 64-slot research and review qualification remains mandatory.
+
+The live host must still satisfy GitGuard, service/version prerequisites,
+backup capacity, actual database and evidence checks, and sustained throughput
+qualification. No claim of a successful live OS provision or migration follows
+from fixture evidence. Backups remain local unless separately copied off-device.

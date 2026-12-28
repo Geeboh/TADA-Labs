@@ -27,6 +27,8 @@ class MaintenanceTests(unittest.TestCase):
         for path in (self.current, self.target):
             path.parent.mkdir(parents=True)
             path.touch()
+            (path.parent/"athena").mkdir()
+            (path.parent/"athena"/"__main__.py").write_text('"--read-only"')
         self.link.symlink_to(self.current)
         self.db = self.enterContext(closing(ledger.initialize(self.base)))
         ledger.control(self.db, {"mode": "running"})
@@ -54,6 +56,16 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(self.link.resolve(), self.target)
         self.assertEqual((self.versions / "previous").resolve(), self.current)
         self.assertEqual(m.status(self.base)["result"], "Installed and resumed")
+
+    def test_previous_guard_blocks_permissive_legacy_candidate(self):
+        candidate=dict(self.app,compatible=Mock())
+        self.app["compatible"]=Mock(side_effect=ValueError("native backend incompatible"))
+        with patch.object(m.runpy,"run_path",side_effect=[self.app,candidate]):
+            with self.assertRaisesRegex(ValueError,"native backend incompatible"):
+                m.upgrade(self.base,self.session)
+        candidate["compatible"].assert_not_called()
+        self.app["drain"].assert_not_called()
+        self.assertEqual(self.link.resolve(),self.current)
 
     def test_director_failure_does_not_prevent_corrective_release(self):
         with patch.object(m.w, "active", return_value=False):

@@ -98,6 +98,7 @@ class ManualLifecycleTests(unittest.TestCase):
             "HERE": self.root, "LINK": self.link, "DASHBOARD_PORT": self.port,
             "STARTUP_TIMEOUT": 5, "STARTUP_STOP_TIMEOUT": .3,
             "git": self.git, "check": Mock(), "qualify_stage": self.qualification,
+            "runtime_python": lambda *a,**k:sys.executable,
         }))
         self.real_popen = subprocess.Popen
         self.enterContext(patch.object(subprocess, "run", side_effect=self.command))

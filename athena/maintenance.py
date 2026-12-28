@@ -168,9 +168,10 @@ def upgrade(base, session):
     phase("Testing previous release" if rollback else "Testing","Fetch and CI",sha)
     target = app["materialize"](root, versions, sha)
     phase("Checking ledger and branches","Staging and tests",sha)
-    app["compatible"](base, target)
-    subprocess.run([sys.executable, "-B", "-S", "-m", "athena", "doctor", "--read-only"],
-                   cwd=target.parent, check=True, timeout=600)
+    app["compatible"](base,target)
+    candidate_app=runpy.run_path(str(target))
+    candidate_app["compatible"](base,target)
+    candidate_app["candidate_doctor"](base,target)
     # An operator can stop, opt out or replace the session throughout staging.
     with w.exclusive(base, "installation"):
         if not eligible() or (not rollback and w.git(root, "rev-parse", updates.REMOTE) != sha):
@@ -189,10 +190,14 @@ def upgrade(base, session):
         app["drain"](base, address, managed=True)
         (base / "shutdown").unlink(missing_ok=True)
         try:
+            # Current runtime owns the authoritative compatibility boundary;
+            # older rollback candidates may not know about newer backends.
+            app["compatible"](base,target)
+            candidate_app["compatible"](base,target)
             phase("Starting verified release","Drain",sha)
             write(base,"engineering.activation",json.dumps(dict(revision=sha,time=time.time())))
             app["guarded_switch"](base,link,target)
-            app["launch"](target.parent, base, address, supervised=True)
+            candidate_app["launch"](target.parent, base, address, supervised=True)
         except Exception:
             # Restore service before recording diagnostics, even on a full disk.
             if link.resolve() != current:
