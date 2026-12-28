@@ -149,17 +149,32 @@ time.sleep(60)
             raise j.JournalError("interrupted after fsync")
         def worker(tree, job, engine):
             return research.investigate(job["lab"], job["number"])
-        with (patch.dict(os.environ, {j.FLAG:"on"}),
-              patch.object(workspace, "prepare", return_value=(self.base, "a"*40)),
-              patch.object(director, "perform", worker),
-              patch.object(j, "publish", published_but_interrupted)):
-            with self.assertRaises(j.JournalError):
-                director.run(self.base, 6)
-        self.assertEqual(len(list(self.journal.pending())), 6)
-        with closing(ledger.connect(self.base)) as db:
-            self.assertEqual(db.execute("SELECT count(*) FROM trials WHERE state='running'").fetchone()[0], 6)
-            self.assertEqual(j.replay(self.journal, db, research.engine()), 6)
-            self.assertEqual(ledger.recover(db), 0)
+        # The director intentionally defaults to min(8, available CPUs).
+        # Explicitly test both a constrained and a larger cohort, independent
+        # of the host/CI affinity mask. All admitted results must survive.
+        for slots in (4, 8):
+            with self.subTest(slots=slots), tempfile.TemporaryDirectory() as d:
+                base = Path(d)
+                journal = j.Journal(base)
+                with closing(ledger.initialize(base)) as db:
+                    ledger.control(db, {"slots":slots, "seconds":60})
+                with (patch.dict(os.environ, {j.FLAG:"on"}),
+                      patch.object(workspace, "prepare", return_value=(base, "a"*40)),
+                      patch.object(director, "perform", worker),
+                      patch.object(j, "publish", published_but_interrupted)):
+                    with self.assertRaises(j.JournalError):
+                        director.run(base, 6)
+                expected = min(slots, 6)
+                receipts = [journal.read(path) for path in journal.pending()]
+                self.assertEqual(len(receipts), expected)
+                ids = {receipt["body"]["job"]["id"] for receipt in receipts}
+                with closing(ledger.connect(base)) as db:
+                    self.assertEqual(ids, {row[0] for row in db.execute(
+                        "SELECT id FROM trials WHERE state='running'")})
+                    self.assertEqual(j.replay(journal, db, research.engine()), expected)
+                    self.assertEqual(ledger.recover(db), 0)
+                    self.assertEqual(ids, {row[0] for row in db.execute(
+                        "SELECT id FROM trials WHERE state='done'")})
 
     def test_benchmark_matches_all_four_arms(self):
         from athena import journal_benchmark

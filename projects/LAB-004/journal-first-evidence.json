@@ -1,5 +1,18 @@
 {
   "base_revision": "3d31ca38c124a2ea97cdd37f8727264947932ee0",
+  "ci_initial_attempt": {
+    "cause": "Test assumed six claims admitted simultaneously; runner defaults to four slots based on CPU affinity. Four admitted receipts were preserved. Implementation was not changed.",
+    "correction": "Explicit four-slot and eight-slot subtests verify exact admitted ID sets before and after replay.",
+    "failed_test": "test_ambiguous_publication_in_director_preserves_pending_claims",
+    "focused_retest": {
+      "default_affinity_ext4": "14/14",
+      "default_affinity_tmpfs": "14/14",
+      "four_cpu_affinity_tmpfs": "14/14"
+    },
+    "head": "10758b6e8ea7c690059994d56df403a58a615882",
+    "result": "failure",
+    "workflow_run": 52195794141
+  },
   "cpu_affinity_count": 9,
   "disposition": "Opt-in pilot only; no live ledger migration, ZFS or production qualification. Actual results are host-specific; not a general performance claim.",
   "protocol": "ATHENA-journal-first-local-qualification-v1",
