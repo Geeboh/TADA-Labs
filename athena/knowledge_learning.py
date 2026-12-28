@@ -1,0 +1,375 @@
+"""Bounded, rebuildable META knowledge synthesis, not a decision ledger.
+
+Use the authoritative ledger read-only. A scan is a rolling census, not a
+transactional snapshot; late updates/rejections are reconciled on the next
+pass. No derived statistic grants approval or modifies an experiment.
+"""
+from contextlib import closing
+from hashlib import sha256
+import json
+import time
+
+from . import discovery as d, discovery_frontier as frontier, ledger, maintenance, meta, research, resilience
+
+FILE = "knowledge-learning-v1.json"
+SOURCES = ("trials", "research_jobs", "cross_checks")
+MAX_GROUPS = 512
+MAX_FORECASTS = 128
+MAX_BYTES = 4 << 20
+
+DEPARTMENTS = (
+    "Retrospective intelligence", "Counterfactual analysis", "Negative knowledge",
+    "Mathematical synthesis", "Cross-domain intelligence", "Contradiction resolution",
+    "Emergent discovery", "Knowledge compression", "Predictive intelligence",
+    "Research economics", "Knowledge transfer", "Meta-learning",
+)
+
+
+def blank(cycle=0):
+    return dict(source=0, cursor=0, upper=None, counts={}, groups={}, elapsed=0.0,
+                started=time.time(),cycle=cycle)
+
+
+def load(base):
+    raw = maintenance.read(base, FILE)
+    if not raw:
+        return dict(version=1, scan=blank(), previous=None, forecasts={}, scores={},
+                    cycles=0, forecast_cursor=0)
+    if len(raw) > MAX_BYTES:
+        raise ValueError("Oversize learning cache")
+    state = json.loads(raw)
+    if state.get("version") != 1:
+        raise ValueError("Unknown learning cache contract")
+    return state
+
+
+def count(scan, key, n=1):
+    scan["counts"][key] = scan["counts"].get(key, 0) + n
+
+
+def group(scan, key, label):
+    groups = scan["groups"]
+    if key not in groups:
+        # Keep a deterministic, rotating hash-priority sample rather than
+        # always favouring the earliest row IDs. The final retained groups
+        # have complete observations for this pass.
+        rank=d.digest([scan["cycle"],key])
+        if len(groups) >= MAX_GROUPS:
+            worst=max(groups,key=lambda k:groups[k]["rank"])
+            if rank>=groups[worst]["rank"]:
+                count(scan, "ungrouped")
+                return None
+            count(scan,"ungrouped",groups.pop(worst)["n"])
+        groups[key] = dict(label=label,rank=rank,n=0, wins=0, losses=0, ties=0,
+                           tradeoffs=0, magnitude=0.0, families={}, examples={})
+    return groups[key]
+
+
+def ordinary(scan, row):
+    count(scan, "trial_" + row["state"])
+    if row["state"] != "done":
+        return
+    count(scan, "review_" + str(row["review"]))
+    try:
+        raw = row["result"]
+        result = json.loads(raw)
+        if (row["id"] != f'{row["lab"]}-{row["number"]:05d}'
+                or result["lab"] != row["lab"] or result["case"] != row["number"]
+                or type(result["case"]) is not int or result["outcome"] not in meta.LABELS
+                or not (sha256(raw.encode()).hexdigest() == row["digest"]
+                        or research.digest(result) == row["digest"])):
+            raise ValueError("Invalid trial identity")
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+        count(scan, "trial_unrecoverable")
+        return
+    count(scan, "trial_digest_checked")
+    if row["review"] == "rejected":
+        return
+    count(scan, "trial_" + result["outcome"].lower())
+    # A negative outcome is evidence about a tested hypothesis, not proof of
+    # a general limitation. Pending observations remain explicitly unaccepted.
+
+
+def verified(row):
+    """Replay both synthetic arms, with exact framing/recovery cost accounting."""
+    try:
+        if row["topic"] != d.TOPIC or row["state"] != "done" or not row["report"] or row["measurement_report"] != row["report"]:
+            return
+        p = d.validate(json.loads(row["recipe"]))
+        a, b = json.loads(row["control"]), json.loads(row["candidate"])
+        x, ok1, digest1 = d.measure(p, "A")
+        y, ok2, digest2 = d.measure(p, "B")
+        if ok1 and ok2 and digest1 == digest2 and a == x and b == y:
+            return p, x, y
+    except (ValueError, TypeError, KeyError, OverflowError, ArithmeticError, IndexError, RecursionError):
+        return
+
+
+def structural(scan, row):
+    count(scan, "study_" + row["state"])
+    if row["state"] != "done":
+        return
+    if row["topic"] != d.TOPIC:
+        count(scan, "other_report_reference" if row["report"] else "study_missing_report")
+        return
+    result = verified(row)
+    if result is None:
+        count(scan, "study_unrecoverable")
+        return
+    p, a, b = result
+    count(scan, "study_replayed")
+    if row["condition"] != frontier.signature(p):
+        count(scan,"study_not_distinct")
+        return
+    # Each replay tests the exact frame-loss equation, not a universal theorem.
+    count(scan, "frame_loss_equation_holds", int(a["unrecovered"] == p["a"][0] and b["unrecovered"] == p["b"][0]))
+    for metric in d.OBJECTIVES:
+        recipe = dict(p, objective=metric)
+        key, sign = frontier.merit_group(recipe)
+        # Across families: the same exact pair and objective, including
+        # distinct block burdens. The family remains visible in each result.
+        pair = sorted(d.digest(d.semantic(p[k])[1:] if p["a"][0] == p["b"][0]
+                               else d.semantic(p[k])) for k in ("a", "b"))
+        cross = d.digest([d.PROFILE,metric,pair])
+        def name(spec):
+            text=" + ".join(spec[1]) or "identity"
+            return text if p["a"][0]==p["b"][0] else f"{spec[0]} B {text}"
+        # The first displayed representation is the hash-canonical control;
+        # positive direction means the second representation costs less.
+        label=metric+" · "+" / ".join(name(p[k]) for k in (("a","b") if sign==1 else ("b","a")))
+        g = group(scan, key, p["family"]+" · "+label)
+        h = group(scan, cross, "Cross-family · "+label)
+        value = sign * (a[metric]-b[metric])/max(1,a[metric],b[metric])
+        winner, loser = (b,a) if b[metric]<a[metric] else (a,b)
+        tradeoff = bool(value and any(winner[m]>loser[m] for m in d.OBJECTIVES if m!=metric))
+        direction = "wins" if value>0 else "losses" if value<0 else "ties"
+        for entry in (g,h):
+            if entry is None:
+                continue
+            entry["objective"]=metric
+            entry["n"] += 1
+            entry[direction] += 1
+            entry["tradeoffs"] += int(tradeoff)
+            entry["magnitude"] += value
+            fam = entry["families"].setdefault(p["family"], [0,0,0])
+            fam[("wins","losses","ties").index(direction)] += 1
+            entry["examples"].setdefault(direction,row["id"])
+
+
+STUDY_SQL = """SELECT j.rowid AS seq,j.id,j.state,j.topic,j.recipe,j.report,j.started,j.finished,
+      m.report AS measurement_report,m.control,m.candidate,s.condition
+      FROM research_jobs j LEFT JOIN discovery_measurements m ON m.job=j.id
+      LEFT JOIN discovery_merit_sources s ON s.job=j.id"""
+
+
+def transfer(scan, row):
+    count(scan,"transfer_links")
+    if row["target_state"] == "done":
+        count(scan,"transfer_completed")
+        if row["target_review"] == "accepted":
+            count(scan,"transfer_accepted")
+
+
+def scan_step(db, state, budget):
+    scan = state["scan"]
+    source = SOURCES[scan["source"]]
+    if scan["upper"] is None:
+        scan["upper"] = db.execute("SELECT coalesce(max(rowid),0) FROM "+source).fetchone()[0]
+    sql = {
+        "trials": "SELECT rowid AS seq,id,lab,number,state,review,result,digest FROM trials",
+        "research_jobs": STUDY_SQL,
+        "cross_checks": """SELECT c.rowid AS seq,t.state AS target_state,t.review AS target_review
+            FROM cross_checks c LEFT JOIN trials t ON t.id=c.target"""
+    }[source]
+    alias = {"trials":"", "research_jobs":"j.", "cross_checks":"c."}[source]
+    size = min(budget, 1 if budget<=16 else 16) if source=="research_jobs" else budget
+    rows = getattr(db,"stream",db.execute)(sql+f" WHERE {alias}rowid>? AND {alias}rowid<=? ORDER BY {alias}rowid LIMIT ?",
+                                          (scan["cursor"],scan["upper"],size))
+    n=0
+    for row in rows:
+        (ordinary if source=="trials" else structural if source=="research_jobs" else transfer)(scan,row)
+        scan["cursor"] = row["seq"]
+        n+=1
+    if n<size or scan["cursor"]>=scan["upper"]:
+        scan["source"]+=1
+        scan["cursor"],scan["upper"]=0,None
+        if scan["source"]==len(SOURCES):
+            scan["finished"]=time.time()
+            state["previous"]=scan
+            state["cycles"]+=1
+            state["scan"]=blank(state["cycles"])
+    return n
+
+
+def forecasts(db,state):
+    """Freeze forecasts for unstarted queued work; never score retrospective fits."""
+    pending=state["forecasts"]
+    scores=state["scores"]
+    for key, f in list(pending.items())[:16]:
+        row=db.execute(STUDY_SQL+" WHERE j.id=?",(key,)).fetchone()
+        if row and row["state"] in ("queued","running") and time.time()-f["at"]<86400*30:
+            # Rotate pending entries so a long-running job cannot block scoring.
+            pending[key]=pending.pop(key)
+            continue
+        del pending[key]
+        result=verified(row) if row else None
+        if (not result or not row["started"] or not row["finished"]
+                or row["started"]<=f["at"] or row["finished"]<row["started"]
+                or d.digest(result[0])!=f.get("recipe_digest")):
+            scores["excluded"]=scores.get("excluded",0)+1
+            continue
+        p,a,b=result
+        sign=frontier.merit_group(p)[1]
+        x=sign*(a[p["objective"]]-b[p["objective"]])
+        if x==0:
+            scores["ties"]=scores.get("ties",0)+1
+            continue
+        y=int(x>0)
+        scores["n"]=scores.get("n",0)+1
+        scores["loss"]=scores.get("loss",0.0)+(f["p"]-y)**2
+        scores["baseline"]=scores.get("baseline",0.0)+(.5-y)**2
+        scores["correct"]=scores.get("correct",0)+int((f["p"]>.5)==bool(y))
+    previous=state["previous"]
+    if previous is None or len(pending)>=MAX_FORECASTS:
+        return
+    rows=db.execute("""SELECT rowid AS seq,id,recipe FROM research_jobs
+        WHERE rowid>? AND topic=? AND state='queued' AND attempts=0 ORDER BY rowid LIMIT 32""",
+        (state["forecast_cursor"],d.TOPIC)).fetchall()
+    if not rows:
+        state["forecast_cursor"]=0
+    for row in rows:
+        state["forecast_cursor"]=row["seq"]
+        if row["id"] in pending or len(pending)>=MAX_FORECASTS:
+            continue
+        try:
+            p=d.validate(json.loads(row["recipe"]))
+        except (TypeError,ValueError,KeyError):
+            continue
+        g=previous["groups"].get(frontier.merit_group(p)[0])
+        if not g or g["wins"]+g["losses"]<8 or db.execute("SELECT 1 FROM discovery_merit_sources WHERE condition=?",(frontier.signature(p),)).fetchone():
+            continue
+        probability=(g["wins"]+1)/(g["wins"]+g["losses"]+2)
+        if abs(probability-.5)<.15:
+            continue
+        pending[row["id"]]=dict(at=time.time(),p=probability,recipe_digest=d.digest(p),
+                                 training=g["wins"]+g["losses"],cycle=state["cycles"])
+
+
+@resilience.transaction
+def nominate(db, template, source, motive):
+    """A bounded, replayed suggestion through the existing frontier only."""
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if (db.execute("SELECT mode FROM director").fetchone()[0]!="running"
+                or db.execute("SELECT paused FROM labs WHERE lab='FRA-01'").fetchone()[0]):
+            return False
+        row=db.execute("SELECT state,report FROM research_jobs WHERE id=?",(source["id"],)).fetchone()
+        if not row or row["state"]!="done" or row["report"]!=source["report"]:
+            return False
+        key=frontier.signature(template)
+        if (db.execute("SELECT 1 FROM discovery_questions WHERE signature=?",(key,)).fetchone()
+                or db.execute("SELECT 1 FROM discovery_leads WHERE signature=?",(key,)).fetchone()):
+            return False
+        frontier._lead(db,template,motive,[source],source["id"])
+        return True
+
+
+def challenge(base,state):
+    previous=state["previous"]
+    if previous is None:
+        return
+    # Round-robin over the finite summary, prioritising observed reversals.
+    groups=sorted(previous["groups"].items(),key=lambda item:(not(item[1]["wins"] and item[1]["losses"]),item[0]))
+    if not groups:
+        return
+    index=state.get("challenge_cursor",0)%len(groups)
+    state["challenge_cursor"]=index+1
+    _,g=groups[index]
+    if g["n"]<8 or not (g["wins"] and g["losses"] or abs(g["magnitude"])/g["n"]>=.2):
+        return
+    identity=g["examples"].get("losses") or g["examples"].get("wins")
+    with closing(ledger.connect(base,read_only=True,timeout=.15,statement_timeout=2)) as db:
+        row=db.execute(STUDY_SQL+" WHERE j.id=?",(identity,)).fetchone()
+        result=verified(row) if row else None
+        if not result:
+            return
+        p,a,b=result
+        p=dict(p,objective=g["objective"])
+        # Challenge an independent stress level or transfer the same pair
+        # across a synthetic family; never a claim of compatibility.
+        variants=[dict(p,stress=(p["stress"]+i)%8) for i in range(1,8)]
+        variants.extend(dict(p,family=fam) for fam in d.FAMILIES if fam!=p["family"])
+        target=next((x for x in variants if not db.execute("SELECT 1 FROM discovery_questions WHERE signature=?",(frontier.signature(x),)).fetchone()
+                     and not db.execute("SELECT 1 FROM discovery_leads WHERE signature=?",(frontier.signature(x),)).fetchone()),None)
+        source=dict(id=row["id"],report=row["report"],objective=p["objective"],control=a,candidate=b)
+    if target:
+        with closing(ledger.connect(base,timeout=.15)) as db:
+            db.admission_seconds=.15
+            if nominate(db,target,source,"META boundary and transfer hypothesis"):
+                state["nominated"]=state.get("nominated",0)+1
+
+
+def budget(slots, occupied, debt):
+    """Bounded maintenance work, scaled with unused compute and journal debt."""
+    if debt:
+        return 16
+    return max(16,min(512,32+8*max(0,slots-occupied)))
+
+
+def step(base, limit):
+    start=time.monotonic()
+    state=load(base)
+    current=state["scan"]
+    with closing(ledger.connect(base,read_only=True,timeout=.15,statement_timeout=2)) as db:
+        if db.execute("SELECT mode FROM director").fetchone()[0]!="running":
+            return
+        n=scan_step(db,state,limit)
+    # Yield all extra replay and lead work under projection/derivation debt.
+    # Forecast scoring is kept outside the scan's read transaction.
+    if limit>16:
+        with closing(ledger.connect(base,read_only=True,timeout=.15,statement_timeout=2)) as db:
+            forecasts(db,state)
+        challenge(base,state)
+    current["elapsed"]+=time.monotonic()-start
+    state["last_step"]=dict(at=time.time(),rows=n,budget=limit,seconds=time.monotonic()-start)
+    maintenance.write(base,FILE,json.dumps(state,sort_keys=False,allow_nan=False,separators=(",",":")))
+
+
+def dashboard(base):
+    try:
+        state=load(base)
+        previous=state["previous"]
+        scan=previous or state["scan"]
+        c=scan["counts"]
+        groups=list(scan["groups"].values())
+        within=[g for g in groups if not g["label"].startswith("Cross-family")]
+        cross=[g for g in groups if g["label"].startswith("Cross-family") and len(g["families"])>1]
+        contradictions=[g for g in within if g["wins"] and g["losses"]]
+        candidates=[g for g in within if g["n"]>=8 and abs(g["magnitude"])/g["n"]>=.2]
+        s=state["scores"]
+        n=s.get("n",0)
+        rows=[
+            ("Retrospective intelligence",sum(v for k,v in c.items() if k.startswith(("trial_done","study_done"))),"completed records examined"),
+            ("Counterfactual analysis",c.get("study_replayed",0),"paired synthetic interventions replayed"),
+            ("Negative knowledge",c.get("trial_negative",0),"non-rejected digest-checked negative trials"),
+            ("Mathematical synthesis",c.get("frame_loss_equation_holds",0),"exact frame-loss equation checks in its declared model"),
+            ("Cross-domain intelligence",len(cross),"same representation/objective groups spanning synthetic families"),
+            ("Contradiction resolution",len(contradictions),"opposing measured directions requiring boundary tests"),
+            ("Emergent discovery",len(candidates),"repeated substantial candidate groups, not discoveries"),
+            ("Knowledge compression",len(within),"bounded empirical summaries, linked to examples"),
+            ("Predictive intelligence",n,"settled prospective non-tie forecasts"),
+            ("Research economics",round(scan["elapsed"],2),"seconds of maintenance work in displayed scan; not avoided compute"),
+            ("Knowledge transfer",c.get("transfer_completed",0),"existing cross-lab links whose target completed"),
+            ("Meta-learning",state["cycles"],"completed reconciliation passes; predictive scoring below"),
+        ]
+        return dict(cycles=state["cycles"],nominated=state.get("nominated",0),complete=previous is not None,counts=c,progress={k:state["scan"][k] for k in ("source","cursor","upper")},
+                    source=SOURCES[state["scan"]["source"]],last_step=state.get("last_step"),departments=rows,
+                    candidates=sorted(candidates,key=lambda g:abs(g["magnitude"])/g["n"],reverse=True)[:8],
+                    contradictions=contradictions[:8],cross_domain=cross[:8],
+                    forecast=dict(n=n,pending=len(state["forecasts"]),excluded=s.get("excluded",0),ties=s.get("ties",0),
+                                  brier=s["loss"]/n if n else None,baseline=s["baseline"]/n if n else None,
+                                  accuracy=s["correct"]/n if n else None,
+                                  qualified=n>=32 and s["loss"]<s["baseline"]),
+                    boundary="Rolling census; digest validation is not independent review. Structural replay is synthetic only. Forecast comparison is advisory, not scheduler authority. Group capacity is bounded; omissions are counted.")
+    except (OSError,ValueError,KeyError,TypeError,IndexError):
+        return dict(error="Learning cache unavailable; no authority data changed")

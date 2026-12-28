@@ -31,6 +31,42 @@ class OperationalStorage(unittest.TestCase):
                 if path.name=="__init__.py": shutil.copytree(path.parent,dep/name)
                 else: shutil.copy2(path,dep/path.name)
 
+    def test_scientific_learning_read_only_native_reconciliation(self):
+        import psycopg
+        from athena import knowledge_learning, discovery as d, discovery_frontier as f
+        dsn=os.environ["ATHENA_TEST_POSTGRES_DSN"]
+        schema=None
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            self.install_driver(base,psycopg)
+            ledger.initialize(base).close()
+            try:
+                operational_storage.migrate(base,dsn,backup_confirmed=True)
+                schema=backend.configuration(base)["schema"]
+                with closing(ledger.connect(base)) as db:
+                    ledger.control(db,{"mode":"running"})
+                    work_queue.seed(db)
+                    p=d.recipe("multichannel",256,0,"Bs",[32,[]],[32,["delta"]])
+                    with db:
+                        f._add(db,p,"native fixture",[])
+                        key=db.execute("SELECT job FROM discovery_questions WHERE signature=?",(f.signature(p),)).fetchone()[0]
+                        a,b=d.measure(p,"A")[0],d.measure(p,"B")[0]
+                        db.execute("UPDATE research_jobs SET state='done',report='fixture',started=1,finished=2 WHERE id=?",(key,))
+                        db.execute("INSERT INTO discovery_measurements VALUES(?,?,?,?)",(key,"fixture",json.dumps(a),json.dumps(b)))
+                        f.record_merit(db,dict(id=key,params=p,report="fixture",revision="fixture",topic=d.TOPIC),a,b)
+                    for _ in range(100):
+                        knowledge_learning.step(base,64)
+                        if knowledge_learning.load(base)["cycles"]:
+                            break
+                    data=knowledge_learning.dashboard(base)
+                    self.assertTrue(data["complete"])
+                    self.assertEqual(data["counts"]["study_replayed"],1)
+                    self.assertEqual(db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],1)
+            finally:
+                if schema:
+                    with psycopg.connect(dsn,autocommit=True) as conn:
+                        conn.execute("DROP SCHEMA "+postgres_ledger.schema_name(schema)+" CASCADE")
+
     def test_large_payload_meta_and_live_status_under_writer(self):
         """66k real packet-shaped rows exceed the historical worker's 512 MiB buffer."""
         import psycopg

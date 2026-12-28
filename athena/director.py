@@ -642,7 +642,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         publication=publisher.submit(pages.refresh,base)
                 comparisons.publication_active=publication is not None and not publication.done()
                 if (continuous and not full and shutil.disk_usage(base).free>=512<<20):
-                    comparisons.history_tick(derivations if parallel else reservoir,mode,running)
+                    comparisons.history_tick(derivations if parallel else reservoir,mode,running,config["slots"],len(window.pending)+len(window.analysis))
                 journal_ready=not journal_writes or result_journal.admission_ready(base)
                 if mode=="running" and not journal_ready:
                     comparisons.hold="Result journal disk reserve: waiting for free space"

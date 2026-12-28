@@ -82,7 +82,7 @@ A negative outcome can still be an accepted finding. Review applies to the inter
 <label>Review<select id="review"><option value="">All reviews</option>{options}</select></label>
 <label>Outcome<select id="outcome"><option value="">All outcomes</option>{results}</select></label>
 <button type="reset">Clear</button></form>
-<p role="status" id="library-count">{len(records)} trials across {len(groups)} questions</p>
+<p role="status" id="library-count">{len(groups)} lab/question groups · {len(records)} trial records (not a count of distinct discoveries)</p>
 <div class="shelf">{cards}</div>"""
 
 
@@ -92,7 +92,7 @@ if (form) {
   const input = form.querySelector("input"), [review, outcome] = form.querySelectorAll("select");
   function filter() {
     const terms = input.value.trim().toLowerCase().split(/\s+/);
-    let trials = 0;
+    let trials = 0, groups = 0;
     for (const card of document.querySelectorAll(".card")) {
       const hits = [...card.querySelectorAll("[data-page]")].filter(r =>
         (!review.value || r.dataset.review === review.value) &&
@@ -101,10 +101,11 @@ if (form) {
       card.hidden = !hits.length;
       if (hits.length) card.href = hits[0].dataset.page;
       trials += hits.length;
+      if (hits.length) groups++;
     }
     const count = document.getElementById("library-count");
-    count.textContent = trials ? trials + " matching trial" + (trials === 1 ? "" : "s") +
-      " · Each card shows all outcomes for its question." : "No matches. Try clearing a filter.";
+    count.textContent = trials ? groups + " lab/question group" + (groups === 1 ? "" : "s") + " · " + trials + " matching trial record" + (trials === 1 ? "" : "s") +
+      " (not a count of distinct discoveries). Each card shows all outcomes for its question." : "No matches. Try clearing a filter.";
   }
   form.hidden = false;
   form.oninput = filter;
