@@ -137,12 +137,24 @@ def replay(db, identity, *, allow_published=True):
     return row
 
 
-def review_queue(db, limit=32, lab=None, *, verify=False):
+def review_queue(db, limit=32, lab=None, *, verify=False, after=None):
     """Prepare bounded independent-review packets; never change a decision."""
     if type(limit) is not int or not 1 <= limit <= 128:
         raise ValueError("Review queue limit must be 1–128")
     clauses = " AND lab=?" if lab else ""
-    args = (lab,limit) if lab else (limit,)
+    args = [lab] if lab else []
+    if after is not None:
+        cursor = db.execute("SELECT finished,lab FROM trials WHERE id=? AND state='done'",(after,)).fetchone()
+        if not cursor or (lab and cursor["lab"]!=lab):
+            raise ValueError("Invalid review queue cursor")
+        stamp = cursor["finished"]
+        if stamp is None:
+            clauses += " AND (finished IS NOT NULL OR (finished IS NULL AND id>?))"
+            args.append(after)
+        else:
+            clauses += " AND (finished>? OR (finished=? AND id>?))"
+            args.extend((stamp,stamp,after))
+    args.append(limit)
     candidates = db.execute("""SELECT id,lab,number AS 'case',digest,finished,
         hypothesis,test FROM trials WHERE state='done' AND review='pending'"""+
         clauses+" ORDER BY finished,id LIMIT ?",args).fetchall()
@@ -160,7 +172,7 @@ def review_queue(db, limit=32, lab=None, *, verify=False):
                 item["reason"] = type(exc).__name__
         items.append(item)
     return dict(authority="Independent reviewer must decide and supply evidence note",
-                reviews=items)
+                reviews=items,next_after=items[-1]["id"] if items else None)
 
 
 def review_batch(base, entries):

@@ -248,9 +248,11 @@ from other technical comparisons. The director does not remove this scientific
 control to make occupancy look better. After a timing comparison, ATHENA-META
 credits eligible structural comparisons with four times the measured elapsed
 timing window before isolating the technical pool again (and retains the initial
-192-admission wave). No credit is consumed while the structural pool is idle.
+192-admission wave). Credit measures structural cohort wall occupancy including draining and receipt
+commitment, not CPU time; no credit is consumed while the pool is idle.
 When no phase work is eligible, due timing work can run immediately. A
-resource-deferred timing request yields to safe eligible structural work.
+resource-deferred storage timing request yields to safe eligible structural work
+and does not drain again until its resource preflight becomes feasible.
 This is a duty-budget policy, not a guarantee of 80% utilisation: pauses,
 resource ceilings, pins, timing isolation, and ordinary heavy reservations
 remain authoritative. No memory or disk reserve is reduced.
@@ -272,6 +274,9 @@ independent scientific decision. Export a bounded local packet:
 ```sh
 athena review-queue --limit 32 --verify > review-packet.json
 ```
+
+Use `--after ID` (the preceding packet's `next_after` value) to continue past
+held or deferred records without recording decisions.
 
 An independent reviewer must inspect each result and its limits, then populate
 each selected packet entry with its explicit `decision` (accepted or rejected)

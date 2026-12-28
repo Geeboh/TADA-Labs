@@ -8,7 +8,7 @@ import time
 import unittest
 from unittest.mock import patch
 
-from athena import director, dispatch, ledger, meta, research, work_queue as queue
+from athena import director, dispatch, ledger, meta, reflection, research, work_queue as queue
 from athena import next_phase as phase, research_worker, timed_studies
 
 
@@ -114,21 +114,81 @@ class ThroughputTests(unittest.TestCase):
         # Two independent workload kinds still share one durable capacity.
         self.assertEqual(queue.occupied(self.db),64)
 
+    def test_resource_deferred_storage_does_not_repeatedly_drain_phase(self):
+        coordinator=self.enterContext(dispatch.Research(self.base,"fixture"))
+        coordinator.recover(self.db)
+        coordinator.WAVE=1
+        running={}
+        class Held:
+            def submit(self,*args):
+                return Future()
+        with (patch.object(phase.q,"live",return_value=True),
+              patch.object(dispatch,"capacity",return_value=64),
+              patch.object(dispatch.storage,"sprint_resources",side_effect=RuntimeError("fixture resource ceiling"))):
+            # Keep only storage as a timing request to isolate this case.
+            timed_studies.enqueue(self.db,self.base)
+            with self.db:
+                self.db.execute("DELETE FROM research_jobs WHERE kind='memory'")
+            with patch.object(timed_studies,"enqueue"):
+                coordinator.admitted=1
+                coordinator.fill(self.db,Held(),running,2)
+                self.assertTrue(coordinator.storage_deferred)
+                self.assertEqual(len(running),2)
+                coordinator.admitted=10
+                coordinator.fill(self.db,Held(),running,4)
+                self.assertEqual(len(running),4)
+                self.assertTrue(all(j["kind"]=="phase" for j in running.values()))
+
     def test_unexplained_episode_is_recorded_once_and_pause_clears_it(self):
         coordinator=self.enterContext(dispatch.Research(self.base,"fixture"))
         coordinator.recover(self.db)
         coordinator.resource_slots=64
+        coordinator.admission_observed=True
         coordinator.unexplained_since=time.monotonic()-31
         coordinator.flush(self.db,{})
         coordinator.next_sample=0
         coordinator.flush(self.db,{})
         count=lambda: self.db.execute("SELECT count(*) FROM lessons WHERE lab='Research admission'").fetchone()[0]
         self.assertEqual(count(),1)
+        reflection.resolve(self.db,{"Research admission":time.time()+10})
+        self.assertEqual(self.db.execute("SELECT status FROM lessons WHERE kind='Throughput starvation'").fetchone()[0],"open")
         ledger.control(self.db,{"mode":"paused"})
         coordinator.next_sample=0
         coordinator.flush(self.db,{})
         self.assertIsNone(coordinator.unexplained_since)
         self.assertEqual(count(),1)
+        self.assertEqual(self.db.execute("SELECT status FROM lessons WHERE kind='Throughput starvation'").fetchone()[0],"open")
+        ledger.control(self.db,{"mode":"running"})
+        coordinator.hold="Known resource ceiling"
+        coordinator.admission_observed=True
+        coordinator.next_sample=0
+        coordinator.flush(self.db,{})
+        self.assertEqual(self.db.execute("SELECT status FROM lessons WHERE kind='Throughput starvation'").fetchone()[0],"recovered")
+
+    def test_restart_cannot_clear_incident_before_fresh_admission(self):
+        with self.db:
+            reflection.operational(self.db,"Research admission","fixture",kind="Throughput starvation")
+        coordinator=self.enterContext(dispatch.Research(self.base,"fixture"))
+        coordinator.recover(self.db)
+        self.assertTrue(coordinator.alerted)
+        coordinator.flush(self.db,{})
+        self.assertEqual(self.db.execute("SELECT status FROM lessons WHERE kind='Throughput starvation'").fetchone()[0],"open")
+        with patch.object(phase.q,"live",return_value=False):
+            coordinator.fill(self.db,None,{},64)
+        coordinator.next_sample=0
+        coordinator.flush(self.db,{})
+        self.assertEqual(self.db.execute("SELECT status FROM lessons WHERE kind='Throughput starvation'").fetchone()[0],"recovered")
+
+    def test_review_packet_can_skip_held_prefix_without_deciding(self):
+        with self.db:
+            self.db.executemany("""INSERT INTO trials(id,lab,number,state,review,finished)
+                VALUES(?,'FRA-01',?,'done','pending',?)""",
+                ((f"held-{i:03}",100000+i,i//2) for i in range(129)))
+        first=director.review_queue(self.db,128)
+        self.assertEqual(len(first["reviews"]),128)
+        next_packet=director.review_queue(self.db,128,after=first["next_after"])
+        self.assertEqual([row["id"] for row in next_packet["reviews"]],["held-128"])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM trials WHERE state='done' AND review='pending'").fetchone()[0],129)
 
     def test_review_batch_is_explicit_atomic_and_renders_once(self):
         ids=[]

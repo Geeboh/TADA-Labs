@@ -42,6 +42,9 @@ class Research(ExitStack):
         self.low_since = None
         self.unexplained_since = None
         self.alerted = False
+        self.admission_observed = False
+        self.storage_deferred = False
+        self.next_storage_probe = 0
 
     def recover(self, db):
         for job in queue.running(db):
@@ -52,6 +55,8 @@ class Research(ExitStack):
                         retry=current)
         if self.session:
             queue.seed(db)
+            self.alerted = bool(db.execute("""SELECT 1 FROM lessons WHERE lab='Research admission'
+                        AND kind='Throughput starvation' AND status='open' LIMIT 1""").fetchone())
             saved = db.execute("SELECT sample FROM research_supervision WHERE revision=?",(w.ROOT.name,)).fetchone()
             if saved:
                 # No elapsed credit accrues across downtime. The persisted
@@ -119,14 +124,24 @@ class Research(ExitStack):
                           pinned=sorted(k for k,v in self.pins.items() if v),
                           timing_credit_seconds=round(self.throughput.credit,1),
                           idle_with_eligible_seconds=round(now-self.low_since,1) if low else 0,
-                          hold=self.hold)
+                          hold=self.hold, storage_timing_deferred=self.storage_deferred)
             unexplained = low and not self.hold and self.resource_slots is not None and self.resource_slots >= cfg["slots"]
             self.unexplained_since = (self.unexplained_since if self.unexplained_since is not None else now) if unexplained else None
-            if not unexplained:
+            if cfg["mode"]!="running":
+                self.admission_observed = False
+            if (cfg["mode"]=="running" and not unexplained and self.alerted
+                    and (self.admission_observed or used>=cfg["slots"])):
+                # A pause alone is not recovery. End the unexplained incident
+                # only on a running observation with full/no eligible work
+                # or a reported admission constraint.
+                with db:
+                    db.execute("""UPDATE lessons SET status='recovered',resolved=?
+                        WHERE lab='Research admission' AND kind='Throughput starvation' AND status='open'""",
+                               (time.time(),))
                 self.alerted = False
             if unexplained and now-self.unexplained_since >= 30 and not self.alerted:
                 with db:
-                    reflection.operational(db,"Research admission","Sustained free slots with queue-eligible technical work and no reported hold. Inspect dispatch and result commit latency.")
+                    reflection.operational(db,"Research admission","Sustained free slots with queue-eligible technical work and no reported hold. Inspect dispatch and result commit latency.",kind="Throughput starvation")
                 self.alerted = True
             sample["unexplained_seconds"] = round(now-self.unexplained_since,1) if unexplained else 0
             self.next_sample = now+5
@@ -168,12 +183,36 @@ class Research(ExitStack):
             self.throughput.observe(time.monotonic(), any(j.get("kind")=="phase" for j in running.values()))
             flow_events.emit(self.base,"start",job)
 
+    def _storage_ready(self, db, now, *, force=False):
+        """After an idle resource refusal, wait for a measured safe envelope.
+
+        A previously untested timing request may drain once, since the active
+        cohort itself consumes resources. Once refused while drained, do not
+        repeatedly drain the cohort until the conservative check succeeds.
+        """
+        if not force and now < self.next_storage_probe:
+            return not self.storage_deferred
+        self.next_storage_probe = now+5
+        row = db.execute("""SELECT recipe FROM research_jobs WHERE revision=?
+               AND state='queued' AND kind='storage' ORDER BY rowid LIMIT 1""",(w.ROOT.name,)).fetchone()
+        if not row:
+            self.storage_deferred = False
+            return False
+        try:
+            storage.sprint_resources(self.base,smaller=json.loads(row[0])["mode"]=="daily")
+        except (OSError,RuntimeError,ValueError):
+            self.storage_deferred = True
+            return False
+        self.storage_deferred = False
+        return True
+
     def fill(self, db, workers, running, slots, *, share=False):
         if not self.session:
             return
         active = [j for j in running.values() if "kind" in j]
         free = slots-sum(j["cost"] for j in running.values())
         if any(j["kind"]!="phase" for j in active):
+            self.admission_observed = True
             self.hold = "Timing comparison in progress. Other lab trials can continue."
             return
         if share:
@@ -184,6 +223,7 @@ class Research(ExitStack):
                 self.hold = ""
             return
         if not phase.q.live(self.base,self.session):
+            self.admission_observed = True
             self.hold = "Waiting for the managed session and update check"
             return
         now = time.monotonic()
@@ -206,9 +246,11 @@ class Research(ExitStack):
         pending = dict(db.execute("""SELECT kind,count(*) FROM research_jobs WHERE
                         revision=? AND state='queued' GROUP BY kind""",(w.ROOT.name,)))
         if not pending:
+            self.admission_observed = True
             self.hold = "" if active else "Current comparisons complete. Awaiting new questions or scheduled rechecks."
             return
         self.resource_slots = capacity(self.base)
+        self.admission_observed = True
         allowed = min(free,self.resource_slots-len(active))
         if allowed<=0:
             self.hold = "Waiting for known memory and scratch space above the reserve"
@@ -220,6 +262,8 @@ class Research(ExitStack):
             WHERE revision=? AND state='queued' AND kind IN ('storage','memory')
             GROUP BY kind ORDER BY min(rowid)""",(w.ROOT.name,))]
         eligible = queue.eligible_phase(db,pins)
+        if "storage" in timed and self.storage_deferred and active and not self._storage_ready(db,now):
+            timed.remove("storage")
         if eligible and (not timed or not self.throughput.timing_due(self.admitted,self.WAVE,eligible)):
             jobs = queue.claim(db,allowed,pins)
             if jobs:
@@ -241,14 +285,9 @@ class Research(ExitStack):
                 self.hold = "Finishing active comparisons before an isolated timing study"
             return
         for kind in timed:
-            if kind=="storage":
-                row = db.execute("""SELECT recipe FROM research_jobs WHERE revision=?
-                          AND state='queued' AND kind='storage'""",(w.ROOT.name,)).fetchone()
-                try:
-                    storage.sprint_resources(self.base,smaller=json.loads(row[0])["mode"]=="daily")
-                except (OSError,RuntimeError,ValueError):
-                    self.hold = "Timing study awaiting memory and disk-backed scratch space"
-                    continue
+            if kind=="storage" and not self._storage_ready(db,now,force=True):
+                self.hold = "Timing study awaiting memory and disk-backed scratch space"
+                continue
             jobs = queue.claim(db,1,{},kind=kind)
             if jobs:
                 self.hold = "Timing comparison in progress. Other lab trials can continue."
@@ -260,4 +299,5 @@ class Research(ExitStack):
             # entire dispatch turn or repeatedly drain the technical pool.
             jobs = queue.claim(db,allowed,pins)
             if jobs:
+                self.hold = "" if allowed==free else "Technical resource ceiling: known memory and scratch space above the reserve"
                 self._submit(workers,running,jobs)

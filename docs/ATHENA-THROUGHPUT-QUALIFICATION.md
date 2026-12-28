@@ -54,3 +54,12 @@ skip; the final candidate is subject to a fresh complete local run and GitHub
 CI. No live ATHENA host, production ZFS, real-corpus throughput, power-loss
 test, or host OMP configuration was accessed. The owner expressly authorised
 connector-only draft publication; no protected checkout transition is implied.
+
+Independent review of the draft surfaced false recovery on a no-op admission
+pass, review-queue starvation behind deferred evidence, repeated resource-
+deferred storage drains, and a false recovery immediately after restart.
+The revised candidate uses a distinct starvation incident with evidence-
+bound recovery, cursor-based review packets, and measured storage-resource
+preflight following a refusal. Tests cover all four paths. The original draft
+ran 510 tests (509 passed, one hosted-runner-only skip) before these reviewed
+corrections. The revised head must pass its own complete suite and CI.

@@ -88,7 +88,7 @@ def priorities(db, now=None):
         # A single protracted outage also merits intervention even when the
         # retry interval is too short to count a new independent episode.
         persistent = duration >= 300 and item["occurrences"] >= 3
-        impact = (50 if item["lab"] == "Director" else 35 if item["kind"] in
+        impact = (50 if item["lab"] == "Director" or item["kind"] == "Throughput starvation" else 35 if item["kind"] in
                   ("Database contention", "Integrity or identity") else 15)
         # Each independent recurrence outweighs another routine one-off.
         item["score"] = (impact + 25*min(20,item["episodes"]-1) + 20*bool(item["open"])

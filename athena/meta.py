@@ -321,8 +321,9 @@ class Throughput:
 
     Timing studies need a quiet technical pool. After a timing study, credit
     structural research with four times its measured wall duration before
-    another isolation window, if eligible structural work exists. No credit
-    accrues while paused, blocked, or idle. The first timing window still
+    another isolation window, if eligible structural work exists. Credit
+    is consumed while structural claims occupy the pool, including draining
+    and receipt commitment; empty or stopped time does not count. The first timing window still
     requires the established wave of admissions.
     """
     def __init__(self):

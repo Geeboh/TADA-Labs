@@ -265,6 +265,8 @@ def summary(db, *, details=True):
             reason = "FRA-01 paused"
         elif fresh and job["owner"] and job["owner"] not in sample["pinned"]:
             reason = job["owner"]+" needs a verified worktree"
+        elif job["kind"]=="storage" and fresh and sample.get("storage_timing_deferred"):
+            reason = "Timing study awaiting measured memory and disk-backed scratch headroom"
         elif used >= slots:
             reason = "Configured slots occupied"
         elif job["kind"] != "phase" and any(j["kind"]=="phase" for j in data["active"]):
