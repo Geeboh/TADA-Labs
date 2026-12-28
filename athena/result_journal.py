@@ -362,8 +362,11 @@ def project_many(journal,db,receipts,engine):
             prepared=(entry if isinstance(entry,Prepared) else
                       Prepared(path,record["sha256"],None,time.monotonic()) if ack else prepare(journal,db,path,engine))
             # Persist immutable evidence before acknowledging the indexed projection.
-            object_sha=archive.put(path,encode(record))
-            verified.append((path,record,prepared,object_sha))
+            verified.append((path,record,prepared))
+        # One fsync per touched hash partition and one for the archive root,
+        # not one root fsync per receipt.
+        keys=archive.put_many((path,encode(record)) for path,record,_ in verified)
+        verified=[(*item,key) for item,key in zip(verified,keys)]
         with db:
             db.execute("BEGIN IMMEDIATE")
             applied=[]

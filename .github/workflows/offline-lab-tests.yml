@@ -111,3 +111,4 @@ jobs:
           ATHENA_TEST_POSTGRES_DSN: postgresql://postgres:athena-fixture-only@127.0.0.1:5432/postgres
         run: |
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_storage_transition.py -v
+          "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_postgres_ledger.py -v

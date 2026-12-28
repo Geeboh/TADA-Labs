@@ -87,6 +87,21 @@ class JournalThroughput(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT count(*) FROM projected_receipts").fetchone()[0],192)
         self.assertEqual(self.db.execute("SELECT count(*) FROM trials WHERE review!='pending'").fetchone()[0],0)
 
+    def test_acknowledged_inflight_receipt_remains_in_backlog_until_retired(self):
+        job=ledger.claim(self.db,{"LAB-001"})
+        result=research.investigate(job["lab"],job["number"])
+        entry=journal.stage(self.journal,"trial",job,self.engine,result)
+        self.db.execution_window=window=execution.Window()
+        window.release(self.journal,job,entry)
+        window.inflight=window.batch(1)
+        bound=execution.remaining(self.db,64)
+        with closing(ledger.connect(self.base)) as projector:
+            journal.project_many(self.journal,projector,[entry],self.engine)
+        self.assertEqual(execution.remaining(self.db,64),bound)
+        window.retire(job)
+        window.inflight=()
+        self.assertEqual(execution.remaining(self.db,64),192)
+
     def test_merit_replication_contradiction_and_no_duplicate_credit(self):
         def record(size,stress,a,b):
             p=d.recipe("multichannel",size,stress,"Bs",[32,["xor"]],[32,["xor","planes"]])

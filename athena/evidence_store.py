@@ -38,25 +38,34 @@ class Store:
         return raw
 
     def put(self,source,raw):
-        """Link a verified and already fsynced immutable journal receipt.
+        return self.put_many([(source,raw)])[0]
 
-        No payload copy competes with the reserve for admitted journal writers.
-        A different filesystem or unsupported hard links fail closed; the
-        journal remains available for recovery.
+    def put_many(self,objects):
+        """Link a bounded batch, then fsync shared directories once.
+
+        The journal has already fsynced each source inode. Nothing is
+        acknowledged to the ledger until all directory entries are durable.
         """
-        if not isinstance(raw,bytes) or not 0<len(raw)<=MAX_RECORD:
-            raise JournalError("Evidence object exceeds record bound")
-        key=sha256(raw).hexdigest()
-        path=self.path(key)
-        private_directory(path.parent)
+        keys=[]
+        partitions=set()
+        for source,raw in objects:
+            if not isinstance(raw,bytes) or not 0<len(raw)<=MAX_RECORD:
+                raise JournalError("Evidence object exceeds record bound")
+            key=sha256(raw).hexdigest()
+            path=self.path(key)
+            if path.parent not in partitions:
+                private_directory(path.parent)
+                partitions.add(path.parent)
+            try:
+                os.link(source,path,follow_symlinks=False)
+            except FileExistsError:
+                pass
+            except OSError as exc:
+                raise JournalError("Cannot link durable journal evidence") from exc
+            if self.get(key)!=raw:
+                raise JournalError("Conflicting content-addressed object")
+            keys.append(key)
+        for partition in sorted(partitions):
+            sync_directory(partition)
         sync_directory(self.root)
-        try:
-            os.link(source,path,follow_symlinks=False)
-        except FileExistsError:
-            pass
-        except OSError as exc:
-            raise JournalError("Cannot link durable journal evidence") from exc
-        if self.get(key)!=raw:
-            raise JournalError("Conflicting content-addressed object")
-        sync_directory(path.parent)
-        return key
+        return keys

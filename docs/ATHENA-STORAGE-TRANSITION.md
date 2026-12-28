@@ -79,3 +79,41 @@ original ATHENA runtime tree as part of a separate verified backup.
 
 Until then use the existing `athena update --start` lifecycle only for merged,
 qualified code. It does not convert the live database or install PostgreSQL.
+
+## Native operational contract candidate
+
+A separate, explicitly selected PostgreSQL backend now imports the exact
+qualified ledger schema (including constraints, indexes, history and
+invalidation triggers, row IDs and identity high-water marks) into a new
+native schema. It keeps the drained source untouched. Any source schema
+variation, integrity failure, or row digest mismatch aborts import.
+
+    .runtime/athena-storage-venv/bin/python -m athena.postgres_ledger /path/to/snapshot/director.db --schema athena_native_<32_lowercase_hex_digits>
+
+Use a unique schema and the private DSN described above. This command is a
+native **qualification import**, not an authority transfer. Test clients
+explicitly select `ledger.connect(base, backend="postgresql", dsn=..., schema=...)`.
+Unknown backend names and incomplete PostgreSQL settings fail closed. The
+SQL adapter is only for trusted checked-in application SQL; it is not an
+arbitrary SQL privilege sandbox or an authorization boundary.
+The existing managed runtime still opens SQLite. Do not configure a live
+service to use the native candidate or remove the original source.
+
+The dedicated PostgreSQL fixture migrates 66,000 synthetic historical
+trials, verifies source and target fingerprints, performs actual trial
+claim/completion, three 64-slot independent-review claim and durable
+projection waves, technical study admission, status and stop. The review
+fixture produces escalation receipts, not synthetic scientific acceptances.
+This is bounded claim/projection qualification, not a sustained mixed
+host benchmark. Native writes currently preserve the existing single-writer
+transaction invariant with a schema-scoped advisory lock; MVCC permits
+concurrent readers but does not by itself guarantee faster projection.
+The journal archive now batches directory syncs, and admission accounts
+for committed receipts until the director retires their in-flight entries.
+
+Still required before operational authority changes: route every direct
+SQLite consumer (including installation, maintenance, dashboard and
+approval paths) through a qualified backend; test mixed sustained
+scheduler workload, concurrency, crash recovery, backup/restore,
+migration/rollback and live-host shadow results. Do not infer qualification
+from the successful fixture or switch backends while running.

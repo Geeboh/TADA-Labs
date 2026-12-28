@@ -489,6 +489,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 batch=window.batch(projection.select(len(window.pending)))
                 began=time.monotonic()
                 if projector is not None:
+                    window.inflight=batch
                     projection_task=projector.submit(project_worker,batch)
                     projection_batch,projection_started=batch,began
                     return
@@ -503,6 +504,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     raise
                 resilience.incident(base,"Result journal batch projection",exc)
                 projection.observe(time.monotonic()-began,0)
+                window.inflight=()
                 return
             projection.observe(time.monotonic()-began,len(batch),len(window.pending))
             for job,entry in batch:
@@ -512,6 +514,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     if not continuous and "kind" not in job and job["number"]>frontier.OFFSET:
                         next_frontier=0
                     successes["Result commit"]=time.time()
+            window.inflight=()
 
         rendered, next_edition, previous_selection = -1, 0, None
         # Provisioning, experiments and documentation have independent lifetimes.

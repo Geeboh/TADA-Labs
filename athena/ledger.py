@@ -49,7 +49,19 @@ CREATE TABLE IF NOT EXISTS evidence_objects (key TEXT PRIMARY KEY REFERENCES pro
 """
 
 
-def connect(base):
+def connect(base, *, backend="sqlite", dsn=None, schema=None):
+    """Explicit backend selection for isolated operational qualification.
+
+    The managed runtime continues to use SQLite until cutover qualification.
+    Never fall back from a requested backend.
+    """
+    if backend == "postgresql":
+        if not dsn or not schema:
+            raise ValueError("PostgreSQL requires an explicit DSN and native schema")
+        from .postgres_ledger import Session
+        return Session(dsn, schema)
+    if backend != "sqlite" or dsn is not None or schema is not None:
+        raise ValueError("Invalid ledger backend configuration")
     db = sqlite3.connect(base / "director.db", timeout=15, factory=resilience.LedgerConnection)
     db.control_path = base / "control-admission.lock"
     db.row_factory = sqlite3.Row
@@ -213,9 +225,9 @@ def claim(db, allowed, plan=None, *, report_wait=False):
         free = min(cfg["slots"]-physical,execution.remaining(db,cfg["slots"]))
         if free < 1:
             return None
-        for spec in db.execute("""SELECT *, (SELECT coalesce(max(bonus),0) FROM trials
+        for spec in db.execute("""SELECT * FROM (SELECT *, (SELECT coalesce(max(bonus),0) FROM trials
                  WHERE trials.lab=labs.lab AND state='queued') AS boost
-                 FROM labs WHERE enabled AND NOT paused AND blocked='' ORDER BY last-boost, last, lab"""):
+                 FROM labs WHERE enabled AND NOT paused AND blocked='') AS ranked ORDER BY last-boost, last, lab"""):
             lab = spec["lab"]
             if lab not in allowed:
                 continue
