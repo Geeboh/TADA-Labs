@@ -162,13 +162,14 @@ def finish(db, job, values, reason, children, report=None, *, failed=False, retr
         if updated.rowcount!=1:
             raise ValueError("Duplicate or stale research receipt")
         if state!="done":
-            return
+            return state
         for params in children:
             add(db,job["topic"],params,job)
         if evidence and job["topic"]==discovery.TOPIC:
             discovery_frontier.learn(db,job,evidence,evidence["decision"])
         elif job["kind"]=="phase":
             discovery_frontier.learn_original(db,job,values,report)
+        return state
 
 
 @resilience.transaction

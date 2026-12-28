@@ -13,7 +13,8 @@ import stat
 import sys
 from threading import Lock
 
-from . import ledger, network, workspace, intelligence, instrument, operating_policy, resilience
+from .flow import DiscoveryIndex
+from . import flow_events, ledger, network, workspace, intelligence, instrument, operating_policy, resilience
 
 LIBRARY = re.compile(r"/library/(index\.html|register\.json|q-[0-9a-f]{20}\.html)")
 TRIAL = re.compile(r"/trial/([A-Z][A-Z0-9-]{0,63}-[0-9]{5,19})")
@@ -68,6 +69,8 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
     instance = secrets.token_hex(16)
     html = (ASSETS / "dashboard.html").read_text(encoding="utf8")
     css = (ASSETS / "style.css").read_text(encoding="utf8")
+    for name in ("flow.css", "transfers.js", "flow.js"):
+        html = html.replace("/*" + name + "*/", (ASSETS / name).read_text(encoding="utf8"))
     dashboard = html.replace("/*REPORT_STYLE*/", css).replace("__TOKEN__", token).replace("__INSTANCE__", instance).encode()
     banner = ('<p class="warning">LAN access is on. Anyone who can reach this dashboard '
               'on the private network can view research and change controls without signing in.</p>'
@@ -80,6 +83,7 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
     intelligence_html = (ASSETS / "intelligence.html").read_text(encoding="utf8")
     intelligence_html = intelligence_html.replace("/*REPORT_STYLE*/", css).replace("<!-- NETWORK -->", banner).replace("__TOKEN__",token).encode()
     controls = Lock()
+    flow_index = DiscoveryIndex()
 
     class Dashboard(BaseHTTPRequestHandler):
         timeout = 10
@@ -198,19 +202,28 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
                 return self.wfile.write(rules_html)
             if self.path in ("/api/status", "/api/history", "/api/rules"):
                 try:
+                    if self.path == "/api/status":
+                        motion = flow_events.snapshot(base)
+                        scheduler = study_scheduler() if study_scheduler else None
                     with closing(ledger.connect(base)) as db:
                         db.execute("BEGIN")
                         if self.path == "/api/history":
                             from .history import report
-                            status = report(db)
+                            status = report(db, flow_index=flow_index)
                         elif self.path == "/api/rules":
                             from . import rules
                             status = rules.report(db, base)
                         else:
                             status = ledger.status(db, base)
                             status["instance"] = instance
+                            status["motion"] = motion
+                            if scheduler:
+                                status["services"] = {}
+                                for name in ("engineer", "qualifier", "deep_diver", "child"):
+                                    process = getattr(scheduler, name, None)
+                                    status["services"][name] = process is not None and process.poll() is None
                             if status["research"]:
-                                hold = _study_hold(base,study_scheduler() if study_scheduler else None)
+                                hold = _study_hold(base, scheduler)
                                 if hold:
                                     status["research"]["hold"] = hold
                     return self.reply(200, **status)

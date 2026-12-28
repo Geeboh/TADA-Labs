@@ -254,7 +254,11 @@ const {flowModel,showFlow}=vm.runInNewContext(studyCode+"\n"+flowCode+"\n({flowM
   put:(element,text)=>{element.textContent=text;}
 });
 ui.researchFlow.classList={remove:()=>{}};
-const live={...snapshot,labs:snapshot.labs.map(l=>l.lab==="LAB-001"?{
+// The server, which can see the full queue and converging receipts, owns routes.
+const route=(from,target,extra={})=>({from,target,running:1,queued:0,held:0,interrupted:0,
+  done:0,failed:0,examples:[from+"-00001 → "+target+"-00001"],...extra});
+const routes=[route("FRA-01","LAB-001"),route("LAB-001","ATHENA-RESEARCH"),route("FRA-01","ATHENA-RESEARCH")];
+const live={...snapshot,flow:{routes},labs:snapshot.labs.map(l=>l.lab==="LAB-001"?{
   ...l,running:[{...l.running[0],parent:"FRA-SOURCE",parent_lab:"FRA-01"}]
 }:l),research:{...snapshot.research, lanes:{
   "FRA-01":{queued:3,running:45,done:17,failed:1},
@@ -280,15 +284,111 @@ assert.match(content(ui.flowLinks),/FRA-01.*LAB-001.*1 running/);
 const prior=ui.flowLanes.children;
 showFlow(live);
 assert.equal(ui.flowLanes.children,prior,"identical flow snapshot should not rebuild the rows");
-const recovery=flowModel({...live,active:false});
+const stopped={...live,active:false,flow:{routes:routes.map(r=>({...r,running:0,interrupted:1}))}};
+const recovery=flowModel(stopped);
 assert.equal(recovery.rows.reduce((n,l)=>n+l.running,0),0);
 assert.equal(recovery.rows.reduce((n,l)=>n+l.slots,0),0);
 assert.equal(recovery.rows.reduce((n,l)=>n+l.interrupted,0),47);
 assert.ok(recovery.links.every(e=>!e.running));
-showFlow({...live,active:false});
+showFlow(stopped);
 assert.match(ui.flowState.textContent,/Recovery pending/);
 assert.match(content(ui.flowLanes),/recovering/);
 assert.ok(!ui.flowLinks.children.some(e=>e.className.includes(" live")));
 showFlow({...empty,active:false});
 assert.equal(ui.flowLanes.children.length,0);
 assert.match(ui.flowHint.textContent,/Study status unavailable/);
+
+// Exercise the actual inlined code and its keyboard-equivalent picker.
+const asset=name=>fs.readFileSync(path.join(__dirname,"../athena",name),"utf8");
+const cycleCode=asset("flow.js"), transferCode=asset("transfers.js");
+new vm.Script(html.split("<script>")[1].split("</script>")[0]
+  .replace("/*flow.js*/",cycleCode).replace("/*transfers.js*/",transferCode));
+const classes=new Set();
+ui.researchFlow.classList={
+  remove:key=>classes.delete(key),add:key=>classes.add(key),
+  toggle:(key,on)=>on?classes.add(key):classes.delete(key)
+};
+const history={flow:{complete:true,routes:[route("LAB-001","ATHENA-RESEARCH",{running:0,done:5})]}};
+const doc={hidden:false,createElementNS:(ns,tag)=>node(tag),addEventListener:(name,fn)=>{doc[name]=fn;}};
+const ctx=vm.createContext({document:doc,archive:history,node:(...a)=>Object.assign(node(...a),{style:{}}),
+  $:id=>ui[id],put:(element,text)=>{element.textContent=String(text);}});
+const renderer=vm.runInContext([studyCode,flowCode,transferCode,cycleCode,"({researchCycle,showFlow,flowModel})"].join("\n"),ctx);
+const all=el=>[el,...el.children.flatMap(all)];
+const find=prefix=>all(ui.cycleScene).filter(n=>n["data-pick"]?.startsWith(prefix));
+const select=value=>{ui.cyclePick.value=value;ui.cyclePick.onchange();};
+const pulses=()=>all(ui.cycleScene).filter(n=>n.class==="packet");
+const stream={session:"one",active:true,first:1,last:1,
+  events:[{event:"start",lab:"LAB-001",id:"T1",seq:1,time:100}]};
+const render=(s=live,motion=stream)=>renderer.showFlow({...s,motion});
+render();
+assert.equal(find("slot:").length,48);
+assert.equal(find("lab:").length,3);
+assert.equal(ui.cyclePick.children.filter(o=>o.value.startsWith("worker:")).length,47);
+assert.equal(pulses().length,0,"opening the page must not replay recent movement");
+const initial=ui.cycleScene.children[0];
+render();
+assert.equal(initial,ui.cycleScene.children[0],"static polls keep the same diagram");
+select("slot:1");
+assert.match(ui.cycleInfo.textContent,/T1.*Slots 1, 2/);
+select("worker:D-1");
+assert.match(ui.cycleInfo.textContent,/DISCOVERY.*ABBA run 3/);
+select("slot:3");
+const priorWorker=ui.cycleInfo.textContent;
+render({...live,research:{...live.research,active:live.research.active.slice().reverse()}});
+assert.equal(ui.cycleInfo.textContent,priorWorker,"live slot labels must survive order changes");
+render({...live,slots:3});
+assert.equal(find("slot:").length,48);
+assert.match(ui.cycleNotice.textContent,/Draining/);
+render({...live,slots:64});
+assert.equal(find("slot:").length,64);
+select("slot:64");
+assert.match(ui.cycleInfo.textContent,/Available/);
+ui.cycleLog.open=true;
+const burst={...stream,last:4,first:3,events:["start","done"].map((event,i)=>({
+  seq:i+3,event,time:105,lab:"LAB-001",id:"fast"}))};
+render(live,burst);
+assert.ok(pulses().length>0);
+assert.match(content(ui.cycleLogRows),/fast/);
+assert.match(ui.cycleNotice.textContent,/1 events? missed/);
+assert.equal(find("slot:").length,48,"events never add to occupied capacity");
+render(live,burst);
+assert.equal(pulses().length,0,"duplicate events must not replay");
+render(live,{...burst,session:"two"});
+assert.equal(pulses().length,0);
+ui.cycleMotion.onclick();
+assert.ok(classes.has("still"));
+ui.cycleMotion.onclick();
+doc.hidden=true;doc.visibilitychange();
+assert.ok(classes.has("sleep"));
+doc.hidden=false;doc.visibilitychange();
+assert.ok(classes.has("sleep"),"wake waits for a fresh snapshot");
+render();
+assert.ok(!classes.has("sleep"));
+doc.activeElement=ui.cyclePick;
+const optionsWhileFocused=ui.cyclePick.children;
+render({...live,slots:64});
+assert.equal(ui.cyclePick.children,optionsWhileFocused,"live refresh must keep native picker intact");
+doc.activeElement=null;
+const diagramWhileFocused=ui.cycleScene.children[0];
+ui.cyclePick.onblur();
+assert.notEqual(ui.cyclePick.children,optionsWhileFocused);
+assert.equal(ui.cycleScene.children[0],diagramWhileFocused);
+renderer.researchCycle.freeze();
+assert.match(ui.cycleNotice.textContent,/Connection lost/);
+render(stopped);
+assert.ok(!all(ui.cycleScene).some(n=>n.class==="current"));
+const dense=Array.from({length:14},(_,i)=>route("LAB-001","FIELD-"+i,{running:0,queued:2}));
+render({...live,flow:{routes:[...dense,{...routes[1],done:3}]}});
+ui.cycleRoutes.onclick();
+assert.equal(find("link:").length,15);
+assert.equal(ui.flowLinks.children.length,15);
+select("link:LAB-001>ATHENA-RESEARCH");
+assert.match(ui.cycleInfo.textContent,/1 running.*5 done/,"historical counts overlap live previews");
+select("lab:LAB-001");
+assert.match(ui.cycleInfo.textContent,/34 links/);
+history.flow={complete:false,routes:[]};
+render({...empty,slots:1,active:false});
+assert.match(content(ui.cycleScene),/No cross-lab/);
+assert.match(ui.cycleNotice.textContent,/partial/);
+ui.cycleMain.onclick();
+assert.equal(find("slot:").length,1);

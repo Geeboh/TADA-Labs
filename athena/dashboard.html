@@ -263,6 +263,7 @@ footer{color:var(--soft);font-size:14px}
 }
 @media(max-width:360px){.flow-grid{grid-template-columns:minmax(0,.95fr) minmax(0,.6fr) minmax(0,1.4fr) minmax(0,.75fr);gap:5px}.flow-lane .flow-count{font-size:13px}}
 @media(max-width:390px){.play .metrics{grid-template-columns:repeat(2,1fr)}.lab .settings{gap:8px}}
+/*flow.css*/
 </style>
 </head>
 <body>
@@ -306,6 +307,21 @@ footer{color:var(--soft);font-size:14px}
 <p id="feedback" role="status"></p>
 <section id="researchFlow" aria-labelledby="flowHeading">
 <div class="row"><h2 id="flowHeading">Research flow</h2><span id="flowState">Connecting…</span></div>
+<div id="cycle">
+<div class="cycle-tools">
+<div role="group" aria-label="Diagram view"><button id="cycleMain" aria-pressed="true">Research cycle</button><button id="cycleRoutes" aria-pressed="false">Lab transfers</button></div>
+<div><button id="cycleFit" aria-pressed="false">Fit</button><button id="cycleMotion" aria-pressed="false">Pause motion</button><button id="cycleExpand" aria-pressed="false">Expand</button></div>
+</div>
+<div id="cycleViewport" tabindex="0" role="region" aria-label="Research diagram. Scroll on small screens or choose an item below."><div id="cycleScene"></div></div>
+<div id="cycleHot" role="group" aria-label="Evidence links to running jobs" hidden></div>
+<div class="cycle-readout">
+<select id="cyclePick" aria-describedby="cycleInfo" aria-label="Inspect a lab, worker, slot, stage or transfer"><option>Connecting…</option></select>
+<div id="cycleInfo"></div>
+</div>
+<div id="cycleNotice"></div>
+<details id="cycleLog"><summary id="cycleLogHeading">Director events</summary><div id="cycleLogRows"></div></details>
+</div>
+<details id="flowBreakdown"><summary>Lab totals and evidence links</summary>
 <div class="flow-grid flow-head" aria-hidden="true"><span>Lab / programme</span><span>Queued →</span><span>Running →</span><span>Results</span></div>
 <div id="flowLanes"></div>
 <details id="flowIdle" hidden><summary id="flowIdleLabel">Quiet programmes</summary><div id="flowIdleRows"></div></details>
@@ -315,6 +331,7 @@ footer{color:var(--soft);font-size:14px}
 <div id="flowLinks"></div>
 <p id="flowTransferHint" class="muted">Recorded handoffs will appear here.</p>
 </div>
+</details>
 </section>
 <section id="studies" aria-labelledby="studyHeading">
 <div class="row">
@@ -488,7 +505,7 @@ function node(tag, text = "", cls = "") {
 }
 function controls() {
   const locked = saving || offline || !data;
-  document.querySelectorAll("button").forEach(button => button.disabled = locked);
+  document.querySelectorAll("button").forEach(button => { if (!button.closest("#cycle")) button.disabled = locked; });
   if (!locked) {
     $("start").disabled = data.active && data.mode === "running";
     $("pause").disabled = !data.active || data.mode !== "running";
@@ -911,41 +928,24 @@ function flowModel(s) {
     if (s.active===false) lane.interrupted+=claims;
     else {lane.running+=claims;lane.slots+=claims;}
   }
+  get("ATHENA-RESEARCH");
   const laneOf=j=>j.lab || (research.lanes ? studyLane(j) : "ATHENA-RESEARCH");
   for (const job of work.active) get(laneOf(job)).jobs.push(job);
-  // Actual parent pointers and discovery evidence receipts only. Never
-  // infer a transfer from neighbouring labs or from changes in slot counts.
-  const byTopic=new Map((research.topics || []).map(j=>[j.topic,studyLane(j)]));
-  const edges=new Map();
-  const seen=new Set();
-  for (const job of [...work.active,...work.queue,...work.results]) {
-    if (!job.id) continue;
-    const target=laneOf(job);
-    const sources=[...(job.parent_lab && job.parent ? [{id:job.parent,lab:job.parent_lab}] : []),
-      ...(job.sources || [])];
-    for (const source of sources) {
-      const from=source.lab || byTopic.get(source.topic) ||
-        (source.topic==="DISCOVERY" ? "ATHENA-RESEARCH" : isAtlas(source) ? "FRA-01" : "");
-      if (!source.id || !from || from===target) continue;
-      const unique=JSON.stringify([source.id,job.id]);
-      if (seen.has(unique)) continue;
-      seen.add(unique);
-      const key=JSON.stringify([from,target]);
-      if (!edges.has(key)) edges.set(key,{from,target,running:0,queued:0,done:0,failed:0,interrupted:0,held:0,examples:[]});
-      const edge=edges.get(key);
-      const state=job.state==="queued" && job.held ? "held" : job.state;
-      if (!["queued","running","done","failed","interrupted","held"].includes(state)) continue;
-      edge[state]++;
-      if (edge.examples.length<3) edge.examples.push(source.id+" → "+job.id);
-    }
-  }
   const rows=[...lanes.values()];
-  // Keep the registry stable within each group; active work always stays first.
-  const rank=l=>l.running ? 0 : l.interrupted ? 1 : l.queued ? 2 : 3;
-  rows.sort((a,b)=>rank(a)-rank(b));
-  const links=[...edges.values()].sort((a,b)=>b.running-a.running || b.queued-a.queued ||
-    b.held-a.held || b.interrupted-a.interrupted || b.done-a.done);
+  // History is slower. Never add a preview count to its historical total.
+  const links=flowRoutes(s.flow?.routes || [],typeof archive==="undefined"?null:archive?.flow);
   return {rows,links};
+}
+function flowRoutes(current,history) {
+  const key=r=>JSON.stringify([r.from,r.target]);
+  const routes=new Map(current.map(r=>[key(r),r]));
+  for (const past of history?.routes || []) {
+    const live=routes.get(key(past));
+    routes.set(key(past),live ? {...live,done:Math.max(live.done,past.done),failed:Math.max(live.failed,past.failed),
+      examples:[...new Set([...live.examples,...past.examples])].slice(0,3)} : past);
+  }
+  return [...routes.values()].sort((a,b)=>b.running-a.running || b.queued-a.queued ||
+    b.held-a.held || b.interrupted-a.interrupted || b.done-a.done);
 }
 function flowLane(l,maxQueued) {
   const row=node("div","","flow-grid flow-lane"+(l.running?" busy":""));
@@ -959,8 +959,8 @@ function flowLane(l,maxQueued) {
   fill.style.width=(maxQueued ? 100*l.queued/maxQueued : 0)+"%";
   bar.setAttribute("aria-hidden","true");bar.append(fill);queue.append(bar);
   const running=node("div","","flow-running");
-  running.append(node("div",l.running.toLocaleString()+" workers","flow-count"),
-    node("small",l.slots.toLocaleString()+" slots"+(l.interrupted?" · "+l.interrupted+" recovering":"")));
+  running.append(node("div",l.running.toLocaleString()+(l.running===1?" worker":" workers"),"flow-count"),
+    node("small",l.slots.toLocaleString()+(l.slots===1?" slot":" slots")+(l.interrupted?" · "+l.interrupted+" recovering":"")));
   if (l.jobs.length) {
     const cells=node("div","","flow-jobs");
     cells.setAttribute("role","img");
@@ -993,8 +993,19 @@ function showFlow(s) {
     s.mode!=="running" ? (totals.running?"Stopping · draining":"Stopped") :
     totals.running ? "Live · "+totals.slots+" / "+s.slots+" slots" : "No live workers";
   put($("flowState"),director);
+  if (typeof researchCycle!=="undefined") {
+    try {
+      researchCycle.update(s,model,totals,director,archive);
+    } catch (error) {
+      // A rendering failure must not take the activity table or controls offline.
+      $("researchFlow").classList.add("stale");
+      researchCycle.freeze();
+      put($("cycleNotice"),"Diagram unavailable. See lab totals and Research activity below.");
+      console.error(error);
+    }
+  }
   const quiet=l=>!l.queued && !l.running && !l.interrupted;
-  const visible=model.rows.filter(l=>!quiet(l)), idle=model.rows.filter(quiet);
+  const visible=model.rows.filter(l=>!quiet(l)).sort((a,b)=>b.running-a.running), idle=model.rows.filter(quiet);
   const max=Math.max(0,...model.rows.map(l=>l.queued));
   for (const [id,rows] of [["flowLanes",visible],["flowIdleRows",idle]]) {
     const target=$(id), signature=JSON.stringify([max,rows]);
@@ -1012,7 +1023,7 @@ function showFlow(s) {
   const target=$("flowLinks"), signature=JSON.stringify(model.links);
   if (target.dataset.signature!==signature) {
     target.dataset.signature=signature;
-    target.replaceChildren(...model.links.slice(0,8).map(edge=>{
+    target.replaceChildren(...model.links.map(edge=>{
       const item=node("div","","flow-edge"+(edge.running?" live":""));
       const arrow=node("span","→","flow-arrow");arrow.setAttribute("aria-hidden","true");
       const states=["running","queued","held","done","failed","interrupted"].filter(k=>edge[k]).map(k=>edge[k]+" "+k);
@@ -1022,10 +1033,12 @@ function showFlow(s) {
     }));
   }
   put($("flowTransferHint"),model.links.length ?
-    "Evidence links in active jobs and queue/result previews"+(model.links.length>8?" · Showing 8 of "+model.links.length+" routes":"")+". Moving dots mark running recipients." :
-    "No cross-lab evidence links in the current active jobs or queue/result previews.");
+    "Moving dots identify running recipients. Each link represents one recorded source and target pair." :
+    "No cross-lab evidence links reported.");
 }
 /* END RESEARCH FLOW */
+/*transfers.js*/
+/*flow.js*/
 
 function filterActivity() {
   if (data) showStudies(data);
@@ -1054,6 +1067,7 @@ async function poll() {
     if (started !== generation) return;
     offline = true;
     $("researchFlow").classList.add("stale");
+    researchCycle.freeze();
     put($("flowState"),"Disconnected · last snapshot");
     $("sync").className = "sync offline";
     put($("refresh"),"Disconnected");
@@ -1068,6 +1082,7 @@ async function send(payload, form) {
   if (saving || offline) return;
   generation++;
   saving = true;
+  researchCycle.freeze("Applying director settings · Awaiting fresh status");
   controls();
   if (form) delete form.dataset.dirty;
   const feedback = $("feedback");
