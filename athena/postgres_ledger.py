@@ -219,6 +219,10 @@ def migrate(path,dsn,schema):
             BEGIN IF s IS NULL THEN RETURN false; END IF; PERFORM s::jsonb; RETURN true;
             EXCEPTION WHEN invalid_text_representation THEN RETURN false; END $$""")
         db.execute("INSERT INTO athena_native_manifest(source_sha256,manifest,contract_sha256,catalog_sha256) VALUES(%s,%s,%s,%s)",(before,json.dumps(manifest,sort_keys=True),contract_hash(),catalog_hash(db,schema)))
+        # Imported tables have no planner statistics until autovacuum runs.
+        # Analyze only the new isolated schema, never another database owner.
+        for table in manifest:
+            db.execute("ANALYZE "+target+"."+quote(table))
     return manifest
 
 
@@ -322,7 +326,7 @@ class Session:
     control_path=None
     admission_seconds=22
     control_owner=False
-    def __init__(self,dsn,schema,*,read_only=False,timeout=15,concurrent=False):
+    def __init__(self,dsn,schema,*,read_only=False,timeout=15,concurrent=False,statement_timeout=None):
         import psycopg
         self.driver=psycopg
         self.schema=schema
@@ -331,6 +335,11 @@ class Session:
         try: self.raw=psycopg.connect(dsn,autocommit=True,connect_timeout=5,cursor_factory=psycopg.ClientCursor)
         except psycopg.Error: raise sqlite3.OperationalError("PostgreSQL connection unavailable") from None
         try:
+            # Small operational queries should never pay LLVM compilation costs.
+            # Keep all catalog/authority validation in force on every session.
+            self.raw.execute("SET jit=off")
+            if statement_timeout is not None:
+                self.raw.execute("SET statement_timeout=%s",(str(max(1,int(statement_timeout*1000)))+"ms",))
             self.raw.execute("SET search_path TO "+schema_name(schema)+",pg_catalog")
             self.raw.execute("SET synchronous_commit=on")
             if self.raw.execute("SHOW fsync").fetchone()[0]!="on":
@@ -369,15 +378,29 @@ class Session:
         """Stream a trusted read under an explicit snapshot, not a buffered 1GB result."""
         if not re.match(r"\s*SELECT\b",statement,re.I):
             raise ValueError("Only SELECT can be streamed")
-        if not self.in_transaction:
-            self.begin(False)
-        # ClientCursor safely quotes parameters; named cursor uses the fully
-        # quoted query and fetches bounded server batches.
-        with self.raw.cursor() as compiler:
-            query=compiler.mogrify(translate(statement),args)
-        with self.raw.cursor(name="athena_stream") as cursor:
-            cursor.execute(query)
-            for row in Cursor(cursor,statement): yield row
+        try:
+            if not self.in_transaction:
+                self.begin(False)
+            # ClientCursor quotes arguments; the named cursor fetches
+            # bounded server batches.
+            with self.raw.cursor() as compiler:
+                query=compiler.mogrify(translate(statement),args)
+            with self.raw.cursor(name="athena_stream") as cursor:
+                # A packet may contain large measurement arrays.
+                cursor.itersize=16
+                cursor.execute(query)
+                for row in Cursor(cursor,statement):
+                    yield row
+        except self.driver.Error as exc:
+            self._sql_error(exc)
+
+    @staticmethod
+    def _sql_error(exc):
+        if exc.sqlstate in ("55P03","40001","40P01"):
+            raise sqlite3.OperationalError("database is locked") from exc
+        if exc.sqlstate and exc.sqlstate.startswith("23"):
+            raise sqlite3.IntegrityError("native ledger constraint failed") from exc
+        raise sqlite3.OperationalError("Native ledger SQL failed: "+type(exc).__name__) from exc
 
     def database_size(self):
         size=self.raw.execute("""SELECT coalesce(sum(pg_total_relation_size(c.oid)),0)
@@ -521,11 +544,7 @@ class Session:
             if write: self.total_changes+=max(0,res.rowcount)
             return Cursor(res,re.sub(r"\s+"," ",s))
         except self.driver.Error as exc:
-            if exc.sqlstate in ("55P03","40001","40P01"):
-                raise sqlite3.OperationalError("database is locked") from exc
-            if exc.sqlstate and exc.sqlstate.startswith("23"):
-                raise sqlite3.IntegrityError("native ledger constraint failed") from exc
-            raise sqlite3.OperationalError("Native ledger SQL failed: "+type(exc).__name__) from exc
+            self._sql_error(exc)
 
     def executemany(self,sql,rows):
         count=0

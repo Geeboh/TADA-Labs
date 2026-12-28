@@ -147,7 +147,7 @@ def _report(db, tracked_questions=()):
     admitted = 0
     oldest_pending=None
     for (identity, lab, number, parent, state, review, start, end, slots, hypothesis,
-         result, sender, source_case, children) in db.execute(_TRIALS):
+         result, sender, source_case, children) in getattr(db,"stream",db.execute)(_TRIALS):
         item = stats[lab]
         done = state == "done"
         question, outcome, fingerprint, decision = json.loads(result) if result else (None,)*4
@@ -283,5 +283,10 @@ def report(db, *, tracked_questions=()):
     db.execute("SAVEPOINT institutional_history")
     try:
         return _report(db, frozenset(tracked_questions))
+    except BaseException:
+        # PostgreSQL aborts the transaction on a statement/cursor error.
+        # Recover the report's own savepoint before releasing it.
+        db.execute("ROLLBACK TO institutional_history")
+        raise
     finally:
         db.execute("RELEASE institutional_history")

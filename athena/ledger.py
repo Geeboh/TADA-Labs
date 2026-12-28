@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS evidence_objects (key TEXT PRIMARY KEY REFERENCES pro
 """
 
 
-def connect(base, *, backend=None, dsn=None, schema=None, read_only=False, timeout=15):
+def connect(base, *, backend=None, dsn=None, schema=None, read_only=False, timeout=15, statement_timeout=None):
     """Select the persisted authority unless an isolated fixture requests a backend."""
     from . import backend as authority
     base=__import__("pathlib").Path(base)
@@ -69,7 +69,7 @@ def connect(base, *, backend=None, dsn=None, schema=None, read_only=False, timeo
             authority.driver(base)
             from .postgres_ledger import Session
             db=Session(dsn,schema,read_only=read_only,timeout=timeout,
-                       concurrent=cfg["backend"]=="postgresql")
+                       concurrent=cfg["backend"]=="postgresql",statement_timeout=statement_timeout)
             if cfg["backend"]=="postgresql" and (db.source_sha256!=cfg["source_sha256"] or db.authority_id!=cfg.get("authority_id")):
                 db.close()
                 raise ValueError("PostgreSQL source manifest differs from authority")
@@ -458,6 +458,13 @@ def status(db, base):
     response["research"] = work_queue.summary(db,director_active=response["active"])
     sample=response["research"].get("supervision") or {}
     waiting=set(sample.get("awaiting_commit_ids",[])) if response["active"] and 0<=time.time()-sample.get("time",0)<20 else set()
+    # One narrow aggregation instead of a full state scan per laboratory.
+    tallies=defaultdict(dict)
+    reviews=defaultdict(int)
+    for lab,state,review,count in db.execute("SELECT lab,state,review,count(*) FROM trials GROUP BY lab,state,review"):
+        tallies[lab][state]=tallies[lab].get(state,0)+count
+        if state=="done":
+            reviews[review]+=count
     for lab, entry in portfolio(db).items():
         info = dict(entry, lab=lab, cap=0, busy=0, cost=0, queued=0, done=0, failed=0, blocked="", running=[])
         if lab in ADAPTERS or fieldwork.valid(lab):
@@ -472,7 +479,7 @@ def status(db, base):
                 info["mode"] = "active"
             if spec["paused"]:
                 info["mode"] = "paused"
-            counts = dict(db.execute("SELECT state,count(*) FROM trials WHERE lab=? GROUP BY state", (lab,)))
+            counts = tallies[lab]
             for key in ("queued", "done", "failed"):
                 info[key] = counts.get(key, 0)
             if info["queued"]:
@@ -504,18 +511,20 @@ def status(db, base):
                 else:
                     info["next"]["blocking_reason"] = "Eligible: awaiting admission or heavy-trial reservation"
         response["labs"].append(info)
-    response.update(dict(db.execute("SELECT review,count(*) FROM trials WHERE state='done' GROUP BY review")))
+    response.update(reviews)
     oldest = db.execute("SELECT min(finished) FROM trials WHERE state='done' AND review='pending'").fetchone()[0]
     response["meta_review"] = trial_review.status(db,director_active=response["active"])
     response["review_queue"] = dict(pending=response["pending"],oldest_age_seconds=max(0,time.time()-oldest) if oldest is not None else None,
                                     authority="Independent review required; replay does not confer acceptance")
     response["events"] = [dict(x) for x in db.execute("SELECT * FROM events ORDER BY rowid DESC LIMIT 14")]
     response["recent"] = [dict(row, page="") for row in db.execute("""
-        SELECT id,lab,reason,review,parent,hypothesis,started,finished,
-        (SELECT lab FROM trials AS source WHERE source.id=trials.parent) AS parent_lab,
-        json_extract(result,'$.question') AS question,json_extract(result,'$.finding') AS finding,
-        json_extract(result,'$.outcome') AS outcome FROM trials WHERE state='done'
-        ORDER BY finished DESC,id DESC LIMIT 12""")]
+        WITH latest AS MATERIALIZED (
+            SELECT id FROM trials WHERE state='done' ORDER BY finished DESC,id DESC LIMIT 12)
+        SELECT t.id,t.lab,t.reason,t.review,t.parent,t.hypothesis,t.started,t.finished,
+        (SELECT lab FROM trials AS source WHERE source.id=t.parent) AS parent_lab,
+        json_extract(t.result,'$.question') AS question,json_extract(t.result,'$.finding') AS finding,
+        json_extract(t.result,'$.outcome') AS outcome FROM latest JOIN trials t ON t.id=latest.id
+        ORDER BY t.finished DESC,t.id DESC""")]
     marker = base / "library.selection"
     featured = json.loads(marker.read_text()) if marker.is_file() and not marker.is_symlink() else None
     for item in response["recent"]:

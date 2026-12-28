@@ -53,7 +53,7 @@ def _time(t):
 
 def _records(db):
     """Check identity before using even pending observations. Never expose the payload."""
-    rows = db.execute("""SELECT t.id,t.lab,t.number,t.parent,t.started,t.finished,
+    rows = getattr(db,"stream",db.execute)("""SELECT t.id,t.lab,t.number,t.parent,t.started,t.finished,
             t.state,t.result,t.digest,h.trial IS NOT NULL,t.attempts
         FROM trials t LEFT JOIN highlights h ON h.trial=t.id
         WHERE t.state IN ('done','queued') AND t.review IN ('pending','accepted')""")

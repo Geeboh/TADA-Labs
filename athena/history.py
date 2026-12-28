@@ -12,6 +12,11 @@ def report(db, *, flow_index=None):
     db.execute("SAVEPOINT history_snapshot")
     try:
         return _report(db, flow_index)
+    except BaseException:
+        # PostgreSQL aborts the transaction on a statement/cursor error.
+        # Recover the report's own savepoint before releasing it.
+        db.execute("ROLLBACK TO history_snapshot")
+        raise
     finally:
         db.execute("RELEASE history_snapshot")
 
@@ -28,7 +33,7 @@ def _report(db, flow_index):
     pairs, spans, edges = defaultdict(set), defaultdict(list), defaultdict(list)
     started = db.execute("SELECT min(started) FROM (SELECT started FROM trials UNION ALL SELECT started FROM prior_attempts)").fetchone()[0]
     # A proposal alone is not a checked transfer. Both runs must have completed.
-    rows = db.execute("""
+    rows = getattr(db,"stream",db.execute)("""
         SELECT t.lab,t.state,t.review,t.started,t.finished,t.allocated,
                json_extract(t.result,'$.question'),json_extract(t.result,'$.outcome'),
                CASE WHEN p.number=t.number AND p.state='done' THEN p.lab END,p.lab,t.parent,t.id

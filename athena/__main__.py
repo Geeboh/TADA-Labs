@@ -153,6 +153,21 @@ def dashboard(base, args, shutdown):
     def study_scheduler():
         return scheduler if any(t.is_alive() for t in threads) else None
 
+    def supervise_services():
+        while not shutdown.wait(.5):
+            if args.managed and (base / "shutdown").exists():
+                return
+            with launch_lock:
+                if scheduler and not shutdown.is_set() and (any(t.is_alive() for t in threads) or not workspace.active(base)):
+                    try:
+                        scheduler.tick()
+                        scheduler.engineering_tick()
+                        scheduler.qualification_tick()
+                        scheduler.deep_dive_tick()
+                    except (OSError,ValueError,RuntimeError,sqlite3.Error) as exc:
+                        resilience.incident(base,"Engineering scheduling",exc)
+
+    service_thread=None
     with web.server(base, args.port, launch, lan=args.lan, study_scheduler=study_scheduler) as httpd:
         try:
             if args.handover and workspace.active(base):
@@ -178,21 +193,16 @@ def dashboard(base, args, shutdown):
                 print("LAN dashboard · Full control without sign-in on this private network.", flush=True)
             print(address, flush=True)
             httpd.timeout = 0.5
+            service_thread=threading.Thread(target=supervise_services,name="athena-services")
+            service_thread.start()
             while not shutdown.is_set():
                 if args.managed and (base / "shutdown").exists():
                     break
                 httpd.handle_request()
-                with launch_lock:
-                    if scheduler and not shutdown.is_set() and (any(t.is_alive() for t in threads) or not workspace.active(base)):
-                        scheduler.tick()
-                        try:
-                            scheduler.engineering_tick()
-                            scheduler.qualification_tick()
-                            scheduler.deep_dive_tick()
-                        except (OSError,ValueError,RuntimeError,sqlite3.Error) as exc:
-                            resilience.incident(base,"Engineering scheduling",exc)
         finally:
             shutdown.set()
+            if service_thread:
+                service_thread.join()
             try:
                 if scheduler:
                     scheduler.close()
@@ -270,7 +280,10 @@ def main():
         connection = ledger.connect(base,read_only=True)
         connection.execute("BEGIN")
     elif cmd in ("status", "history", "rules", "brief", "configure", "review-queue", "pause", "resume", "stop") and ((base / "director.db").is_file() or ((base / "ledger-backend.json").exists() or (base / "ledger-backend.json").is_symlink())):
-        connection = ledger.connect(base)
+        connection = ledger.connect(base,read_only=cmd=="status",timeout=.25 if cmd=="status" else 15,
+                                    statement_timeout=8 if cmd=="status" else None)
+        if cmd=="status":
+            connection.execute("BEGIN")
     else:
         connection = ledger.initialize(base)
     with closing(connection) as db:

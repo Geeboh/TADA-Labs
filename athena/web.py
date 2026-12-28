@@ -11,7 +11,8 @@ import shutil
 import sqlite3
 import stat
 import sys
-from threading import Lock
+from threading import Event, Lock, Thread
+import time
 
 from .flow import DiscoveryIndex
 from . import flow_events, ledger, network, workspace, intelligence, instrument, operating_policy, resilience
@@ -40,11 +41,12 @@ def url(httpd):
     return f"http://{host}" + (f":{port}" if port != 80 else "") + "/"
 
 
-def _study_hold(base, scheduler):
+def _study_hold(base, scheduler, mode=None):
     """Report observed gates without taking the updater or qualification locks."""
     from . import maintenance, updates
-    with closing(ledger.connect(base)) as db:
-        mode = ledger.settings(db)["mode"]
+    if mode is None:
+        with closing(ledger.connect(base,read_only=True,timeout=.25,statement_timeout=2)) as db:
+            mode = ledger.settings(db)["mode"]
     if mode != "running":
         return "Director paused" if mode == "paused" else "Director stopped"
     if (base / "shutdown").exists():
@@ -61,6 +63,74 @@ def _study_hold(base, scheduler):
     if scheduler.qualifier and scheduler.qualifier.poll() is None:
         return "Qualification is using the shared study slot"
     return ""
+
+
+class StatusSnapshot:
+    """Single-flight native status reads, never one corpus scan per HTTP poll.
+
+    A snapshot begun before a control change cannot unlock the controls.
+    Failed or slow refreshes retain the last sample with its explicit age.
+    """
+    def __init__(self, read, *, fresh_for=2.5, max_age=6):
+        self.read=read
+        self.fresh_for=fresh_for
+        self.max_age=max_age
+        self.lock=Lock()
+        self.pending=None
+        self.sample=None
+        self.generation=0
+        self.closed=False
+
+    def invalidate(self):
+        with self.lock:
+            self.generation+=1
+            self.sample=None
+
+    def close(self):
+        with self.lock:
+            self.closed=True
+            self.sample=None
+
+    def _refresh(self, event, generation, began):
+        try:
+            data=self.read()
+            with self.lock:
+                if generation==self.generation and not self.closed:
+                    self.sample=(began,data,time.monotonic())
+        except (sqlite3.Error, ValueError, RuntimeError, OSError) as error:
+            # No stale snapshot is relabelled as fresh on failure. Do not write
+            # to the scientific ledger or leak connection credentials.
+            print("ATHENA status refresh deferred · "+type(error).__name__,file=sys.stderr,flush=True)
+        finally:
+            with self.lock:
+                self.pending=None
+                event.set()
+
+    def get(self):
+        with self.lock:
+            if self.closed:
+                return None
+            now=time.monotonic()
+            if self.sample and now-self.sample[2]<self.fresh_for and now-self.sample[0]<self.max_age:
+                return dict(self.sample[1],snapshot_age_seconds=now-self.sample[0],snapshot_stale=False)
+            if self.pending is None:
+                self.pending=Event()
+                try:
+                    Thread(target=self._refresh,args=(self.pending,self.generation,now),
+                           name="athena-read-snapshot",daemon=True).start()
+                except RuntimeError:
+                    self.pending=None
+                    raise
+            pending=self.pending
+            previous=self.sample
+        # Bound HTTP wait independently of a database or filesystem stall.
+        pending.wait(1.5)
+        with self.lock:
+            if self.sample is None:
+                return None
+            age=time.monotonic()-self.sample[0]
+            return dict(self.sample[1],snapshot_age_seconds=age,
+                        snapshot_stale=age>=self.max_age or self.sample is previous or not pending.is_set())
 
 
 def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=None):
@@ -84,6 +154,41 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
     intelligence_html = intelligence_html.replace("/*REPORT_STYLE*/", css).replace("<!-- NETWORK -->", banner).replace("__TOKEN__",token).encode()
     controls = Lock()
     flow_index = DiscoveryIndex()
+
+    def read_status():
+        motion=flow_events.snapshot(base)
+        scheduler=study_scheduler() if study_scheduler else None
+        with closing(ledger.connect(base,read_only=True,timeout=.25,statement_timeout=4)) as db:
+            db.execute("BEGIN")
+            status=ledger.status(db,base)
+            status["instance"]=instance
+            status["motion"]=motion
+            if scheduler:
+                status["services"]={}
+                for name in ("engineer","qualifier","deep_diver","child"):
+                    process=getattr(scheduler,name,None)
+                    status["services"][name]=process is not None and process.poll() is None
+            if status["research"]:
+                hold=_study_hold(base,scheduler,status["mode"])
+                if hold:
+                    status["research"]["hold"]=hold
+            return status
+
+    native_status=StatusSnapshot(read_status)
+
+    def read_report(route):
+        with closing(ledger.connect(base,read_only=True,timeout=.25,statement_timeout=8)) as db:
+            db.execute("BEGIN")
+            if route=="/api/history":
+                from .history import report
+                return report(db,flow_index=flow_index)
+            from . import rules
+            return rules.report(db,base)
+
+    # History and rules are independently refreshed, never on the status
+    # worker; multiple open tabs cannot multiply corpus-scale scans.
+    native_reports={route:StatusSnapshot(lambda route=route:read_report(route),
+                    fresh_for=30,max_age=90) for route in ("/api/history","/api/rules")}
 
     class Dashboard(BaseHTTPRequestHandler):
         timeout = 10
@@ -210,34 +315,27 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
             if self.path == "/rules":
                 self.headers_for(200, "text/html", len(rules_html))
                 return self.wfile.write(rules_html)
-            if self.path in ("/api/status", "/api/history", "/api/rules"):
+            if self.path == "/api/status":
+                from . import backend
                 try:
-                    if self.path == "/api/status":
-                        motion = flow_events.snapshot(base)
-                        scheduler = study_scheduler() if study_scheduler else None
-                    with closing(ledger.connect(base)) as db:
-                        db.execute("BEGIN")
-                        if self.path == "/api/history":
-                            from .history import report
-                            status = report(db, flow_index=flow_index)
-                        elif self.path == "/api/rules":
-                            from . import rules
-                            status = rules.report(db, base)
-                        else:
-                            status = ledger.status(db, base)
-                            status["instance"] = instance
-                            status["motion"] = motion
-                            if scheduler:
-                                status["services"] = {}
-                                for name in ("engineer", "qualifier", "deep_diver", "child"):
-                                    process = getattr(scheduler, name, None)
-                                    status["services"][name] = process is not None and process.poll() is None
-                            if status["research"]:
-                                hold = _study_hold(base, scheduler)
-                                if hold:
-                                    status["research"]["hold"] = hold
+                    if backend.name(base)=="postgresql":
+                        status=native_status.get()
+                        if status is None:
+                            return self.reply(503,error="Status snapshot being refreshed")
+                    else:
+                        status=read_status()
+                    return self.reply(200,**status)
+                except (sqlite3.Error,ValueError,RuntimeError,OSError):
+                    return self.reply(503,error="Director status unavailable")
+            if self.path in ("/api/history", "/api/rules"):
+                from . import backend
+                try:
+                    status=(native_reports[self.path].get() if backend.name(base)=="postgresql"
+                            else read_report(self.path))
+                    if status is None:
+                        return self.reply(503,error="Report snapshot being refreshed")
                     return self.reply(200, **status)
-                except (sqlite3.Error, ValueError, RuntimeError):
+                except (sqlite3.Error, ValueError, RuntimeError,OSError):
                     return self.reply(503, error="Director status unavailable")
             match = LIBRARY.fullmatch(self.path)
             if not match:
@@ -287,6 +385,7 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
             try:
                 with closing(ledger.connect(base)) as db:
                     ledger.control(db, change, dashboard=True)
+                native_status.invalidate()
                 # Do not confuse a successful durable mode change with a
                 # failure to start a separate director.
                 if change.get("mode") == "running":
@@ -312,6 +411,12 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
             self.reply(code, **payload)
 
     class Server(ThreadingHTTPServer):
+        def server_close(self):
+            native_status.close()
+            for report in native_reports.values():
+                report.close()
+            super().server_close()
+
         def handle_error(self, request, client_address):
             error = sys.exc_info()[1]
             if isinstance(error, (BrokenPipeError, ConnectionResetError, ConnectionAbortedError)):

@@ -254,6 +254,15 @@ def _run(base, tree, revision, stop=None):
         raise ValueError("META revision changed")
     old = _load(base)
     payload = {key:old[key] for key in ("meta","tracked","decisions","institutional") if key in old}
+    from . import backend
+    limit=120
+    if backend.name(base)=="postgresql":
+        # Large historical packet scans are intentionally isolated and low
+        # priority. Use a bounded size-derived time allowance, retaining the
+        # worker's address-space limit and rapid stop polling.
+        with closing(readonly(base)) as db:
+            mib=db.database_size()
+        limit=min(1800,max(120,120+mib*.5))
     start = time.monotonic()
     # Drain both pipes without making a managed update wait for a corpus pass.
     with subprocess.Popen([sys.executable,"-I","-B","-S",str(WORKER),str(base.absolute())],
@@ -269,8 +278,8 @@ def _run(base, tree, revision, stop=None):
                     break
                 except subprocess.TimeoutExpired:
                     message = None
-                    if time.monotonic()-start >= 120:
-                        raise
+                    if time.monotonic()-start >= limit:
+                        raise TimeoutError(f"META analysis exceeded its {limit:.0f}s corpus budget")
         finally:
             if process.poll() is None:
                 process.kill()

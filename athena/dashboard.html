@@ -1114,8 +1114,15 @@ async function poll() {
     }
     render(next);
     data = next;
-    offline = false;
-    put($("stale"),"");
+    offline = Boolean(next.snapshot_stale);
+    if (offline) {
+      $("researchFlow").classList.add("stale");
+      researchCycle.freeze();
+      put($("flowState"),"Refreshing · last snapshot");
+      $("sync").className = "sync offline";
+      put($("refresh"),"Refreshing");
+      put($("stale"),"Last status snapshot is "+Math.round(next.snapshot_age_seconds)+"s old. Controls are locked until a fresh snapshot arrives.");
+    } else put($("stale"),"");
   } catch {
     if (started !== generation) return;
     offline = true;
@@ -1315,7 +1322,10 @@ function showHistory() {
     return row;
   }));
 }
+let historyPolling = false;
 async function pollHistory() {
+  if (historyPolling || document.hidden) return;
+  historyPolling = true;
   try {
     const response = await fetch("/api/history",{cache:"no-store",signal:AbortSignal.timeout(8500)});
     if (!response.ok) throw new Error();
@@ -1331,11 +1341,11 @@ async function pollHistory() {
     archive = next;
     showHistory();
     put($("since"),next.started == null ? "All time" : "Since "+utc(next.started)+" UTC");
-    put($("historyNotice"),"");
+    put($("historyNotice"),next.snapshot_stale ? "History is out of date ("+Math.round(next.snapshot_age_seconds)+"s). Refreshing…" : "");
     $("historyData").hidden = false;
   } catch {
     put($("historyNotice"),archive ? "History is out of date. Retrying…" : "History unavailable. Retrying…");
-  }
+  } finally { historyPolling = false; }
 }
 $("pastLab").onchange = $("measure").onchange = showHistory;
 pollHistory();
