@@ -257,13 +257,15 @@ class Research(ExitStack):
             db.admission_seconds=.15
             discovery_frontier.refill(db,slots,pins,history=False)
 
-    def learn_history(self):
+    def learn_history(self, learning_budget=16):
         from . import ledger
         with closing(ledger.connect(self.base,timeout=.15)) as db:
             db.admission_seconds=.15
             discovery_frontier.history_step(db)
+        from . import knowledge_learning
+        knowledge_learning.step(self.base,learning_budget)
 
-    def history_tick(self,pool,mode,running):
+    def history_tick(self,pool,mode,running,slots=64,debt=0):
         if self.refill_task is not None and self.refill_task.done():
             task,self.refill_task=self.refill_task,None
             try:
@@ -281,7 +283,8 @@ class Research(ExitStack):
                 or time.monotonic()<self.next_history):
             return
         self.next_history=time.monotonic()+5
-        self.history_task=pool.submit(self.learn_history)
+        from . import knowledge_learning
+        self.history_task=pool.submit(self.learn_history,knowledge_learning.budget(slots,sum(j.get("cost",1) for j in running.values()),debt))
 
     @instrument.measured("Research admission")
     def fill(self, db, workers, running, slots, *, share=False):

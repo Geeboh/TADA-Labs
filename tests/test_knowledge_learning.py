@@ -1,0 +1,96 @@
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import json
+import time
+import unittest
+from athena import knowledge_learning as k, ledger, discovery as d, discovery_frontier as f, work_queue as q
+
+
+class KnowledgeLearning(unittest.TestCase):
+    def setUp(self):
+        self.base=Path(self.enterContext(TemporaryDirectory()))
+        self.db=self.enterContext(closing(ledger.initialize(self.base)))
+        ledger.control(self.db,{"mode":"running"})
+        q.seed(self.db)
+
+    def study(self,size,stress=0,done=True):
+        p=d.recipe("multichannel",size,stress,"Bs",[32,[]],[32,["delta"]])
+        with self.db:
+            self.assertTrue(f._add(self.db,p,"fixture",[]))
+            key=self.db.execute("SELECT job FROM discovery_questions WHERE signature=?",(f.signature(p),)).fetchone()[0]
+            if done:
+                self.finish(key,p,time.time()-1)
+        return key,p
+
+    def finish(self,key,p,start):
+        a,b=d.measure(p,"A")[0],d.measure(p,"B")[0]
+        with self.db:
+            self.db.execute("UPDATE research_jobs SET state='done',report=?,started=?,finished=? WHERE id=?",("fixture-"+key,start,start+1,key))
+            self.db.execute("INSERT INTO discovery_measurements VALUES(?,?,?,?)",(key,"fixture-"+key,json.dumps(a),json.dumps(b)))
+            f.record_merit(self.db,dict(id=key,params=p,report="fixture-"+key,revision="fixture",topic=d.TOPIC),a,b)
+
+    def cycle(self):
+        old=k.load(self.base)["cycles"]
+        for _ in range(100):
+            k.step(self.base,64)
+            if k.load(self.base)["cycles"]>old:
+                return
+        self.fail("scan did not complete")
+
+    def test_reconcile_replay_forecast_and_pause(self):
+        for stress in range(8):
+            self.study(256,stress)
+        key,p=self.study(512,done=False)
+        self.cycle()
+        state=k.load(self.base)
+        self.assertEqual(state["previous"]["counts"]["study_replayed"],8)
+        self.assertEqual(len(k.dashboard(self.base)["departments"]),12)
+        self.assertIn(key,state["forecasts"])
+        forecast=state["forecasts"][key]
+        self.finish(key,p,forecast["at"]+1)
+        k.step(self.base,64)
+        self.assertEqual(k.dashboard(self.base)["forecast"]["n"],1)
+        # Corrupt a measurement and ensure it is excluded from next census.
+        with self.db:
+            self.db.execute("UPDATE discovery_measurements SET control='{}' WHERE job=?",(key,))
+        self.cycle()
+        self.assertEqual(k.dashboard(self.base)["counts"]["study_unrecoverable"],1)
+        ledger.control(self.db,{"mode":"paused"})
+        previous=k.load(self.base)
+        k.step(self.base,64)
+        self.assertEqual(k.load(self.base),previous)
+
+    def test_budget_and_backlog(self):
+        self.assertGreater(k.budget(64,0,0),k.budget(64,64,0))
+        self.assertEqual(k.budget(64,0,100),16)
+        self.assertLessEqual(k.budget(100000,0,0),512)
+
+    def test_stale_prediction_cannot_be_counted(self):
+        key,p=self.study(256,done=False)
+        state=k.load(self.base)
+        state["forecasts"][key]=dict(at=time.time(),p=.9,recipe_digest=d.digest(p))
+        self.finish(key,p,time.time()-10)
+        k.forecasts(self.db,state)
+        self.assertEqual(state["scores"],{"excluded":1})
+
+    def test_changed_objective_excluded_even_with_same_condition(self):
+        key,p=self.study(256,done=False)
+        state=k.load(self.base)
+        state["forecasts"][key]=dict(at=time.time()-10,p=.9,recipe_digest=d.digest(p))
+        changed=dict(p,objective="touched")
+        self.assertEqual(f.signature(p),f.signature(changed))
+        with self.db:
+            self.db.execute("UPDATE research_jobs SET recipe=? WHERE id=?",(json.dumps(changed),key))
+        self.finish(key,changed,time.time()-1)
+        k.forecasts(self.db,state)
+        self.assertEqual(state["scores"],{"excluded":1})
+
+    def test_nomination_respects_pause_and_deduplication(self):
+        key,p=self.study(256)
+        source=dict(id=key,report="fixture-"+key)
+        target=dict(p,stress=7)
+        self.assertTrue(k.nominate(self.db,target,source,"test"))
+        self.assertFalse(k.nominate(self.db,target,source,"test"))
+        ledger.control(self.db,{"mode":"paused"})
+        self.assertFalse(k.nominate(self.db,dict(p,stress=6),source,"test"))

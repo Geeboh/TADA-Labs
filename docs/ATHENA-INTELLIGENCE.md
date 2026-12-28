@@ -85,3 +85,46 @@ qualification locks, or independent-review authority. An unexplained
 30-second low-occupancy episode can generate one operational incident for the
 existing Engineering path. Explicit timing and resource holds remain visible
 without being treated as software failures.
+
+## Scientific learning and knowledge synthesis
+
+The META screen distinguishes actual measured learning from the volume of
+experiments. The existing director's history maintenance task advances a
+bounded, restartable rolling census of trials, managed studies, and transfer
+links, even when the research queue is full. Its budget scales with unused
+slots and retreats under durable receipt or scientific derivation debt; timing isolation and pause
+remain authoritative. It adds no independent worker pool or slot entitlement.
+
+| Department | Initial executable learning mechanism |
+| --- | --- |
+| Retrospective intelligence | Keyset reconciliation across retained ledger rows, including failures, missing evidence and changed historical review states. |
+| Counterfactual analysis | Independently replay matched synthetic arms, including secondary objectives rather than assuming that one cost improvement improves another. |
+| Negative knowledge | Count authenticated non-rejected negative outcomes and expose adverse structural directions and tradeoffs. |
+| Mathematical synthesis | Verify the exact lost-frame/block-size relationship under the declared single-frame erasure model; existing extraction lab continues its independent relationship search. |
+| Cross-domain intelligence | Compare the same canonical structural pair and objective across synthetic workload families. |
+| Contradiction resolution | Record both measured directions, ties and representative source IDs; nominate bounded stress challenges. |
+| Emergent discovery | Screen repeated substantial effects and test another condition or family via the existing deduplicated discovery frontier. |
+| Knowledge compression | Retain bounded summaries and traceable examples; do not replace raw evidence. |
+| Predictive intelligence | Freeze forecasts on unstarted queued comparisons using a completed earlier census; replay future outcomes and compare Brier loss against chance. |
+| Research economics | Measure maintenance time separately from experiment volume; compute saved/energy saved are not inferred. |
+| Knowledge transfer | Reconcile existing cross-lab transfer links and completion/acceptance; nominate cross-family hypothesis tests, not automatic external deployments. |
+| Meta-learning | Report coverage and prospective forecast skill; the existing independently qualified META A/B policy remains the authority for scheduler changes. |
+
+Counts are from the last completed rolling pass (or explicitly partial first
+pass). This is not a database-wide instantaneous snapshot. Retrospective
+digests are not independent acceptance. Non-discovery study receipts are
+inventoried by report reference, not re-executed by this census. Structural
+groups use previously deduplicated condition IDs and remeasure each selected
+pair, with a bounded 512-group rotating hash-priority sample; omitted metric/group observations are counted. Canonical positive direction means the second displayed arm costs less.
+Forecasts with late starts, changed recipes or missing evidence are excluded,
+ties reported separately. The 32-observation and better-than-chance threshold
+is only an advisory screen, not a causal efficiency or production claim.
+Longer-term independent prospective testing and comparison against stronger
+baselines are still necessary. The cache is rebuildable and not a source of
+approval, historical decisions, or public findings. No cross-repository
+deployment is authorised by STD-KTR-01 transfer suggestions.
+
+The public reviewed edition counts accepted trial records, not discoveries.
+The separate preliminary structural studies edition contains bounded replayed
+examples, while the live library also shows local, not-yet-accepted structural
+findings. Interpret distinct objective and block-size comparisons separately.

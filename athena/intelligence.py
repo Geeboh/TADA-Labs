@@ -214,7 +214,7 @@ def _store(base, sample, departments, events, scan):
 
 
 def dashboard(base):
-    from . import engineering, qualification_study, research_department
+    from . import engineering, qualification_study, research_department, knowledge_learning
     saved = _load(base)
     with closing(readonly(base)) as db:
         health = _health(db,base)
@@ -237,7 +237,7 @@ def dashboard(base):
                             "Awaiting heartbeat" if stale else sample.get("status", "Starting"))
     return dict(generated=saved.get("generated"),history=saved.get("history",{}),meta=saved.get("meta",{}),
                 experiment=saved.get("experiment",{}),institutional=saved.get("institutional",{}).get("inventory",{}),
-                productivity=saved.get("productivity",{}),health=health,telemetry=data,engineering=engineering.dashboard(base),
+                productivity=saved.get("productivity",{}),learning=knowledge_learning.dashboard(base),health=health,telemetry=data,engineering=engineering.dashboard(base),
                 qualification=qualification_study.dashboard(base),research_department=research_department.dashboard(base,saved.get("institutional",{}).get("pins")))
 
 

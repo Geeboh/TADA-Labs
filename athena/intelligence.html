@@ -525,6 +525,16 @@ function abView(root){
     panel("Recent assignments",table("Recent A/B assignments",["Time","Arm","Lab","Trial","Strategy","Result"],(telemetry.admissions||[]).map(r=>[stamp(r.time),r.arm,r.lab,["Reversal","No reversal"].includes(r.outcome)?trial(r.trial):r.trial,r.kind,r.outcome]))));
 }
 function metaView(root){
+  const learning=data.learning||{}, f=learning.forecast||{}, c=learning.counts||{};
+  root.append(panel("Scientific learning and knowledge synthesis",
+    note(learning.error||learning.boundary||"Awaiting first bounded historical scan."),
+    note("Coverage: "+(learning.complete?"last completed rolling pass":"partial first pass")+" · scanning "+(learning.source||"—")+" · "+num(learning.progress?.cursor)+" / "+num(learning.progress?.upper)),
+    metrics([["Digest-checked trials",num(c.trial_digest_checked)],["Replayed structural studies",num(c.study_replayed)],["Unrecoverable trials",num(c.trial_unrecoverable)],["Ungrouped metric observations",num(c.ungrouped)],["New challenge leads",num(learning.nominated)],["Forecasts settled",num(f.n)],["Forecast Brier",num(f.brier,4)],["Chance baseline Brier",num(f.baseline,4)],["Forecast accuracy",pct(f.accuracy)]]),
+    note(f.qualified?"Advisory forecast criterion met; independent live scheduling qualification remains required.":"Predictive qualification pending (32 settled forecasts and lower loss than chance required)."),
+    table("Learning departments",["Department","Measured value","Definition"],(learning.departments||[]).map(r=>[r[0],num(r[1]),r[2]]),[2]),
+    table("Contradictions and boundaries",["Group","Canonical + direction","Canonical − direction","Ties","Examples"],(learning.contradictions||[]).map(g=>[g.label,num(g.wins),num(g.losses),num(g.ties),Object.values(g.examples||{}).join(", ")]),[0,4]),
+    table("Candidate generalisations",["Group","Replayed comparisons","Tradeoffs","Examples"],(learning.candidates||[]).map(g=>[g.label,num(g.n),num(g.tradeoffs),Object.values(g.examples||{}).join(", ")]),[0,3])));
+
   const reviews=data.health?.meta_review || {};
   root.append(panel("Autonomous trial review",
     note("Independent verification is limited to recorded synthetic evidence. Escalations and publication decisions retain independent human authority."),

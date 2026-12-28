@@ -155,9 +155,11 @@ def _studies(files, cards, studies, *, public):
             raise ValueError("Invalid study discovery page")
         metric=escape(explain.METRICS[finding["objective"]][1])
         headline=f'{finding["mean_directional_effect"]:.0%} directional effect'
+        sample=finding["samples"][0]
+        blocks=escape(f'{sample["a"][0]} B vs {sample["b"][0]} B blocks (representative)')
         cards.insert(0,f'<a class="card" href="{link}"><div class="tag">Preliminary synthetic study</div>'
             f'<h2>{title}</h2><div class="stat">{headline}</div>'
-            f'<p>{finding["n"]} distinct conditions · {metric}</p><span class="open">See measured evidence →</span></a>')
+            f'<p>{finding["n"]} distinct conditions · {metric}<br>{blocks}</p><span class="open">See measured evidence →</span></a>')
         rows=[]
         for sample in finding["samples"]:
             a,b=sample["control"],sample["candidate"]
