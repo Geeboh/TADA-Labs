@@ -62,7 +62,20 @@ def check_origin(root):
         raise ValueError("Run inside the Geeboh/TADA-Labs checkout")
 
 
+def runtime_python(state,version,*,storage=None):
+    """Select the candidate's own qualified dependency contract, not the caller's."""
+    module=version/"athena"/"environment.py"
+    if not module.is_file():
+        return sys.executable
+    import runpy
+    environment=runpy.run_path(str(module))
+    if storage is None:
+        storage=(state/"ledger-backend.json").exists() or (state/"ledger-backend.json").is_symlink()
+    return str(environment["ensure"](state,storage)/"bin/python")
+
+
 def qualify_stage(root, versions, stage, checks):
+    interpreter=runtime_python(versions.parent,stage,storage=False)
     environment = dict(ENV, TMPDIR=str(stage))
     for key in ("ATHENA_QUALIFICATION_REPORT", "ATHENA_QUALIFICATION_HISTORY"):
         environment.pop(key, None)
@@ -87,7 +100,7 @@ def qualify_stage(root, versions, stage, checks):
             print("Qualification history unavailable",type(exc).__name__,flush=True)
         environment.setdefault("ATHENA_QUALIFICATION_TMPFS","auto")
     if history is None:
-        subprocess.run([sys.executable,"-B","-S","-m",*checks],cwd=stage,env=environment,
+        subprocess.run([interpreter,"-B","-S","-m",*checks],cwd=stage,env=environment,
                        check=True,timeout=1800)
         return
     # The runner writes outside the immutable staged revision. A failed check
@@ -95,7 +108,7 @@ def qualify_stage(root, versions, stage, checks):
     try:
         scratch = tempfile.TemporaryDirectory(dir=history)
     except OSError:
-        subprocess.run([sys.executable,"-B","-S","-m",*checks],cwd=stage,env=environment,
+        subprocess.run([interpreter,"-B","-S","-m",*checks],cwd=stage,env=environment,
                        check=True,timeout=1800)
         return
     with scratch as run:
@@ -103,7 +116,7 @@ def qualify_stage(root, versions, stage, checks):
         environment["ATHENA_QUALIFICATION_REPORT"] = str(report)
         started = time.time()
         try:
-            subprocess.run([sys.executable,"-B","-S","-m",*checks],cwd=stage,env=environment,
+            subprocess.run([interpreter,"-B","-S","-m",*checks],cwd=stage,env=environment,
                            check=True,timeout=1800)
         finally:
             try:
@@ -174,6 +187,8 @@ def compatible(state, target):
     if marker.exists() or marker.is_symlink():
         if not (target.parent/"athena"/"operational_storage.py").is_file():
             raise ValueError("Refusing a SQLite-only runtime while PostgreSQL is authoritative")
+        if not (target.parent/"athena"/"environment.py").is_file() and not (state/"storage-driver").is_dir():
+            raise ValueError("Previous runtime lacks managed PostgreSQL dependencies; reverse-transfer storage before selecting it")
         # Candidate doctor validates the native contract and actual evidence.
         return
     db_path = state / "director.db"
@@ -195,7 +210,7 @@ def compatible(state, target):
 
 def candidate_doctor(state, target, *, explicit_legacy=False):
     """Never run a legacy write-mode doctor against an active director."""
-    command = [sys.executable, "-B", "-S", "-m", "athena", "doctor"]
+    command = [runtime_python(state,target.parent), "-B", "-S", "-m", "athena", "doctor"]
     if not (state / "director.db").is_file() and not (state/"ledger-backend.json").exists():
         subprocess.run(command, cwd=target.parent, check=True, timeout=600)
         return
@@ -337,7 +352,7 @@ def launch(version, state, address, *, supervised=False):
         raise ValueError("Linked log file")
     with log.open("ab") as out:
         offset = out.tell()
-        command = [sys.executable, "-B", "-S", "-m", "athena", "dashboard", "--start", "--managed",
+        command = [runtime_python(state,version), "-B", "-S", "-m", "athena", "dashboard", "--start", "--managed",
                    "--port", str(DASHBOARD_PORT)]
         if supervised:
             command.append("--handover")
@@ -345,7 +360,8 @@ def launch(version, state, address, *, supervised=False):
             command.extend(["--lan", address])
         child = subprocess.Popen(command,
                                  cwd=version, start_new_session=True, stdin=subprocess.DEVNULL,
-                                 stdout=out, stderr=out)
+                                 stdout=out, stderr=out,
+                                 env={k:v for k,v in os.environ.items() if k!="ATHENA_POSTGRES_DSN"})
     try:
         deadline = time.monotonic() + (SUPERVISED_STARTUP_TIMEOUT if supervised else STARTUP_TIMEOUT)
         with log.open("rb") as stream:
@@ -498,8 +514,9 @@ def main(args):
         print(HERE.name if installed else git(cwd,"rev-parse","HEAD"))
         return
     if cmd not in ("install", "update", "uninstall", "rollback", "launch", "shutdown"):
+        interpreter=runtime_python(state,cwd,storage=False if args[:2]==["storage","setup"] else None)
         os.chdir(cwd)
-        os.execv(sys.executable, [sys.executable, "-B", "-S", "-m", "athena", *args])
+        os.execv(interpreter, [interpreter, "-B", "-S", "-m", "athena", *args])
     parser = argparse.ArgumentParser(prog="athena " + cmd)
     if cmd in ("install", "update"):
         parser.add_argument("--start", action="store_true")

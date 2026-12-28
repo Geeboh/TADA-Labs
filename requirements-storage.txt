@@ -1,3 +1,4 @@
-# Optional staged migration / isolated analytics and qualification only.
+# Pinned PostgreSQL/DuckDB storage qualification and managed environment contract.
 psycopg[binary]==3.2.10
 duckdb==1.4.3
+typing_extensions==4.15.0

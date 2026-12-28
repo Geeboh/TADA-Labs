@@ -23,9 +23,9 @@ def drained(base, db):
     return backend.verify_archive(base,db)
 
 
-def migrate(base,dsn,*,backup_confirmed=False):
-    if not backup_confirmed: raise ValueError("A verified backup of the full ATHENA runtime is required")
-    if not dsn: raise ValueError("Set ATHENA_POSTGRES_DSN privately")
+def migrate(base,dsn,*,backup_confirmed=False,prepare=None):
+    if not backup_confirmed and prepare is None: raise ValueError("A verified backup of the full ATHENA runtime is required")
+    if not dsn and prepare is None: raise ValueError("Set ATHENA_POSTGRES_DSN privately")
     base=Path(base)
     backend.driver(base)
     with (workspace.exclusive(base,"installation"),workspace.exclusive(base,"dashboard"),
@@ -50,6 +50,9 @@ def migrate(base,dsn,*,backup_confirmed=False):
         source=storage_transition.snapshot_locked(base)
         with closing(storage_transition.read_only(source,immutable=True)) as db:
             archived=drained(base,db)
+        if prepare is not None:
+            dsn=prepare()
+        if not dsn: raise ValueError("Missing PostgreSQL connection configuration")
         schema="athena_native_"+uuid4().hex
         manifest=postgres_ledger.migrate(source,dsn,schema)
         identity=uuid4().hex

@@ -198,3 +198,49 @@ fixture, three mixed 64-slot waves, real independent verification and ABBA
 measurements, concurrent non-conflicting writers, the elastic director
 regression, checkpoint, interrupted reverse cutover and post-migration receipt
 preservation. It does not provision or benchmark the owner's live server.
+
+### STD-LCM-01 managed setup (recommended)
+
+After the usual guarded update, select PostgreSQL explicitly:
+
+```sh
+athena update
+athena storage setup --start
+```
+
+If the older launcher has an active dashboard, stop and drain it before the
+first update (or update with `--start`, then use the setup command). Setup
+stops admission, drains the dashboard, runs the read-only doctor, builds
+ATHENA's private pinned virtual environment, verifies a complete offline
+runtime tar archive, provisions a unique database/role and transfers the
+ledger. The backup is retained under `.runtime/athena-backups/` with mode
+0600. This is a local recovery copy, not an independent off-device backup.
+Keep an additional independent copy for disk failure protection.
+
+The environment generations are under
+`.runtime/athena/environments/<contract>-<generation>/.venv`. Default SQLite
+uses a minimal environment; PostgreSQL adds pinned psycopg, binary driver,
+DuckDB and typing-extensions. Qualification and activation do not modify the
+system Python or an existing environment. An optional owner-controlled
+`ATHENA_WHEELHOUSE` directory permits a network-free installation of the same
+pins. The old manually installed `storage-driver` is neither deleted nor
+overwritten. It remains an explicit compatibility path for legacy runtimes.
+Uninstall retains research, databases, backups and environment generations.
+
+Automatic local service provisioning supports root on Debian/Ubuntu with
+PostgreSQL 16+ accessible through the distribution's default local socket and
+TCP 127.0.0.1:5432. It installs the missing distribution PostgreSQL package,
+starts the service if necessary, generates a dedicated role/database and
+private credentials (only a SCRAM verifier is sent in role creation SQL); it never modifies existing database objects, authentication
+rules or shared service settings. If the distribution offers an older
+PostgreSQL release, setup refuses migration. For an existing or remote
+PostgreSQL 16+ server, supply `ATHENA_POSTGRES_DSN` privately and run the same
+setup command; no OS provisioning is then performed.
+
+If setup fails before the transfer, SQLite remains authoritative and no
+research is deleted. Repeat setup once the reported blocker is resolved;
+generated credentials and completed database provisioning are reused.
+A prepared migration is resumed by the same command; a prepared rollback
+must be completed first. The command intentionally does not silently switch
+engines or start an unverified ledger. Reverse transfer remains
+`athena storage rollback --backup-confirmed`.
