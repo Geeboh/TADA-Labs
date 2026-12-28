@@ -243,3 +243,52 @@ const showRegister=vm.runInNewContext(part+"\nrepresentationView",{
 const withRegister=[];
 showRegister({append:item=>withRegister.push(item)});
 assert.equal(withRegister[1].content.at(-1).map(row=>row[0]).join(","),"URO-32,URO-111");
+
+// Live graph is directly above the unified activity list and uses the same snapshot.
+assert.ok(html.indexOf('id="researchFlow"') < html.indexOf('id="studies"'));
+assert.ok(html.includes('showFlow(s);\n  showStudies(s);'));
+assert.ok(html.includes('prefers-reduced-motion:reduce'));
+const flowCode=html.match(/\/\* RESEARCH FLOW \*\/([\s\S]*?)\/\* END RESEARCH FLOW \*\//)[1];
+const {flowModel,showFlow}=vm.runInNewContext(studyCode+"\n"+flowCode+"\n({flowModel,showFlow})",{
+  node:(tag,text="",cls="")=>Object.assign(node(tag,text,cls),{style:{}}), $:id=>ui[id],
+  put:(element,text)=>{element.textContent=text;}
+});
+ui.researchFlow.classList={remove:()=>{}};
+const live={...snapshot,labs:snapshot.labs.map(l=>l.lab==="LAB-001"?{
+  ...l,running:[{...l.running[0],parent:"FRA-SOURCE",parent_lab:"FRA-01"}]
+}:l),research:{...snapshot.research, lanes:{
+  "FRA-01":{queued:3,running:45,done:17,failed:1},
+  "ATHENA-RESEARCH":{queued:1,running:1,done:0,failed:0}
+},active:[...snapshot.research.active.slice(0,45),{
+  id:"D-1",topic:"DISCOVERY",atlas:1,state:"running",step:3,total:4,cost:1,
+  sources:[{id:"T0",lab:"LAB-001"},{id:"T0",lab:"LAB-001"},{id:"R-1",topic:"BIT-02"}]
+}]}};
+const flow=flowModel(live);
+assert.equal(flow.rows.reduce((n,l)=>n+l.slots,0),48);
+assert.equal(flow.rows.reduce((n,l)=>n+l.running,0),47);
+assert.equal(flow.rows.reduce((n,l)=>n+l.queued,0),7);
+assert.equal(flow.rows.reduce((n,l)=>n+l.done,0),25);
+assert.equal(flow.rows.reduce((n,l)=>n+l.failed,0),2);
+assert.equal(flow.rows.find(l=>l.id==="FRA-01").jobs.length,45);
+assert.equal(flow.rows.find(l=>l.id==="ATHENA-RESEARCH").jobs[0].topic,"DISCOVERY");
+assert.equal(flow.links.length,3);
+assert.equal(flow.links.find(e=>e.from==="LAB-001" && e.target==="ATHENA-RESEARCH").running,1);
+showFlow(live);
+assert.match(ui.flowState.textContent,/48 \/ 48 slots/);
+assert.match(content(ui.flowLanes),/45 workers/);
+assert.match(content(ui.flowLinks),/FRA-01.*LAB-001.*1 running/);
+const prior=ui.flowLanes.children;
+showFlow(live);
+assert.equal(ui.flowLanes.children,prior,"identical flow snapshot should not rebuild the rows");
+const recovery=flowModel({...live,active:false});
+assert.equal(recovery.rows.reduce((n,l)=>n+l.running,0),0);
+assert.equal(recovery.rows.reduce((n,l)=>n+l.slots,0),0);
+assert.equal(recovery.rows.reduce((n,l)=>n+l.interrupted,0),47);
+assert.ok(recovery.links.every(e=>!e.running));
+showFlow({...live,active:false});
+assert.match(ui.flowState.textContent,/Recovery pending/);
+assert.match(content(ui.flowLanes),/recovering/);
+assert.ok(!ui.flowLinks.children.some(e=>e.className.includes(" live")));
+showFlow({...empty,active:false});
+assert.equal(ui.flowLanes.children.length,0);
+assert.match(ui.flowHint.textContent,/Study status unavailable/);

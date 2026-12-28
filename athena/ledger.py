@@ -397,10 +397,13 @@ def status(db, base):
             for key in ("queued", "done", "failed"):
                 info[key] = counts.get(key, 0)
             if info["queued"]:
-                candidate = db.execute("""SELECT id,hypothesis,reason,parent,attempts FROM trials
-                        WHERE lab=? AND state='queued' ORDER BY priority+bonus DESC,rowid LIMIT 1""",(lab,)).fetchone()
+                candidate = db.execute("""SELECT id,hypothesis,reason,parent,attempts,
+                        (SELECT lab FROM trials AS source WHERE source.id=trials.parent) AS parent_lab
+                        FROM trials WHERE lab=? AND state='queued' ORDER BY priority+bonus DESC,rowid LIMIT 1""",(lab,)).fetchone()
                 info["next"] = dict(candidate) if candidate else None
-            for row in db.execute("SELECT id,reason,started,hypothesis,parent,attempts,allocated AS weight FROM trials WHERE lab=? AND state='running'", (lab,)):
+            for row in db.execute("""SELECT id,reason,started,hypothesis,parent,attempts,allocated AS weight,
+                    (SELECT lab FROM trials AS source WHERE source.id=trials.parent) AS parent_lab
+                    FROM trials WHERE lab=? AND state='running'""", (lab,)):
                 info["running"].append(dict(row))
                 info["busy"] += 1
                 info["cost"] += row["weight"]
@@ -408,7 +411,9 @@ def status(db, base):
     response.update(dict(db.execute("SELECT review,count(*) FROM trials WHERE state='done' GROUP BY review")))
     response["events"] = [dict(x) for x in db.execute("SELECT * FROM events ORDER BY rowid DESC LIMIT 14")]
     response["recent"] = [dict(row, page="") for row in db.execute("""
-        SELECT id,lab,reason,review,parent,hypothesis,started,finished,json_extract(result,'$.question') AS question,json_extract(result,'$.finding') AS finding,
+        SELECT id,lab,reason,review,parent,hypothesis,started,finished,
+        (SELECT lab FROM trials AS source WHERE source.id=trials.parent) AS parent_lab,
+        json_extract(result,'$.question') AS question,json_extract(result,'$.finding') AS finding,
         json_extract(result,'$.outcome') AS outcome FROM trials WHERE state='done'
         ORDER BY finished DESC,id DESC LIMIT 12""")]
     marker = base / "library.selection"

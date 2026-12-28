@@ -41,6 +41,60 @@ button:disabled{cursor:default;opacity:.5}
 #stale,#feedback.warning{background:#fae8d6;border-color:var(--orange)}
 .section{margin:32px 0 12px;align-items:baseline}
 .section h2{margin:0}
+/* Live flow uses the same status snapshot as the activity table. */
+#researchFlow{margin:25px 0 0;border:1px solid var(--line);border-radius:12px;background:#fffefa;padding:18px 20px}
+#researchFlow h2{font-size:26px;margin:0}
+#flowState{font:13px var(--mono);color:var(--soft)}
+#researchFlow .flow-head{margin:13px 0 4px;font:600 11px var(--mono);color:var(--soft);text-transform:uppercase;letter-spacing:.04em}
+.flow-grid{display:grid;grid-template-columns:minmax(128px,1.12fr) minmax(66px,.65fr) minmax(160px,2fr) minmax(98px,.8fr);gap:14px;align-items:center}
+.flow-lane{padding:10px 0;border-top:1px solid var(--line);font-size:13px}
+.flow-lane strong{font-variant-numeric:tabular-nums}
+.flow-lane small{display:block;letter-spacing:0;text-transform:none;font:12px/1.4 system-ui;color:var(--soft)}
+.flow-lane .flow-name{font:600 13px var(--mono);display:block;overflow-wrap:anywhere}
+.flow-lane .flow-count{font-size:17px;font-weight:650;font-variant-numeric:tabular-nums}
+.flow-lane .flow-running{position:relative;border-left:3px solid var(--line);padding:3px 0 3px 12px;min-width:0}
+.flow-lane.busy .flow-running{border-color:var(--teal)}
+.flow-lane.busy .flow-name{color:var(--teal)}
+.flow-lane .flow-running .flow-count{color:var(--teal)}
+.flow-lane .flow-queue{min-width:0}
+.flow-lane .flow-output{border-left:1px dashed var(--line);padding-left:10px}
+.flow-lane .flow-queue .rail{height:5px;margin-top:3px}
+.flow-lane .flow-queue .rail i{background:#a4b8b1}
+.flow-jobs{display:flex;flex-wrap:wrap;gap:3px;margin:4px 0 2px}
+.flow-job{display:flex;align-items:center;gap:1px;height:10px;width:17px;border-radius:2px;background:#b4d6ca;overflow:hidden}
+.flow-job.trial{margin:0;padding:0;border:0;background:var(--teal)}
+.flow-job i{flex:1;height:100%;background:#dae6df}
+.flow-job i.complete{background:var(--teal)}
+.flow-job i.now{background:#b66a2c;animation:flow-arm 1.7s ease-in-out infinite alternate}
+@keyframes flow-arm{to{background:#e9af6c}}
+.flow-job.trial::after{content:"";width:6px;height:100%;background:#a9efd2;animation:flow-scan 1.8s ease-in-out infinite alternate}
+@keyframes flow-scan{from{transform:translateX(-6px)}to{transform:translateX(17px)}}
+#researchFlow.stale .flow-job.trial::after,#researchFlow.stale .flow-job i.now,#researchFlow.stale .flow-edge.live .flow-arrow::after{animation:none}
+#flowLinks{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:5px 14px;margin-top:7px}
+#flowTransfers{margin-top:9px;padding-top:10px;border-top:1px solid var(--line)}
+#flowTransfers h3{font:600 13px system-ui;letter-spacing:0;margin:0 0 4px}
+.flow-edge{display:grid;grid-template-columns:minmax(0,1fr) 23px minmax(0,1fr);align-items:center;gap:6px;border:1px solid var(--line);border-radius:6px;padding:7px 9px;font-size:12px}
+.flow-edge .from,.flow-edge .to{font-weight:600;overflow-wrap:anywhere}
+.flow-edge .to{text-align:right}
+.flow-edge small{grid-column:1/-1;font:12px system-ui;color:var(--soft);letter-spacing:0;text-transform:none}
+.flow-edge.live{border-color:#91b9a9}
+.flow-arrow{position:relative;color:var(--soft);text-align:center;font-size:18px}
+.flow-edge.live .flow-arrow{color:var(--teal)}
+.flow-edge.live .flow-arrow::after{content:"";position:absolute;top:3px;left:0;width:4px;height:4px;border-radius:50%;background:var(--teal);animation:flow-link 1.6s linear infinite}
+@keyframes flow-link{to{transform:translateX(19px)}}
+#flowHint,#flowTransferHint{font-size:12px;max-width:none;margin-top:6px}
+#flowIdle{margin-top:4px;padding:3px 0 0}
+#flowIdle summary{font-size:13px;min-height:28px}
+@media(prefers-reduced-motion:reduce){.flow-job.trial::after,.flow-job i.now,.flow-edge.live .flow-arrow::after{animation:none!important}}
+@media(max-width:720px){
+  #researchFlow{padding:13px}
+  .flow-grid{grid-template-columns:minmax(74px,.9fr) minmax(44px,.55fr) minmax(90px,1.4fr) minmax(57px,.7fr);gap:7px}
+  .flow-lane .flow-name{font-size:11px}
+  .flow-lane .flow-running,.flow-lane .flow-output{padding-left:6px}
+  .flow-lane small{font-size:11px}
+  .flow-lane .flow-count{font-size:15px}
+  .flow-job{width:12px;height:8px}
+}
 #studies{margin-top:25px}
 #studies h2{margin:0}
 #studies .sub{margin:0;max-width:none}
@@ -207,6 +261,7 @@ footer{color:var(--soft);font-size:14px}
 #history table{font-size:13px}
 #history th .muted{min-width:105px;max-width:120px}
 }
+@media(max-width:360px){.flow-grid{grid-template-columns:minmax(0,.95fr) minmax(0,.6fr) minmax(0,1.4fr) minmax(0,.75fr);gap:5px}.flow-lane .flow-count{font-size:13px}}
 @media(max-width:390px){.play .metrics{grid-template-columns:repeat(2,1fr)}.lab .settings{gap:8px}}
 </style>
 </head>
@@ -249,6 +304,18 @@ footer{color:var(--soft);font-size:14px}
 </form>
 </section>
 <p id="feedback" role="status"></p>
+<section id="researchFlow" aria-labelledby="flowHeading">
+<div class="row"><h2 id="flowHeading">Research flow</h2><span id="flowState">Connecting…</span></div>
+<div class="flow-grid flow-head" aria-hidden="true"><span>Lab / programme</span><span>Queued →</span><span>Running →</span><span>Results</span></div>
+<div id="flowLanes"></div>
+<details id="flowIdle" hidden><summary id="flowIdleLabel">Quiet programmes</summary><div id="flowIdleRows"></div></details>
+<p id="flowHint" class="muted">Waiting for the director snapshot.</p>
+<div id="flowTransfers">
+<h3>Cross-lab evidence flow</h3>
+<div id="flowLinks"></div>
+<p id="flowTransferHint" class="muted">Recorded handoffs will appear here.</p>
+</div>
+</section>
 <section id="studies" aria-labelledby="studyHeading">
 <div class="row">
 <h2 id="studyHeading">Research activity</h2>
@@ -599,6 +666,7 @@ function render(s) {
   put($("slotsUsed"),cost+" / "+s.slots);
   put($("workers"),totals.running);
   for (const id of ["queued","done","failed"]) put($(id),totals[id].toLocaleString());
+  showFlow(s);
   showStudies(s);
   $("meter").replaceChildren(...Array.from({length:s.slots},(_,i)=>node("i","",i<cost?"used":"")));
   syncForm($("limits"),{slots:s.slots,seconds:s.seconds});
@@ -809,6 +877,156 @@ function showStudies(s) {
   })[mode]);
 }
 /* END STUDY OVERVIEW */
+/* RESEARCH FLOW */
+function studyLane(job) {
+  if (job.topic==="DISCOVERY") return "ATHENA-RESEARCH";
+  if (isAtlas(job)) return "FRA-01";
+  return job.owner || "ATHENA-RESEARCH";
+}
+function flowModel(s) {
+  const research=s.research || {}, lanes=new Map(), work=activity(s);
+  const get=id=>{
+    if (!lanes.has(id)) lanes.set(id,{id,name:id==="ATHENA-RESEARCH"?"Technical & autonomous studies":"",
+      queued:0,running:0,slots:0,done:0,failed:0,interrupted:0,hold:"",jobs:[]});
+    return lanes.get(id);
+  };
+  for (const lab of s.labs) {
+    const lane=get(lab.lab);
+    lane.name=lab.name || "";
+    lane.queued=lab.queued || 0;
+    lane.running=s.active===false ? 0 : lab.busy || 0;
+    lane.interrupted=s.active===false ? lab.busy || 0 : 0;
+    lane.slots=s.active===false ? 0 : lab.cost || 0;
+    lane.done=lab.done || 0;
+    lane.failed=lab.failed || 0;
+    lane.hold=lab.blocked ? "Trial hold" : lab.mode==="paused" ? "Paused" : "";
+  }
+  // Full aggregates, not the 64-item queue or 32-item result preview.
+  for (const [id,counts] of Object.entries(research.lanes ||
+        (research.revision ? {"ATHENA-RESEARCH":research} : {}))) {
+    const lane=get(id), claims=counts.running || 0;
+    lane.queued+=counts.queued || 0;
+    lane.done+=counts.done || 0;
+    lane.failed+=counts.failed || 0;
+    if (s.active===false) lane.interrupted+=claims;
+    else {lane.running+=claims;lane.slots+=claims;}
+  }
+  const laneOf=j=>j.lab || (research.lanes ? studyLane(j) : "ATHENA-RESEARCH");
+  for (const job of work.active) get(laneOf(job)).jobs.push(job);
+  // Actual parent pointers and discovery evidence receipts only. Never
+  // infer a transfer from neighbouring labs or from changes in slot counts.
+  const byTopic=new Map((research.topics || []).map(j=>[j.topic,studyLane(j)]));
+  const edges=new Map();
+  const seen=new Set();
+  for (const job of [...work.active,...work.queue,...work.results]) {
+    if (!job.id) continue;
+    const target=laneOf(job);
+    const sources=[...(job.parent_lab && job.parent ? [{id:job.parent,lab:job.parent_lab}] : []),
+      ...(job.sources || [])];
+    for (const source of sources) {
+      const from=source.lab || byTopic.get(source.topic) ||
+        (source.topic==="DISCOVERY" ? "ATHENA-RESEARCH" : isAtlas(source) ? "FRA-01" : "");
+      if (!source.id || !from || from===target) continue;
+      const unique=JSON.stringify([source.id,job.id]);
+      if (seen.has(unique)) continue;
+      seen.add(unique);
+      const key=JSON.stringify([from,target]);
+      if (!edges.has(key)) edges.set(key,{from,target,running:0,queued:0,done:0,failed:0,interrupted:0,held:0,examples:[]});
+      const edge=edges.get(key);
+      const state=job.state==="queued" && job.held ? "held" : job.state;
+      if (!["queued","running","done","failed","interrupted","held"].includes(state)) continue;
+      edge[state]++;
+      if (edge.examples.length<3) edge.examples.push(source.id+" → "+job.id);
+    }
+  }
+  const rows=[...lanes.values()];
+  // Keep the registry stable within each group; active work always stays first.
+  const rank=l=>l.running ? 0 : l.interrupted ? 1 : l.queued ? 2 : 3;
+  rows.sort((a,b)=>rank(a)-rank(b));
+  const links=[...edges.values()].sort((a,b)=>b.running-a.running || b.queued-a.queued ||
+    b.held-a.held || b.interrupted-a.interrupted || b.done-a.done);
+  return {rows,links};
+}
+function flowLane(l,maxQueued) {
+  const row=node("div","","flow-grid flow-lane"+(l.running?" busy":""));
+  const label=node("div");
+  label.append(node("strong",l.id,"flow-name"));
+  if (l.name) label.append(node("small",l.name));
+  if (l.hold) label.append(node("small",l.hold,"warning"));
+  const queue=node("div","","flow-queue");
+  queue.append(node("div",l.queued.toLocaleString(),"flow-count"));
+  const bar=node("div","","rail"), fill=node("i");
+  fill.style.width=(maxQueued ? 100*l.queued/maxQueued : 0)+"%";
+  bar.setAttribute("aria-hidden","true");bar.append(fill);queue.append(bar);
+  const running=node("div","","flow-running");
+  running.append(node("div",l.running.toLocaleString()+" workers","flow-count"),
+    node("small",l.slots.toLocaleString()+" slots"+(l.interrupted?" · "+l.interrupted+" recovering":"")));
+  if (l.jobs.length) {
+    const cells=node("div","","flow-jobs");
+    cells.setAttribute("role","img");
+    const stages=[1,2,3,4].map(i=>l.jobs.filter(j=>j.total===4 && j.step===i).length)
+      .map((n,i)=>n?n+" at run "+(i+1)+" of 4":"").filter(Boolean);
+    const starting=l.jobs.filter(j=>j.total===4 && !j.step).length;
+    const trials=l.jobs.filter(j=>j.total!==4).length;
+    cells.setAttribute("aria-label",[trials?trials+" running trials":"",starting?starting+" comparisons starting":"",...stages].filter(Boolean).join(" · "));
+    for (const job of l.jobs) {
+      const matched=job.total===4;
+      const cell=node("span","","flow-job"+(matched?"":" trial"));
+      cell.title=[job.id,job.topic || job.hypothesis,matched?(job.step?"ABBA run "+job.step+" / 4":"Starting comparison"):"Running trial"].filter(Boolean).join(" · ");
+      if (matched) for (let i=1;i<=4;i++) cell.append(node("i","",i<job.step?"complete":i===job.step?"now":""));
+      cells.append(cell);
+    }
+    running.append(cells);
+  }
+  const output=node("div","","flow-output");
+  output.append(node("div",l.done.toLocaleString()+" done","flow-count"));
+  if (l.failed) output.append(node("small",l.failed.toLocaleString()+" failed","warning"));
+  row.append(label,queue,running,output);
+  row.setAttribute("aria-label",l.id+" · "+l.queued+" queued · "+l.running+" running · "+l.slots+" slots · "+l.done+" completed · "+l.failed+" failed"+(l.interrupted?" · "+l.interrupted+" interrupted":""));
+  return row;
+}
+function showFlow(s) {
+  const model=flowModel(s), totals=workTotals(s);
+  $("researchFlow").classList.remove("stale");
+  const director=s.active===false ? (totals.interrupted?"Recovery pending":"Director inactive") :
+    s.mode==="paused" ? (totals.running?"Paused · draining":"Paused") :
+    s.mode!=="running" ? (totals.running?"Stopping · draining":"Stopped") :
+    totals.running ? "Live · "+totals.slots+" / "+s.slots+" slots" : "No live workers";
+  put($("flowState"),director);
+  const quiet=l=>!l.queued && !l.running && !l.interrupted;
+  const visible=model.rows.filter(l=>!quiet(l)), idle=model.rows.filter(quiet);
+  const max=Math.max(0,...model.rows.map(l=>l.queued));
+  for (const [id,rows] of [["flowLanes",visible],["flowIdleRows",idle]]) {
+    const target=$(id), signature=JSON.stringify([max,rows]);
+    if (signature!==target.dataset.signature) {
+      target.dataset.signature=signature;
+      target.replaceChildren(...rows.map(l=>flowLane(l,max)));
+    }
+  }
+  $("flowIdle").hidden=!idle.length;
+  put($("flowIdleLabel"),"Quiet programmes ("+idle.length+")");
+  const notice=s.research?.revision ? "" : " · Study status unavailable";
+  put($("flowHint"),(visible.length? "Each block is one running claim; amber marks the current ABBA run. Counts include all queued work." :
+    "No current work reported. Quiet programmes retain their recorded totals.")+
+    (s.research?.hold && s.active ? " · Study admission: "+s.research.hold : "")+notice);
+  const target=$("flowLinks"), signature=JSON.stringify(model.links);
+  if (target.dataset.signature!==signature) {
+    target.dataset.signature=signature;
+    target.replaceChildren(...model.links.slice(0,8).map(edge=>{
+      const item=node("div","","flow-edge"+(edge.running?" live":""));
+      const arrow=node("span","→","flow-arrow");arrow.setAttribute("aria-hidden","true");
+      const states=["running","queued","held","done","failed","interrupted"].filter(k=>edge[k]).map(k=>edge[k]+" "+k);
+      item.append(node("span",edge.from,"from"),arrow,node("span",edge.target,"to"),node("small",states.join(" · ")));
+      item.title=edge.examples.join("\n");
+      return item;
+    }));
+  }
+  put($("flowTransferHint"),model.links.length ?
+    "Evidence links in active jobs and queue/result previews"+(model.links.length>8?" · Showing 8 of "+model.links.length+" routes":"")+". Moving dots mark running recipients." :
+    "No cross-lab evidence links in the current active jobs or queue/result previews.");
+}
+/* END RESEARCH FLOW */
+
 function filterActivity() {
   if (data) showStudies(data);
   $("studyGrid").scrollTop=0;
@@ -835,6 +1053,8 @@ async function poll() {
   } catch {
     if (started !== generation) return;
     offline = true;
+    $("researchFlow").classList.add("stale");
+    put($("flowState"),"Disconnected · last snapshot");
     $("sync").className = "sync offline";
     put($("refresh"),"Disconnected");
     put($("stale"),"Cannot reach ATHENA. Controls are locked while reconnecting. Displayed values may be stale.");

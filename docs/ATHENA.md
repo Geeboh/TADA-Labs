@@ -72,6 +72,8 @@ To start the interactive director, run `python3 -m athena dashboard --start` and
 
 ## Research activity
 
+Immediately above **Research activity**, **Research flow** visualises the live queue, running claims and recorded outcomes by lab or programme. Counts include the entire queue, not just the preview; one block represents one running claim (a worker can reserve multiple slots), and four-part blocks show the current ABBA comparison run, not estimated percent completion. Quiet programmes fold into a disclosure. The cross-lab arrows show recorded parent trials and discovery evidence receipts for active jobs and the queue/result previews; the moving marker identifies a running recipient, not an estimated transfer rate. Failed, held and interrupted targets are distinguished, and animation stops on disconnect or with reduced-motion enabled. The graph uses the existing two-second status snapshot and makes no extra requests.
+
 On the main dashboard, **Research activity** shows lab trials and managed studies together. The header combines overall lab counts with studies on the current build. **Peak** records the highest simultaneous slot use observed for that build. Several slots can belong to one worker.
 
 | View | What it shows |
