@@ -154,6 +154,16 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
             if route == "/athena":
                 self.headers_for(200, "text/html", len(intelligence_html))
                 return self.wfile.write(intelligence_html)
+            match_decision=re.fullmatch(r"/api/deep-dives/([0-9a-f]{24})/decision",route)
+            if match_decision:
+                from . import deep_dive
+                try:
+                    result=deep_dive.decision(base,match_decision[1])
+                except (OSError,ValueError,RuntimeError,KeyError,TypeError):
+                    return self.reply(503,error="Decision record unavailable")
+                if result is None:
+                    return self.reply(404,error="No retained decision record")
+                return self.reply(200,**result)
             match_dive=re.fullmatch(r"/api/deep-dives/([0-9a-f]{24})",route)
             if match_dive:
                 from . import deep_dive

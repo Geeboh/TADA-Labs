@@ -79,7 +79,7 @@ input[type=range]{display:block;width:100%;height:28px;margin:0;accent-color:var
 .dive-card .controls input,.dive-card .controls select{width:100%;min-width:0}
 .dive-card .actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .dive-card button{white-space:normal}
-.dive-report{white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto}
+.decision-brief,.decision-merit{border:1px solid var(--line);border-radius:8px;padding:14px;margin:12px 0}.decision-brief p,.decision-merit p{margin:7px 0}.decision-brief pre{font-size:12px}.dive-report{white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto}
 .kicker{font:normal 21px/1.3 Georgia,serif}
 @media(max-width:800px){.pair{grid-template-columns:minmax(0,1fr)}.panel{padding:16px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}#tabs{gap:0 16px}#tabs a{font-size:14px}.metrics>div{padding-left:10px}.controls{grid-template-columns:repeat(auto-fit,minmax(min(140px,100%),1fr))}}
 @media(max-width:450px){main{padding:0 12px 25px}.panel{padding:14px}.play{padding:14px}.legend{gap:2px 10px}#tabs{gap:0 13px}#tabs a{font-size:13px;padding:7px 0}.metrics>div{padding-left:7px}header{padding:14px 0}}
@@ -539,37 +539,104 @@ function metaView(root){
     panel("Scheduling experiments",note("Reservation policy version "+num(health.improvements?.version)),
       table("Scheduling studies",["Time","Trigger","Decision","Reason","Policy"],(health.improvements?.runs||[]).map(r=>[stamp(r.time),r.trigger,r.decision,r.reason,num(r.version)]),[1,3])));
 }
-const diveDrafts={},diveMessages={},divePending={},diveReports={};
-async function diveAction(item,action,draft){
-  if(divePending[item.id])return;
+const diveDrafts={},diveMessages={},divePending={},diveReports={},diveHistories={},diveSelected={};
+let diveBatch=false,diveBatchMessage="";
+function diveRows(d){return [...(d.active||[]),...(d.archive||[])]}
+function diveDraft(item){
+  const saved=diveDrafts[item.id];
+  if(saved?.revision===item.revision)return saved;
+  return {settings:{...item.settings},mode:item.mode,revision:item.revision};
+}
+function diveEligible(item){
+  const a=item.assessment;
+  return item.status==="Proposed" && !item.report_conflict && !!(a?.eligible&&Date.now()/1000-a.snapshot>=0&&Date.now()/1000-a.snapshot<=3600);
+}
+async function diveAction(item,action,draft,reason="",batch=false){
+  if(divePending[item.id]||diveBatch&&!batch)return false;
   divePending[item.id]=true;
   const payload={id:item.id,revision:item.revision,action};
   if(action==="save"||action==="approve"){payload.settings=draft.settings;payload.mode=draft.mode}
-  diveMessages[item.id]="Saving…";draw();
+  if(reason)payload.reason=reason;
+  diveMessages[item.id]="Saving…";if(!batch)draw();
   try{
     const response=await fetch("/api/deep-dives",{method:"POST",headers:{"Content-Type":"application/json","X-Athena":"__TOKEN__"},body:JSON.stringify(payload)});
     const result=await response.json();
     if(!response.ok)throw new Error(result.error||"Control unavailable");
-    delete diveDrafts[item.id];
+    delete diveDrafts[item.id];delete diveSelected[item.id];delete diveHistories[item.id];
     const d=data.research_department.deep_dives;
-    d.active=d.active.filter(r=>r.id!==item.id);
+    d.active=(d.active||[]).filter(r=>r.id!==item.id);
+    d.archive=(d.archive||[]).filter(r=>r.id!==item.id);
     if(["Proposed","Approved","Running"].includes(result.opportunity.status))d.active.push(result.opportunity);
-    else{d.archive.unshift(result.opportunity);d.archived_total++}
-    diveMessages[item.id]=action==="approve"?"Approved · awaiting an independent research worker":"Saved";
-  }catch(error){diveMessages[item.id]=error.message||"Control failed; refresh and retry"}
-  finally{delete divePending[item.id];draw();update()}
+    else d.archive.unshift(result.opportunity);
+    d.archived_total=d.archive.length;
+    diveMessages[item.id]=action==="approve"?"Approved · awaiting an independent research worker":
+      action==="reopen"?"Reopened for review. No model request authorized.":"Saved";
+    return true;
+  }catch(error){diveMessages[item.id]=error.message||"Control failed; refresh and retry";return false}
+  finally{delete divePending[item.id];if(!batch){draw();update()}}
 }
-function diveCard(item,d,archived=false){
+function diveMerit(item){
+  const a=item.assessment;
+  if(!a)return empty("Waiting for a current scientific reassessment. Historical counts are not a current recommendation.");
+  const fresh=Date.now()/1000-a.snapshot>=0&&Date.now()/1000-a.snapshot<=3600;
+  const counts=a.counts||{},delta=a.delta||{},baseline=a.baseline||item.scope||{};
+  const names=[["Recorded trials","done"],["Positive","positive"],["Negative","negative"],["Finding families","findings"]];
+  const compare=names.flatMap(([name,k])=>[[name+" · original",baseline[k]],[name+" · current",counts[k]]]);
+  return el("div","decision-merit",row(el("strong","","Current scientific assessment"),el("span","tag",fresh?a.label:"Stale reassessment")),
+    el("p","",a.reason||""),note("Observed "+stamp(a.snapshot)+" UTC · "+(a.recommend&&fresh?"Reconsideration recommended":"No current reconsideration recommendation")),
+    metrics([["Screening priority",finite(a.score)?num(a.score)+" pts":"—"],["Matching labs",num((a.peers||[]).length)],["Coverage",a.complete_tracking?"Tracked question":"Display snapshot only"]]),
+    bars(compare),table("Evidence changes",["Signal","Original","Current","Change"],names.map(([name,k])=>[name,num(baseline[k]),num(counts[k]),finite(delta[k])?(delta[k]>0?"+":"")+num(delta[k]):"—"])),
+    table("Cross-lab matches",["Lab","Trials","Positive","Negative","Finding families","Example"],(a.peers||[]).map(p=>[p.lab,num(p.done),num(p.positive),num(p.negative),num(p.findings),trial(p.example)])),
+    note("Priority is a screening heuristic (mixed outcomes, finding families, sample size or cross-lab contrast), not a probability, measured gain or proof of novelty."),
+    note(a.boundary||""));
+}
+function diveSpecification(item){
+  const b=item.briefing||{};
+  const technical=el("details","");technical.open=!!choice["technical-"+item.id];
+  technical.ontoggle=()=>{choice["technical-"+item.id]=technical.open};
+  technical.append(el("summary","","Full technical specification"),el("pre","dive-report",JSON.stringify(b.technical||{scope:item.scope,settings:item.settings},null,2)));
+  return el("div","decision-brief",el("h4","","Read before deciding"),
+    el("p","",b.question||item.scope?.question||""),
+    ...(b.plain_english||[]).map(p=>el("p","",p)),
+    ...[["Why this is worth asking",b.motivation||item.reason],["Method",b.method],["Validation and falsifiers",b.validation],["Possible benefit",b.potential],["Evidence quality",b.evidence],["Limits",b.limits]].filter(x=>x[1]).map(([h,t])=>el("p","",el("strong","",h+" · "),t)),
+    technical);
+}
+function diveHistory(item){
+  const load=el("button","","Read decision journal");
+  const output=el("div","");
+  const cached=diveHistories[item.id];
+  const render=history=>output.replaceChildren(table("Retained decision history",["Time","Action","Status","Explanation"],history.map(e=>[stamp(e.time),e.action,e.status,e.note||e.detail||"—"]),[3]),
+    el("details","",el("summary","","Frozen historical specifications"),el("pre","dive-report",JSON.stringify(history,null,2))));
+  if(cached?.revision===item.revision)render(cached.history);
+  load.onclick=async()=>{
+    load.disabled=true;
+    try{
+      const response=await fetch("/api/deep-dives/"+item.id+"/decision",{cache:"no-store"});
+      const result=await response.json();
+      if(!response.ok)throw new Error(result.error||"Journal unavailable");
+      diveHistories[item.id]={revision:item.revision,history:result.history};render(result.history);
+    }catch(error){output.textContent=error.message||"Journal unavailable"}
+    finally{load.disabled=false}
+  };
+  return el("div","",load,output);
+}
+function diveCard(item,d){
   const sc=item.scope||{},approved=item.approval?.settings;
   const card=el("article","dive-card",row(el("span","tag",item.status),note(sc.labs?.join(" · ")||sc.lab||"")),
     el("h4","",sc.question||"Science opportunity"),note(item.reason||""),
     metrics([["Trials",num(sc.done)],["Positive",num(sc.positive)],["Negative",num(sc.negative)],["Finding families",num(sc.findings)]]),
-    el("p","sub","Evidence observed "+stamp(item.snapshot)+" UTC · Example: ",trial(sc.example)));
-  if(item.status!=="Proposed"){
+    el("p","sub","Evidence observed "+stamp(item.snapshot)+" UTC · Example: ",trial(sc.example)),
+    diveSpecification(item),diveMerit(item),diveHistory(item));
+  const draft=diveDraft(item);
+  const reason=el("input");reason.type="text";reason.maxLength=500;reason.placeholder="Optional explanation";reason.id="dive-reason-"+item.id;
+  reason.value=choice[reason.id]||"";reason.oninput=()=>{choice[reason.id]=reason.value;delete diveSelected[item.id];if(item.status==="Proposed")selection.checked=false};
+  const button=(label,action,disabled=false)=>{const n=el("button","",label);n.type="button";n.disabled=!!divePending[item.id]||diveBatch||disabled;n.onclick=()=>diveAction(item,action,draft,reason.value);return n};
+  if(item.report_conflict)card.append(note("A previous report survives without a confirmed terminal state. It is unverified; another paid approval is blocked until reconciled."));
+  if(item.status!=="Proposed"||item.report_conflict){
     if(approved)card.append(note("Approved model: "+approved.model+" · Ceiling: "+approved.max_model+" · USD "+num(approved.cost)+" threshold · "+duration(approved.seconds)));
     if(item.detail)card.append(note(item.detail));
-    if(item.has_report){
-      const load=el("button","","Read deep-dive research proposal");
+    if(item.has_report||item.retained_report){
+      const load=el("button","",item.report_conflict?"Read retained report (completion unconfirmed)":"Read completed deep-dive report (unverified)");
       const output=el("p","dive-report",diveReports[item.id]||"");
       load.onclick=async()=>{
         load.disabled=true;
@@ -583,16 +650,15 @@ function diveCard(item,d,archived=false){
       };
       card.append(load,output);
     }
-    if(item.status==="Approved"){
-      const deny=el("button","","Research denied");deny.onclick=()=>diveAction(item,"deny",null);deny.disabled=!!divePending[item.id];card.append(deny);
-    }
+    if(item.status==="Proposed"&&item.report_conflict)card.append(el("label","","Decision explanation",reason),button("Defer","defer"),button("Deny","deny"));
+    if(item.status==="Approved")card.append(el("label","","Decision explanation",reason),button("Revoke approval / deny","deny"));
+    if(["Denied","Deferred","Obsolete","Expired approval","Interrupted","Revision requested"].includes(item.status))
+      card.append(el("label","","Decision explanation",reason),button("Reopen for review (not approval)","reopen"));
     if(diveMessages[item.id])card.append(note(diveMessages[item.id]));
     return card;
   }
-  let draft=diveDrafts[item.id];
-  if(!draft)draft={settings:{...item.settings},mode:item.mode};
   const mode=el("span","tag",draft.mode==="auto"?"Automatic defaults":"Manual settings");
-  const changed=()=>{draft.mode="manual";diveDrafts[item.id]=draft;mode.textContent="Manual settings"};
+  const changed=()=>{draft.mode="manual";diveDrafts[item.id]=draft;delete diveSelected[item.id];mode.textContent="Manual settings";selection.checked=false};
   const modelInput=(key,label)=>{
     const input=el("select");input.id="dive-"+item.id+"-"+key;
     const choices=[...new Set([...(d.models||[]),draft.settings[key]])];
@@ -605,28 +671,84 @@ function diveCard(item,d,archived=false){
     input.oninput=()=>{draft.settings[key]=input.value===""?null:Number(input.value);changed()};
     return el("label","",label,input);
   };
-  const button=(label,action)=>{const n=el("button","",label);n.type="button";n.disabled=!!divePending[item.id];n.onclick=()=>diveAction(item,action,draft);return n};
+  const selection=el("input");selection.type="checkbox";
+  selection.checked=diveSelected[item.id]?.item.revision===item.revision;
+  selection.disabled=diveBatch;
+  selection.onchange=()=>{
+    if(selection.checked)diveSelected[item.id]={item,draft:{...draft,settings:{...draft.settings}},reason:reason.value};
+    else delete diveSelected[item.id];draw();
+  };
   card.append(row(mode,note("Defaults: "+item.defaults.model+" · USD "+num(item.defaults.cost)+" · "+duration(item.defaults.seconds))),
     controls(modelInput("model","Model"),modelInput("max_model","Maximum model"),numberInput("cost","Spend threshold (USD)",.01,10,.01),numberInput("seconds","Maximum wall time (seconds)",15,3600,15)),
-    el("div","actions",button("Approve deep dive","approve"),button("Save settings","save"),button("Reset to auto","reset"),button("Research denied","deny")),
-    el("p","sub",diveMessages[item.id]||"No model request is made until approved."));
+    el("label","","Decision explanation",reason),
+    el("div","actions",button("Approve deep dive","approve",!diveEligible(item)),button("Save settings","save"),button("Reset to auto","reset"),button("Defer","defer"),button("Request revision","revise"),button("Deny","deny")),
+    el("label","legend",selection," I have reviewed this specific revision and settings; include in bulk selection"),
+    el("p","sub",diveMessages[item.id]||(!diveEligible(item)?"Waiting for current exact-scope evidence before approval.":"No model request is made until approved.")));
   return card;
 }
-function deepDives(root,d){
-  const active=d.active||[],archive=d.archive||[];
-  const box=panel("Science deep-dive opportunities",
-    note("ATHENA identifies candidates from recorded findings, contrasting results and exhausted research sweeps. Optional higher-model investigations run only after approval."),
-    metrics([["Awaiting approval",num(active.filter(r=>r.status==="Proposed").length)],["Approved / running",num(active.filter(r=>r.status!=="Proposed").length)],["Archived",num(d.archived_total||0)]]),
-    el("aside","",el("strong","","Resource limits"),el("p","",d.cost_notice||""),el("p","",d.time_notice||"")),
-    ...active.map(r=>diveCard(r,d)));
-  if(!active.length)box.append(empty("No current deep-dive opportunities. ATHENA refreshes this list as new evidence arrives."));
-  root.append(box);
-  if(archive.length){
-    const picker=select("archiveDive","Archived opportunity",archive.map(r=>[r.id,(r.scope?.lab||"")+" · "+(r.scope?.question||"")+" · "+r.status]));
-    const item=archive.find(r=>r.id===choice.archiveDive)||archive[0];
-    root.append(panel("Deep-dive archive",controls(picker),diveCard(item,d,true),note("Denied, obsolete, expired and completed records are retained locally. The latest 100 are shown here.")));
+async function diveBulk(action,entries){
+  if(diveBatch||!entries.length||action==="approve"&&entries.some(e=>!diveEligible(e.item)))return;
+  const cost=entries.reduce((n,e)=>n+(e.draft.settings.cost||0),0);
+  const summary=entries.map(e=>e.item.scope.question+" · "+e.draft.settings.model+" · USD "+e.draft.settings.cost+" · "+duration(e.draft.settings.seconds)).join("\n");
+  if(!window.confirm("Apply "+action+" to "+entries.length+" individually reviewed proposals?\n"+summary+
+    (action==="approve"?"\nCombined spend thresholds: USD "+num(cost)+" (not a hard billing cap).":"")+
+    "\nEach decision is saved independently; stale revisions will be refused."))return;
+  diveBatch=true;diveBatchMessage="Saving individual decisions…";draw();
+  let done=0;const failures=[];
+  for(const e of entries){
+    if(await diveAction(e.item,action,e.draft,e.reason,true))done++;
+    else failures.push(e.item.scope.question+": "+diveMessages[e.item.id]);
   }
+  diveBatch=false;diveBatchMessage=done+" of "+entries.length+" decisions saved. "+failures.join(" · ");draw();update();
 }
+function deepDives(root,d){
+  const active=d.active||[],archive=d.archive||[],all=diveRows(d);
+  for(const [id,e] of Object.entries(diveSelected)){
+    if(!active.some(r=>r.id===id&&r.revision===e.item.revision&&r.status==="Proposed"))delete diveSelected[id];
+  }
+  const picks=Object.values(diveSelected);
+  const recovery=d.recovery||{};
+  const filters=[["all","All retained"],["pending","Awaiting approval"],["reconsider","Recommended for reconsideration"],["archive","Archived"],["running","Approved / running"]];
+  const picker=select("diveFilter","View",filters,"pending");
+  const query=el("input");query.type="search";query.id="dive-search";query.placeholder="Search lab, question or status";
+  query.value=choice.diveQuery||"";query.oninput=()=>{choice.diveQuery=query.value;draw()};
+  const sort=select("diveSort","Order",[["merit","Current screening priority"],["recent","Most recent"],["question","Question"]]);
+  const shown=all.filter(r=>
+    (choice.diveFilter==="all"||choice.diveFilter==="pending"&&r.status==="Proposed"||
+      choice.diveFilter==="reconsider"&&r.assessment?.recommend&&Date.now()/1000-r.assessment.snapshot<=3600||
+      choice.diveFilter==="archive"&&archive.includes(r)||choice.diveFilter==="running"&&["Approved","Running"].includes(r.status))&&
+    (r.scope?.question+" "+r.scope?.lab+" "+r.scope?.labs?.join(" ")+" "+r.status).toLowerCase().includes(query.value.toLowerCase()));
+  shown.sort((a,b)=>choice.diveSort==="recent"?b.updated-a.updated:choice.diveSort==="question"?a.scope.question.localeCompare(b.scope.question):
+    Number(!!b.assessment?.recommend)-Number(!!a.assessment?.recommend)||(b.assessment?.score||0)-(a.assessment?.score||0)||a.id.localeCompare(b.id));
+  const actions=el("div","actions");
+  for(const [action,label] of [["approve","Approve selected"],["defer","Defer selected"],["deny","Deny selected"]]){
+    const b=el("button","",label);b.disabled=diveBatch||!picks.length||action==="approve"&&picks.some(e=>!diveEligible(e.item));
+    b.onclick=()=>diveBulk(action,Object.values(diveSelected));actions.append(b);
+  }
+  const clear=el("button","","Clear selection");clear.disabled=diveBatch||!picks.length;clear.onclick=()=>{for(const id of Object.keys(diveSelected))delete diveSelected[id];draw()};actions.append(clear);
+  const box=panel("Research Decision Centre",
+    note("Read proposals before deciding. Reassessment is advisory, and a denial never becomes an approval without an explicit decision."),
+    metrics([["Awaiting approval",num(active.filter(r=>r.status==="Proposed").length)],["Recommended to reconsider",num(archive.filter(r=>r.assessment?.recommend&&Date.now()/1000-r.assessment.snapshot<=3600).length)],
+      ["Approved / running",num(active.filter(r=>r.status!=="Proposed").length)],["Retained archive",num(archive.length)]]),
+    el("aside","",el("strong","","Resource limits"),el("p","",d.cost_notice||""),el("p","",d.time_notice||"")),
+    controls(picker,sort,el("label","","Search",query)),note(picks.length+" individually reviewed selections"),actions,
+    el("p","sub",diveBatchMessage),
+    note("Recovery · "+num(recovery.readable)+" readable · "+num(recovery.legacy)+" legacy records · "+num(recovery.unreadable?.length)+" unreadable. "+(recovery.boundary||"")),
+    recovery.unreadable?.length?note("Unreadable IDs: "+recovery.unreadable.join(", ")):null,
+    recovery.orphan_reports?.length?note("Orphan reports with no recoverable proposal: "+recovery.orphan_reports.join(", ")):null);
+  if(shown.length){
+    const selected=select("decisionDive","Open proposal",shown.map(r=>[r.id,(r.assessment?.recommend?"Reconsider · ":"")+r.status+" · "+(r.scope?.lab||"")+" · "+r.scope?.question]));
+    const item=shown.find(r=>r.id===choice.decisionDive)||shown[0];
+    box.append(controls(selected),note(num(shown.length)+" matching proposals"),
+      table("Decision priorities",["Question","Status","Current assessment","Priority","Model threshold"],shown.map(r=>{
+        const open=el("button","",r.scope.question);open.onclick=()=>{choice.decisionDive=r.id;draw()};
+        const a=r.assessment, fresh=a&&Date.now()/1000-a.snapshot>=0&&Date.now()/1000-a.snapshot<=3600;
+        return [open,r.status,fresh?a.label:"Unavailable / stale",fresh?num(a.score):"—","USD "+num(r.settings?.cost)];
+      }),[0,2]),diveCard(item,d));
+  }else box.append(empty("No proposals match this view. Try All retained or check the next evidence refresh."));
+  root.append(box);
+}
+function decisionCentreView(root){deepDives(root,data.research_department?.deep_dives||{})}
 function representationPanel(root,n){
   const atlas=(n.agenda||[]).filter(r=>r.atlas);
   if(atlas.length){
@@ -757,7 +879,7 @@ function departmentResearchView(root){
       note("Recent METHOD probe sample · "+num(method.observed)+" observed · "+num(method.verified_admitted)+" verified admitted · "+num(method.fixed_probe_duplicates)+" fixed-probe duplicate signatures (not full-domain equivalence)"),
       table("Structural savings (different units; not additive)",["Study","Metric","Worst matched saving"],(productivity.measured_structural_savings||[]).map(r=>[r.topic,r.metric,pct(r.worst_matched_relative_saving)]))));
 
-  deepDives(root,d.deep_dives||{});
+  root.append(panel("Research Decision Centre",anchor("#decisions","Review proposals, reopen denied research and compare current evidence →")));
   root.append(panel("Research boundaries",note("All database experiments use disposable synthetic data. Claims remain limited to measured workloads. No database configuration, evidence store, research branch or production backend is changed by this department.")));
 }
 function engineeringView(root){
@@ -830,7 +952,7 @@ function engineeringView(root){
 }
 const tabs=[
   ["research","Research",researchView],["exchange","Cross-lab flow",exchangeView],["lineage","Lineage",lineageView],
-  ["compare","Lab profiles",compareView],["health","System health",runtimeView],["meta","ATHENA-META",metaView],["ab","A/B study",abView],["athena-research","ATHENA-RESEARCH",departmentResearchView],["representations","FRA-01",representationView],["engineering","Engineering",engineeringView]
+  ["compare","Lab profiles",compareView],["health","System health",runtimeView],["meta","ATHENA-META",metaView],["ab","A/B study",abView],["athena-research","ATHENA-RESEARCH",departmentResearchView],["decisions","Research decisions",decisionCentreView],["representations","FRA-01",representationView],["engineering","Engineering",engineeringView]
 ];
 function viewKey(){return tabs.find(t=>t[0]===location.hash.slice(1))||tabs[0]}
 for(const [key,label] of tabs)$("tabs").append(anchor("#"+key,label));
@@ -843,7 +965,7 @@ function draw(){
     if(a.hash==="#"+key)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");
   }
   const root=$("view");root.replaceChildren();
-  if(!data.generated&&key!=="health"&&key!=="engineering"&&key!=="athena-research"&&key!=="representations")root.append(empty("Waiting for ATHENA’s first research snapshot."));else render(root);
+  if(!data.generated&&key!=="health"&&key!=="engineering"&&key!=="athena-research"&&key!=="representations"&&key!=="decisions")root.append(empty("Waiting for ATHENA’s first research snapshot."));else render(root);
   for(const n of root.querySelectorAll(".scroll")){
     if(positions.has(n.dataset.scroll))n.scrollTo(...positions.get(n.dataset.scroll));
   }

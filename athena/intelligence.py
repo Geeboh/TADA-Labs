@@ -80,7 +80,7 @@ def directions(history, old, now, generation):
 
 def analyze(base, previous):
     """Run only in the disposable worker. Tie every recommendation to one consistent snapshot."""
-    from . import institution, meta, phase_knowledge, next_phase
+    from . import deep_dive, institution, meta, phase_knowledge, next_phase
     now = time.time()
     institutional=previous.get("institutional",{})
     refresh=(not isinstance(institutional,dict) or not isinstance(institutional.get("generated"),(int,float))
@@ -92,9 +92,10 @@ def analyze(base, previous):
         pins=next_phase.inspect_pins(base)
         institutional=dict(generated=now,pins=pins,evidence=next_phase.evidence(base,
             {k:v["pin"] if v["status"]=="Pinned" else None for k,v in pins.items()}))
+    tracked_questions=deep_dive.tracked_questions(base)
     with closing(readonly(base)) as db:
         epoch = experiment.epoch(db)
-        history = institution.report(db)
+        history = institution.report(db, tracked_questions=tracked_questions)
         generation = db.execute("SELECT coalesce(max(generation),0) FROM extraction_methods").fetchone()[0]
         transitions = directions(history, previous.get("tracked", {}), now, generation)
         history["notes"].append("Dead ends and revivals count observed queue transitions only, since META began tracking.")

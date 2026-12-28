@@ -140,3 +140,7 @@ class InstitutionTests(unittest.TestCase):
         self.assertLessEqual(len(r["series"]), 96)
         self.assertEqual((len(r["topics"]), len(r["terminal"]), len(r["lineage"])), (64,24,48))
         self.assertEqual(sum(b["done"] for b in r["series"]), 148)
+        self.assertNotIn("Q99",[t["question"] for t in r["topics"]])
+        tracked=institution.report(self.db,tracked_questions={"Q99","missing"})
+        self.assertEqual(tracked["decision_questions"],["Q99","missing"])
+        self.assertEqual([t["question"] for t in tracked["decision_topics"]],["Q99"])
