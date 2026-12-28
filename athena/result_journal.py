@@ -251,9 +251,12 @@ def stage(journal,kind,job,engine,result):
     # Read-only connection: no schema operations or writer admission.
     unavailable=None
     try:
-        from . import ledger
-        with closing(ledger.connect(journal.base,read_only=True,timeout=2)) as db:
-            validation=validate(db,kind,job,result)
+        from . import ledger, frontier
+        if kind=="trial" and job["number"]>frontier.OFFSET:
+            with closing(ledger.connect(journal.base,read_only=True,timeout=2)) as db:
+                validation=validate(db,kind,job,result)
+        else:
+            validation=validate(None,kind,job,result)
     except sqlite3.Error as exc:
         # Preserve the completed computation for replay; never requeue a claim
         # merely because the verifier's database read was unavailable.
@@ -292,8 +295,8 @@ def workspace_engine(journal):
     return research.engine()
 
 
-def _apply(db,record,prepared,engine):
-    from . import ledger, work_queue, trial_review
+def _apply(db,record,prepared,engine,defer_analysis=False,lock_claim=False):
+    from . import ledger, work_queue, trial_review, frontier
     body=record["body"]
     kind=body.get("kind","trial")
     job,result=body["job"],body["result"]
@@ -301,12 +304,50 @@ def _apply(db,record,prepared,engine):
             or body["runtime"]!=workspace.ROOT.name or record["key"]!=task_key(kind,job)):
         raise JournalError("Receipt changed or belongs to another claim")
     key=record["key"]
+    if lock_claim:
+        # Trial updates and META invalidation use the same lock order:
+        # source trial first, then its review row. Study claims are disjoint.
+        table="research_jobs" if kind=="study" else "trials"
+        db.execute("SELECT id FROM "+table+" WHERE id=? FOR UPDATE",(job["id"],)).fetchone()
+        if kind=="review":
+            db.execute("SELECT trial FROM meta_trial_reviews WHERE trial=? AND digest=? AND policy=? FOR UPDATE",
+                       (job["id"],job["digest"],job["policy"])).fetchone()
     ack=db.execute("SELECT sha256 FROM projected_receipts WHERE key=?",(key,)).fetchone()
+    marker="analysis-pending:"+key
+    pending=db.execute("SELECT sha256 FROM projected_receipts WHERE key=?",(marker,)).fetchone() if ack else None
     if ack:
         if ack[0]!=record["sha256"]:
             raise JournalError("Conflicting projected receipt")
-        return False
+        if pending:
+            if pending[0]!=ack[0]:
+                raise JournalError("Conflicting pending analysis")
+            if defer_analysis:
+                return False,True
+            if kind=="trial":
+                row=db.execute("SELECT state,attempts,revision,lab,number,digest,result,review FROM trials WHERE id=?",(job["id"],)).fetchone()
+                if (not row or (row["state"],row["attempts"],row["revision"],row["lab"],row["number"],row["digest"],row["result"])!=
+                    ("done",job["attempts"]+1,job["revision"],job["lab"],job["number"],research.digest(result),research.dump(result))):
+                    raise JournalError("Deferred trial evidence changed")
+                if row["review"]!="rejected":
+                    ledger.analyze_result(db,job,result,prepared.validation)
+            elif kind=="study":
+                row=db.execute("SELECT * FROM research_jobs WHERE id=?",(job["id"],)).fetchone()
+                values,reason,children=prepared.validation
+                actual=work_queue.unpack(row) if row else None
+                immutable=("id","revision","kind","topic","programme","title","metric","question",
+                           "params","parent","depth","atlas","owner","attempts","stamp","lab_pin","started")
+                if (not actual or actual["state"]!="done" or actual["report"]!=result["id"]
+                        or any(actual[k]!=job[k] for k in immutable)
+                        or [actual["a"],actual["b"]]!=list(values)
+                        or actual["reason"]!=reason[:300]):
+                    raise JournalError("Deferred study evidence changed")
+                work_queue.analyze_result(db,job,values,children,result["id"],result)
+            else:
+                raise JournalError("Unexpected deferred analysis lane")
+            db.execute("DELETE FROM projected_receipts WHERE key=?",(marker,))
+        return False,False
     newly_applied=True
+    deferred=False
     if kind=="trial":
         row=db.execute("SELECT state,attempts,revision,lab,number,digest,result FROM trials WHERE id=?",
                          (job["id"],)).fetchone()
@@ -314,7 +355,11 @@ def _apply(db,record,prepared,engine):
                 != (job["attempts"]+1,job["revision"],job["lab"],job["number"])):
             raise JournalError("Stale or unknown journal claim")
         if row["state"]=="running":
-            ledger.apply_result(db,job,result,prepared.validation)
+            if defer_analysis and job["number"]<=frontier.OFFSET:
+                ledger.commit_result(db,job,result)
+                deferred=True
+            else:
+                ledger.apply_result(db,job,result,prepared.validation)
         elif row["state"]!="done" or (row["digest"],row["result"])!=(research.digest(result),research.dump(result)):
             raise JournalError("Projected result does not match retained receipt")
         else:
@@ -329,7 +374,11 @@ def _apply(db,record,prepared,engine):
         if actual["state"]!="running" or any(actual[k]!=job[k] for k in immutable):
             raise JournalError("Study receipt differs from durable claim")
         values,reason,children=prepared.validation
-        work_queue.apply_result(db,job,values,reason,children,result["id"],evidence=result)
+        if defer_analysis and job["kind"]=="phase":
+            work_queue.commit_result(db,job,values,reason,result["id"])
+            deferred=True
+        else:
+            work_queue.apply_result(db,job,values,reason,children,result["id"],evidence=result)
     elif kind=="review":
         held=db.execute("""SELECT 1 FROM meta_trial_reviews WHERE trial=? AND digest=? AND policy=?
                AND attempts=? AND state='running'""",(job["id"],job["digest"],job["policy"],job["attempt"])).fetchone()
@@ -339,19 +388,23 @@ def _apply(db,record,prepared,engine):
     else:
         raise JournalError("Unknown result lane")
     db.execute("INSERT INTO projected_receipts VALUES(?,?)",(key,record["sha256"]))
-    return newly_applied
+    if deferred:
+        db.execute("INSERT INTO projected_receipts VALUES(?,?)",(marker,record["sha256"]))
+    return newly_applied,deferred
 
 
 @instrument.measured("Result journal projection")
-def project_many(journal,db,receipts,engine):
+def project_many(journal,db,receipts,engine,*,defer_analysis=False):
     """Validate outside the WAL writer lock; atomically project a bounded batch."""
     if not receipts or len(receipts)>32:
         raise JournalError("Invalid journal projection batch")
     if db.execute("PRAGMA synchronous").fetchone()[0]<2:
         raise JournalError("Journal projection requires FULL SQLite synchronous mode")
     from .evidence_store import Store
+    from . import frontier
     archive=Store(journal.base)
     verified=[]
+    archived={}
     try:
         for entry in receipts:
             path=entry.path if isinstance(entry,Prepared) else entry
@@ -359,34 +412,55 @@ def project_many(journal,db,receipts,engine):
             # A previous acknowledged commit is safe to retire without replaying
             # a later state change. Never trust a persisted validation token.
             ack=db.execute("SELECT sha256 FROM projected_receipts WHERE key=?",(record["key"],)).fetchone()
+            marker=ack and db.execute("SELECT 1 FROM projected_receipts WHERE key=?",("analysis-pending:"+record["key"],)).fetchone()
+            if marker:
+                ref=db.execute("SELECT object_sha256 FROM evidence_objects WHERE key=?",(record["key"],)).fetchone()
+                if not ref or ref[0]!=digest(encode(record)) or archive.get(ref[0])!=encode(record):
+                    raise JournalError("Deferred analysis archive differs from acknowledged evidence")
+                archived[path]=ref[0]
             prepared=(entry if isinstance(entry,Prepared) else
-                      Prepared(path,record["sha256"],None,time.monotonic()) if ack else prepare(journal,db,path,engine))
+                      Prepared(path,record["sha256"],None,time.monotonic()) if ack and not marker else prepare(journal,db,path,engine))
             # Persist immutable evidence before acknowledging the indexed projection.
             verified.append((path,record,prepared))
         # One fsync per touched hash partition and one for the archive root,
         # not one root fsync per receipt.
-        keys=archive.put_many((path,encode(record)) for path,record,_ in verified)
-        verified=[(*item,key) for item,key in zip(verified,keys)]
+        keys=iter(archive.put_many((path,encode(record)) for path,record,_ in verified if path not in archived)
+                  if any(path not in archived for path,_,_ in verified) else [])
+        verified=[(*item,archived[item[0]] if item[0] in archived else next(keys)) for item in verified]
+        narrow=defer_analysis and getattr(db,"concurrent",False) and all(
+            body.get("kind","trial")=="review" or
+            (body.get("kind","trial")=="study" and body["job"]["kind"]=="phase") or
+            (body.get("kind","trial")=="trial" and body["job"]["number"]<=frontier.OFFSET)
+            for _,record,_,_ in verified for body in (record["body"],))
         with db:
-            db.execute("BEGIN IMMEDIATE")
+            if narrow:
+                db.begin_receipts()
+            else:
+                db.execute("BEGIN IMMEDIATE")
             applied=[]
             for path,record,prepared,object_sha in verified:
-                applied.append(_apply(db,record,prepared,engine))
-                db.execute("INSERT OR IGNORE INTO evidence_objects VALUES(?,?)",(record["key"],object_sha))
+                applied.append(_apply(db,record,prepared,engine,defer_analysis,narrow))
+                if path not in archived:
+                    db.execute("INSERT OR IGNORE INTO evidence_objects VALUES(?,?)",(record["key"],object_sha))
                 if db.execute("SELECT object_sha256 FROM evidence_objects WHERE key=?",(record["key"],)).fetchone()[0]!=object_sha:
                     raise JournalError("Conflicting archive reference")
     except (JournalError,sqlite3.Error):
         raise
     except Exception as exc:
         raise JournalError("Invalid journal claim or result; receipt retained") from exc
-    for (path,record,prepared,object_sha),new in zip(verified,applied):
+    for (path,record,prepared,object_sha),(new,deferred) in zip(verified,applied):
         if new:
             kind=record["body"].get("kind","trial")
             instrument.emit("Journal META review committed" if kind=="review" else "Journal scientific result committed",
                             0,job=kind!="review")
-    for path,record,prepared,object_sha in verified:
+    outstanding=set()
+    for (path,record,prepared,object_sha),(_,deferred) in zip(verified,applied):
+        if deferred:
+            outstanding.add(path)
+            continue
         instrument.emit("Receipt projection wait",time.monotonic()-prepared.finished)
         journal.retire(path,record)
+    return outstanding
 
 
 def project(journal,db,path,engine):
@@ -406,4 +480,10 @@ def replay(journal,db,engine):
     if batch:
         project_many(journal,db,batch,engine)
         count+=len(batch)
+    require_analysis_drained(db)
     return count
+
+
+def require_analysis_drained(db):
+    if db.execute("SELECT 1 FROM projected_receipts WHERE key LIKE 'analysis-pending:%' LIMIT 1").fetchone():
+        raise JournalError("Missing deferred analysis receipt")

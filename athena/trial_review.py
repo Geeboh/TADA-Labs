@@ -340,6 +340,8 @@ def status(db, *, director_active=True):
         hold="Timing comparison in progress"
     elif used>=ceiling:
         hold="Shared execution pool occupied"
+    elif fresh and sample.get("durable_claim_slots",0)>=sample.get("backlog_capacity",float("inf")):
+        hold="Durable receipt or scientific derivation backlog at safety bound"
     else:
         hold="Awaiting unified admission, timing drain, heavy-trial reservation or measured headroom"
     return dict(queued=counts["queued"],running=live,awaiting_projection=len(active)-live,verified=counts["verified"],

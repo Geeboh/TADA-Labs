@@ -102,6 +102,28 @@ class JournalThroughput(unittest.TestCase):
         window.inflight=()
         self.assertEqual(execution.remaining(self.db,64),192)
 
+    def test_analysis_debt_and_elastic_review_headroom(self):
+        job=ledger.claim(self.db,{"LAB-001"})
+        result=research.investigate(job["lab"],job["number"])
+        entry=journal.stage(self.journal,"trial",job,self.engine,result)
+        self.db.execution_window=window=execution.Window()
+        window.release(self.journal,job,entry)
+        window.inflight=window.batch(1)
+        with closing(ledger.connect(self.base)) as projector:
+            journal.project_many(self.journal,projector,[entry],self.engine,defer_analysis=True)
+        self.assertEqual(execution.debt(self.db),job["cost"])
+        window.defer(job)
+        window.inflight=()
+        self.assertEqual(execution.debt(self.db),job["cost"])
+        window.review_headroom=job["cost"]
+        self.assertEqual(execution.remaining(self.db,64,science=True),192-2*job["cost"])
+        self.assertEqual(execution.remaining(self.db,64),192-job["cost"])
+        window.review_headroom=0
+        self.assertEqual(execution.remaining(self.db,64,science=True),192-job["cost"])
+        journal.replay(self.journal,self.db,self.engine)
+        del window.analysis[execution.identity(job)]
+        self.assertEqual(execution.debt(self.db),0)
+
     def test_merit_replication_contradiction_and_no_duplicate_credit(self):
         def record(size,stress,a,b):
             p=d.recipe("multichannel",size,stress,"Bs",[32,["xor"]],[32,["xor","planes"]])

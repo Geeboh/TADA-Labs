@@ -254,7 +254,7 @@ def claim(db, allowed, plan=None, *, report_wait=False):
             return None
         used = execution.trial_usage(db)
         physical = sum(used.values()) + work_queue.occupied(db) + trial_review.occupied(db)
-        free = min(cfg["slots"]-physical,execution.remaining(db,cfg["slots"]))
+        free = min(cfg["slots"]-physical,execution.remaining(db,cfg["slots"],science=True))
         if free < 1:
             return None
         for spec in db.execute("""SELECT * FROM (SELECT *, (SELECT coalesce(max(bonus),0) FROM trials
@@ -346,15 +346,20 @@ def validate_result(db, job, result):
     return generated, derived
 
 
-def apply_result(db, job, result, validated):
-    """Apply a validated result within the caller's durable transaction."""
-    generated, derived = validated
+def commit_result(db, job, result):
+    """Durably record the validated scientific result, without deriving work."""
     digest = r.digest(result)
     updated = db.execute("""UPDATE trials SET state='done',result=?,digest=?,finished=?
                           WHERE id=? AND state='running'""",
                          (r.dump(result), digest, time.time(), job["id"]))
     if updated.rowcount != 1:
         raise ValueError("unclaimed result")
+
+
+def analyze_result(db, job, result, validated):
+    """Derive follow-ups and evidence from an already committed result."""
+    generated, derived = validated
+    digest = r.digest(result)
     reflection.success(db, job["lab"], job["id"])
     exchange.observe(db, job['id'], result)
     rules.observe(db, job["id"], result, digest)
@@ -374,6 +379,12 @@ def apply_result(db, job, result, validated):
             incubate(db, job["lab"])
     event(db, f"{job['id']} · {result['outcome']} · " +
           ("assigned " + ", ".join(children) if children else "no new neighbours"))
+
+
+def apply_result(db, job, result, validated):
+    """Legacy/finite path: completion and scientific analysis remain atomic."""
+    commit_result(db,job,result)
+    analyze_result(db,job,result,validated)
 
 
 @resilience.transaction

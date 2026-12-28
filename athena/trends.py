@@ -39,13 +39,16 @@ def reconsider(db, propose, identity, lab, case):
             break
     # Compare disjoint windows on a fixed cadence. Timing triggers a diagnostic
     # probe only. These are concurrent wall times and cannot prove a slowdown.
-    count = db.execute("SELECT count(*) FROM trials WHERE lab=? AND state='done'", (lab,)).fetchone()[0]
+    source=db.execute("SELECT finished FROM trials WHERE id=?",(identity,)).fetchone()[0]
+    cutoff=" AND (finished<? OR (finished=? AND id<=?))"
+    count = db.execute("SELECT count(*) FROM trials WHERE lab=? AND state='done'"+cutoff,
+                       (lab,source,source,identity)).fetchone()[0]
     if count < 16 or count % 8:
         return
     recent = db.execute("""SELECT (finished-started)*allocated AS cost,
         json_extract(result,'$.question'),json_extract(result,'$.outcome')
         FROM trials WHERE lab=? AND state='done' AND review!='rejected'
-        ORDER BY finished DESC,id DESC LIMIT 16""", (lab,)).fetchall()
+        """+cutoff+" ORDER BY finished DESC,id DESC LIMIT 16", (lab,source,source,identity)).fetchall()
     if len(recent) != 16 or any(x[0] is None or x[0] <= 0 for x in recent):
         return
 

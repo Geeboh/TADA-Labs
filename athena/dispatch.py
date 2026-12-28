@@ -1,5 +1,5 @@
 """Dispatch structural and timed comparisons from the director's worker pool."""
-from contextlib import ExitStack
+from contextlib import ExitStack, closing
 from queue import SimpleQueue
 import json
 import shutil
@@ -54,6 +54,9 @@ class Research(ExitStack):
         self.journal = None
         self.last_sample_at = None
         self.projection = None
+        self.native_projector = None
+        self.maintenance_pool = None
+        self.refill_task = None
 
     def recover(self, db):
         for job in queue.running(db):
@@ -135,19 +138,25 @@ class Research(ExitStack):
             window=getattr(db,"execution_window",None)
             projected_wait=list(window.pending.values()) if window is not None else []
             pending_slots=sum(j["cost"] for j,_ in projected_wait)+sum(j["cost"] for _,j in finished)
+            analysis_wait=list(window.analysis.values()) if window is not None else []
             receipts=[entry for _,entry in projected_wait]
             waiting_ids=[("META-REVIEW:"+j["id"] if j.get("review_task") else j["id"])
                          for j in [j for j,_ in projected_wait]+[j for _,j in finished]]
             backlog_full=window is not None and execution.remaining(db,cfg["slots"])==0
             hold="Durable receipt backlog at safety bound; projecting before further admission" if backlog_full else self.hold
-            sample = dict(projection_batch_limit=self.projection.limit if self.projection else None,
+            sample = dict(projection_batch_limit=self.projection.limit if self.projection and not self.native_projector else None,
+                          projection_lanes=self.native_projector.status() if self.native_projector else {},
                           oldest_commit_wait_seconds=round(max((now-r.finished for r in receipts),default=0),3),
                           time=time.time(),used=used,slots=cfg["slots"],queued=queued,
                           worker_slots=used, worker_count=len(executing),
                           worker_ids=[("META-REVIEW:"+j["id"] if j.get("review_task") else j["id"]) for j in executing],
                           awaiting_commit_slots=pending_slots, awaiting_commit_ids=waiting_ids,
-                          durable_claim_slots=sum(j["cost"] for j in running.values())+sum(j["cost"] for j,_ in projected_wait),
-                          projection_receipts=len(receipts), backlog_capacity=3*cfg["slots"] if window is not None else cfg["slots"],
+                          durable_claim_slots=sum(j["cost"] for j in running.values())+sum(j["cost"] for j,_ in projected_wait)+sum(j["cost"] for j,_ in analysis_wait),
+                          projection_receipts=len(receipts), analysis_receipts=len(analysis_wait),
+                          analysis_slots=sum(j["cost"] for j,_ in analysis_wait),
+                          review_backlog_headroom=window.review_headroom if window is not None else 0,
+                          oldest_analysis_wait_seconds=round(max((now-r.finished for _,r in analysis_wait),default=0),3),
+                          backlog_capacity=3*cfg["slots"] if window is not None else cfg["slots"],
                           sample_interval_seconds=round(now-self.last_sample_at,3) if self.last_sample_at is not None else None,
                           phase_eligible=phase_eligible, resource_slots=self.resource_slots,
                           review_slots=sum(j["cost"] for j in executing if j.get("review_task")), nontechnical_slots=nontechnical,
@@ -239,6 +248,12 @@ class Research(ExitStack):
         self.storage_deferred = False
         return True
 
+    def refill(self,slots,pins):
+        from . import ledger
+        with closing(ledger.connect(self.base,timeout=.15)) as db:
+            db.admission_seconds=.15
+            discovery_frontier.refill(db,slots,pins)
+
     @instrument.measured("Research admission")
     def fill(self, db, workers, running, slots, *, share=False):
         if not share:
@@ -281,12 +296,30 @@ class Research(ExitStack):
         # Avoid a write transaction just to discover a healthy reservoir.
         # The refill itself rechecks its threshold and the current control mode.
         queued_phase = queue.eligible_count(db,pins)
-        if queued_phase < 2*slots:
+        if self.refill_task is not None and self.refill_task.done():
+            task,self.refill_task=self.refill_task,None
+            try:
+                task.result()
+            except Exception as exc:
+                resilience.diagnostic(self.base,"Discovery reservoir",exc)
+        if queued_phase < 2*slots and self.maintenance_pool is None:
             discovery_frontier.refill(db,slots,pins)
         pending = dict(db.execute("""SELECT kind,count(*) FROM research_jobs WHERE
                         revision=? AND state='queued' GROUP BY kind""",(w.ROOT.name,)))
+        # Never replenish indefinitely in front of a due timing request.
+        # A previously refused storage request only wins when its envelope
+        # becomes available again; otherwise structural work may continue.
+        timing_waiting=bool(self.maintenance_pool is not None and (pending.get("memory") or (pending.get("storage") and
+            (not self.storage_deferred or self._storage_ready(db,now)))))
+        timing_due=timing_waiting and self.throughput.timing_due(self.admitted,self.WAVE,bool(queued_phase))
+        if (queued_phase<2*slots and self.maintenance_pool is not None
+                and self.refill_task is None and not timing_due):
+            self.refill_task=self.maintenance_pool.submit(self.refill,slots,pins)
         if not pending:
-            self.review_drain = False
+            self.review_drain=False
+            if self.refill_task is not None:
+                self.hold="Discovery reservoir replenishing in background"
+                return
             self.admission_observed = True
             self.hold = "" if active else "Current comparisons complete. Awaiting new questions or scheduled rechecks."
             return
@@ -341,7 +374,7 @@ class Research(ExitStack):
                     blocked.append(owner+" needs a verified worktree")
             self.hold = " · ".join(blocked)
         window=getattr(db,"execution_window",None)
-        if timed and window is not None and window.pending:
+        if timed and (self.refill_task is not None or (window is not None and (window.pending or window.analysis))):
             self.review_drain=True
             self.hold="Timing isolation: draining durable receipts before timing"
             return
