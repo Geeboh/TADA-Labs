@@ -77,7 +77,7 @@ def render(base, reviewed=False, check=False, *, curated=True):
             if curated and (marker.is_symlink() or (check and
                     (not marker.is_file() or marker.read_text() != json.dumps(shortlist)))):
                 raise ValueError("stale or linked library.selection")
-            records = l.records(db, shortlist=shortlist)
+            records = l.records(db, shortlist=shortlist, reviewed_only=reviewed)
             output = (discoveries.build(records, leads=extraction.leads(db)).items()
                       if curated else editions.emit(records, reviewed))
             for key, data in output:
@@ -137,20 +137,92 @@ def replay(db, identity, *, allow_published=True):
     return row
 
 
-def review(base, identity, decision, note):
-    if decision not in ("accepted", "rejected") or not note.strip():
-        raise ValueError("record a review decision and evidence note")
-    with closing(l.connect(base)) as db, db:
-        row = replay(db, identity, allow_published=False)
-        if not db.execute("""UPDATE trials SET review=?,review_note=?
+def review_queue(db, limit=32, lab=None, *, verify=False, after=None):
+    """Prepare bounded independent-review packets; never change a decision."""
+    if type(limit) is not int or not 1 <= limit <= 128:
+        raise ValueError("Review queue limit must be 1–128")
+    clauses = " AND lab=?" if lab else ""
+    args = [lab] if lab else []
+    if after is not None:
+        cursor = db.execute("SELECT finished,lab FROM trials WHERE id=? AND state='done'",(after,)).fetchone()
+        if not cursor or (lab and cursor["lab"]!=lab):
+            raise ValueError("Invalid review queue cursor")
+        stamp = cursor["finished"]
+        if stamp is None:
+            clauses += " AND (finished IS NOT NULL OR (finished IS NULL AND id>?))"
+            args.append(after)
+        else:
+            clauses += " AND (finished>? OR (finished=? AND id>?))"
+            args.extend((stamp,stamp,after))
+    args.append(limit)
+    candidates = db.execute("""SELECT id,lab,number AS 'case',digest,finished,
+        hypothesis,test FROM trials WHERE state='done' AND review='pending'"""+
+        clauses+" ORDER BY finished,id LIMIT ?",args).fetchall()
+    items = []
+    for row in candidates:
+        item = dict(row, decision=None, note="")
+        if verify:
+            try:
+                checked = replay(db,row["id"],allow_published=False)
+                item["replay"] = ("verified" if checked["digest"]==row["digest"] else "changed")
+                result = checked["result"]
+                item["evidence"] = {k:result[k] for k in ("outcome","finding","boundary","question") if k in result}
+            except (ValueError,KeyError,TypeError,RuntimeError) as exc:
+                item["replay"] = "held"
+                item["reason"] = type(exc).__name__
+        items.append(item)
+    return dict(authority="Independent reviewer must decide and supply evidence note",
+                reviews=items,next_after=items[-1]["id"] if items else None)
+
+
+def review_batch(base, entries):
+    """Replay every explicit decision before a single digest-pinned commit.
+
+    No default decisions, no bulk acceptance by replay, no change to proposal
+    authority. If any item is stale or invalid, none of the batch is recorded.
+    """
+    if not isinstance(entries,list) or not 1 <= len(entries) <= 128:
+        raise ValueError("Supply 1–128 individual review decisions")
+    checked, identities = [], set()
+    with closing(l.connect(base)) as db:
+        for entry in entries:
+            if not isinstance(entry,dict):
+                raise ValueError("Invalid review entry")
+            identity,decision,note = (entry.get(k) for k in ("id","decision","note"))
+            if (not isinstance(identity,str) or identity in identities or
+                    decision not in ("accepted","rejected") or not isinstance(note,str) or not note.strip()):
+                raise ValueError("Record unique individual review decisions and evidence notes")
+            identities.add(identity)
+            row = replay(db,identity,allow_published=False)
+            if entry.get("digest") != row["digest"]:
+                raise ValueError("Review evidence digest changed or missing")
+            if row["review"] != "pending":
+                raise ValueError("review already recorded")
+            checked.append((row,decision,note))
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            for row,decision,note in checked:
+                if not db.execute("""UPDATE trials SET review=?,review_note=?
                          WHERE id=? AND state='done' AND digest=? AND review='pending'""",
-                          (decision, note, identity, row["digest"])).rowcount:
-            raise ValueError("review already recorded")
-        l.event(db, f"{identity} · {decision} · {row['digest']}")
-    flow_events.emit(base, decision, row)
-    render(base, reviewed=True)
+                         (decision,note,row["id"],row["digest"])).rowcount:
+                    raise ValueError("review already recorded or evidence changed")
+                l.event(db,f"{row['id']} · {decision} · {row['digest']}")
+    for row,decision,_ in checked:
+        flow_events.emit(base,decision,row)
+    render(base,reviewed=True)
     if not w.active(base):
         render(base)
+    return len(checked)
+
+
+def review(base, identity, decision, note):
+    if decision not in ("accepted","rejected") or not isinstance(note,str) or not note.strip():
+        raise ValueError("record a review decision and evidence note")
+    with closing(l.connect(base)) as db:
+        row = db.execute("SELECT digest FROM trials WHERE id=? AND state='done'",(identity,)).fetchone()
+        if not row:
+            raise ValueError("review requires completed local evidence")
+    return review_batch(base,[dict(id=identity,decision=decision,note=note,digest=row["digest"])])
 
 
 def department(base, name, operation, *args):

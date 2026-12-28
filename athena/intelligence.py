@@ -353,6 +353,10 @@ class Observer:
         with closing(readonly(self.base)) as db:
             used, slots = db.execute("""SELECT (SELECT coalesce(sum(allocated),0) FROM trials
                                         WHERE state='running'),slots FROM director""").fetchone()
+            # Include technical claims from the same unified slot pool.
+            from . import work_queue
+            if work_queue.available(db):
+                used += work_queue.occupied(db)
             event = dict(publication=db.execute("SELECT status FROM publication").fetchone()[0],
                          director=self.mode, meta=self.status)
         try:
