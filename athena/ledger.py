@@ -31,6 +31,9 @@ CREATE TABLE IF NOT EXISTS trials (
     state TEXT DEFAULT 'queued', attempts INTEGER DEFAULT 0, error TEXT DEFAULT '',
     revision TEXT, result TEXT, digest TEXT, review TEXT DEFAULT 'pending', review_note TEXT DEFAULT '',
     started REAL, finished REAL, UNIQUE(lab, number));
+CREATE INDEX IF NOT EXISTS trial_active_slots ON trials(lab,allocated) WHERE state='running';
+CREATE INDEX IF NOT EXISTS trial_accepted_review ON trials(finished,id) WHERE state='done' AND review='accepted';
+CREATE INDEX IF NOT EXISTS trial_pending_review ON trials(finished,id) WHERE state='done' AND review='pending';
 CREATE INDEX IF NOT EXISTS completed ON trials(lab, finished DESC, id DESC);
 CREATE INDEX IF NOT EXISTS matched ON trials(number,lab);
 CREATE INDEX IF NOT EXISTS ready ON trials(lab,state,priority);
@@ -348,20 +351,32 @@ def recover(db):
         return count
 
 
-def records(db, identity=None, *, shortlist=None):
+def records(db, identity=None, *, shortlist=None, reviewed_only=False):
     links = defaultdict(list)
     selected = None if shortlist is None else r.dump(shortlist)
-    for row in db.execute("""SELECT parent,id FROM trials WHERE parent IS NOT NULL
-            AND (? IS NULL OR parent IN (SELECT value FROM json_each(?))) ORDER BY id""", (selected, selected)):
+    if identity is not None and shortlist is not None and identity not in shortlist:
+        return
+    if identity is not None:
+        child_rows = db.execute("SELECT parent,id FROM trials WHERE parent=? ORDER BY id",(identity,))
+    elif reviewed_only:
+        child_rows = db.execute("""SELECT t.parent,t.id FROM trials p
+             CROSS JOIN trials t ON t.parent=p.id WHERE p.state='done' AND p.review='accepted'
+             ORDER BY t.id""")
+    else:
+        child_rows = db.execute("""SELECT parent,id FROM trials WHERE parent IS NOT NULL
+            AND (? IS NULL OR parent IN (SELECT value FROM json_each(?))) ORDER BY id""", (selected, selected))
+    for row in child_rows:
         links[row["parent"]].append(row["id"])
     engine = settings(db)["engine"]
     fields = dict(db.execute("SELECT lab,runtime FROM field_labs")) if db.execute(
         "SELECT 1 FROM labs WHERE lab GLOB 'FIELD-*'").fetchone() else {}
+    where, args = ("id=?", (identity,)) if identity is not None else ("(? IS NULL OR id IN (SELECT value FROM json_each(?)))",(selected, selected))
+    if reviewed_only:
+        where += " AND review='accepted'"
     for row in db.execute("""SELECT (SELECT runtime FROM method_rounds m WHERE m.number=t.number) runtime,
                            id,lab,number AS 'case',revision,digest,review,review_note,parent,
                            reason,hypothesis,test,result FROM trials t WHERE state='done'
-                           AND (? IS NULL OR id=?) AND (? IS NULL OR id IN (SELECT value FROM json_each(?)))
-                           ORDER BY finished,id""", (identity, identity, selected, selected)):
+                           AND """+where+" ORDER BY finished,id", args):
         result = json.loads(row["result"])
         if r.digest(result) != row["digest"] or (result["lab"], result["case"]) != (row["lab"], row["case"]):
             raise ValueError(f"invalid evidence for {row['id']}")
@@ -402,14 +417,30 @@ def status(db, base):
                         (SELECT lab FROM trials AS source WHERE source.id=trials.parent) AS parent_lab
                         FROM trials WHERE lab=? AND state='queued' ORDER BY priority+bonus DESC,rowid LIMIT 1""",(lab,)).fetchone()
                 info["next"] = dict(candidate) if candidate else None
+                if info["next"]:
+                    info["next"]["blocking_reason"] = (
+                        "Director "+cfg["mode"] if cfg["mode"]!="running" else
+                        "Lab disabled" if not spec["enabled"] else "Lab paused" if spec["paused"] else
+                        spec["blocked"] or ("Awaiting verified worktree" if not spec["revision"] else
+                        "Awaiting admission, lab cap, or heavy-trial reservation"))
             for row in db.execute("""SELECT id,reason,started,hypothesis,parent,attempts,allocated AS weight,
                     (SELECT lab FROM trials AS source WHERE source.id=trials.parent) AS parent_lab
                     FROM trials WHERE lab=? AND state='running'""", (lab,)):
                 info["running"].append(dict(row))
                 info["busy"] += 1
                 info["cost"] += row["weight"]
+            if info.get("next") and cfg["mode"]=="running" and spec["enabled"] and not spec["paused"] and not spec["blocked"] and spec["revision"]:
+                if reflection.solo(db,lab) and info["busy"]:
+                    info["next"]["blocking_reason"] = "Timeout recovery requires an isolated lab retry"
+                elif info["cost"] >= info["cap"]:
+                    info["next"]["blocking_reason"] = "Configured laboratory cap occupied"
+                else:
+                    info["next"]["blocking_reason"] = "Eligible: awaiting admission or heavy-trial reservation"
         response["labs"].append(info)
     response.update(dict(db.execute("SELECT review,count(*) FROM trials WHERE state='done' GROUP BY review")))
+    oldest = db.execute("SELECT min(finished) FROM trials WHERE state='done' AND review='pending'").fetchone()[0]
+    response["review_queue"] = dict(pending=response["pending"],oldest_age_seconds=max(0,time.time()-oldest) if oldest is not None else None,
+                                    authority="Independent review required; replay does not confer acceptance")
     response["events"] = [dict(x) for x in db.execute("SELECT * FROM events ORDER BY rowid DESC LIMIT 14")]
     response["recent"] = [dict(row, page="") for row in db.execute("""
         SELECT id,lab,reason,review,parent,hypothesis,started,finished,

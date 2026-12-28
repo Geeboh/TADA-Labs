@@ -6,7 +6,7 @@ import shutil
 import time
 
 from . import memory_research as memory, next_phase as phase, research_worker, resilience, flow_events
-from . import storage_research as storage, timed_studies, work_queue as queue, workspace as w, discovery_frontier
+from . import storage_research as storage, timed_studies, work_queue as queue, workspace as w, discovery_frontier, meta, reflection
 
 
 def capacity(base):
@@ -35,6 +35,13 @@ class Research(ExitStack):
         self.previous = None
         self.lock = None
         self.admitted = self.next_check = 0
+        self.throughput = meta.Throughput()
+        self.pins = {}
+        self.resource_slots = None
+        self.next_sample = 0
+        self.low_since = None
+        self.unexplained_since = None
+        self.alerted = False
 
     def recover(self, db):
         for job in queue.running(db):
@@ -45,6 +52,16 @@ class Research(ExitStack):
                         retry=current)
         if self.session:
             queue.seed(db)
+            saved = db.execute("SELECT sample FROM research_supervision WHERE revision=?",(w.ROOT.name,)).fetchone()
+            if saved:
+                # No elapsed credit accrues across downtime. The persisted
+                # sample is advisory and can never authorize a worker.
+                try:
+                    credit = float(json.loads(saved[0])["timing_credit_seconds"])
+                    if 0 <= credit < float("inf"):
+                        self.throughput.credit = credit
+                except (ValueError,TypeError,KeyError):
+                    pass
 
     def record(self, db, job, row, reason, *, retry=False):
         if row:
@@ -63,6 +80,7 @@ class Research(ExitStack):
     def complete(self, db, job, future):
         if job["kind"]!="phase":
             self.next_check = 0
+            self.throughput.finish_timing(time.monotonic())
         error = future.exception()
         # Keep private exception details out of the network-facing ledger.
         # A fast comparison can run all four arms between ledger flushes.
@@ -81,12 +99,39 @@ class Research(ExitStack):
     def flush(self, db, running):
         if not self.session:
             return
+        self.throughput.observe(time.monotonic(), any(j.get("kind")=="phase" for j in running.values()))
         if self.lock and not any("kind" in job for job in running.values()):
             self.close()
             self.lock = None
         self._collect_steps()
-        if self.pending or self.hold != self.previous:
-            queue.progress(db,self.pending,self.hold)
+        now = time.monotonic()
+        sample = None
+        if now >= self.next_sample:
+            cfg = db.execute("SELECT mode,slots FROM director").fetchone()
+            used = sum(j["cost"] for j in running.values())
+            phase_eligible = queue.eligible_phase(db,self.pins)
+            queued = db.execute("SELECT count(*) FROM research_jobs WHERE revision=? AND state='queued'",
+                                (w.ROOT.name,)).fetchone()[0]
+            low = cfg["mode"]=="running" and queued and used < cfg["slots"] and phase_eligible
+            self.low_since = (self.low_since if self.low_since is not None else now) if low else None
+            sample = dict(time=time.time(),used=used,slots=cfg["slots"],queued=queued,
+                          phase_eligible=phase_eligible, resource_slots=self.resource_slots,
+                          pinned=sorted(k for k,v in self.pins.items() if v),
+                          timing_credit_seconds=round(self.throughput.credit,1),
+                          idle_with_eligible_seconds=round(now-self.low_since,1) if low else 0,
+                          hold=self.hold)
+            unexplained = low and not self.hold and self.resource_slots is not None and self.resource_slots >= cfg["slots"]
+            self.unexplained_since = (self.unexplained_since if self.unexplained_since is not None else now) if unexplained else None
+            if not unexplained:
+                self.alerted = False
+            if unexplained and now-self.unexplained_since >= 30 and not self.alerted:
+                with db:
+                    reflection.operational(db,"Research admission","Sustained free slots with queue-eligible technical work and no reported hold. Inspect dispatch and result commit latency.")
+                self.alerted = True
+            sample["unexplained_seconds"] = round(now-self.unexplained_since,1) if unexplained else 0
+            self.next_sample = now+5
+        if self.pending or self.hold != self.previous or sample is not None:
+            queue.progress(db,self.pending,self.hold,sample=sample)
             self.pending.clear()
             self.previous = self.hold
 
@@ -118,7 +163,9 @@ class Research(ExitStack):
             else:
                 future = workers.submit(timed_studies.perform,*args,self.session)
                 self.admitted = 0
+                self.throughput.start_timing(time.monotonic())
             running[future] = job
+            self.throughput.observe(time.monotonic(), any(j.get("kind")=="phase" for j in running.values()))
             flow_events.emit(self.base,"start",job)
 
     def fill(self, db, workers, running, slots, *, share=False):
@@ -148,27 +195,39 @@ class Research(ExitStack):
             except (OSError,ValueError,TypeError,KeyError,RuntimeError) as exc:
                 resilience.incident(self.base,"Timing agenda",exc)
         pins = {k:phase.pin(self.base,k) for k in ("LAB-004","LAB-005")}
+        self.pins = pins
         # Replenish before dispatch, including when all original topics have
         # exhausted their finite parameter grids. Scale with usable capacity.
-        discovery_frontier.refill(db,slots,pins)
+        # Avoid a write transaction just to discover a healthy reservoir.
+        # The refill itself rechecks its threshold and the current control mode.
+        queued_phase = queue.eligible_count(db,pins)
+        if queued_phase < 2*slots:
+            discovery_frontier.refill(db,slots,pins)
         pending = dict(db.execute("""SELECT kind,count(*) FROM research_jobs WHERE
                         revision=? AND state='queued' GROUP BY kind""",(w.ROOT.name,)))
         if not pending:
             self.hold = "" if active else "Current comparisons complete. Awaiting new questions or scheduled rechecks."
             return
-        allowed = min(free,capacity(self.base)-len(active))
+        self.resource_slots = capacity(self.base)
+        allowed = min(free,self.resource_slots-len(active))
         if allowed<=0:
             self.hold = "Waiting for known memory and scratch space above the reserve"
             return
         if not self._acquire():
             return
         self.hold = ""
-        timed = [kind for kind in timed_studies.KINDS if pending.get(kind)]
-        if pending.get("phase") and (not timed or self.admitted < self.WAVE):
+        timed = [row[0] for row in db.execute("""SELECT kind FROM research_jobs
+            WHERE revision=? AND state='queued' AND kind IN ('storage','memory')
+            GROUP BY kind ORDER BY min(rowid)""",(w.ROOT.name,))]
+        eligible = queue.eligible_phase(db,pins)
+        if eligible and (not timed or not self.throughput.timing_due(self.admitted,self.WAVE,eligible)):
             jobs = queue.claim(db,allowed,pins)
             if jobs:
+                if allowed < free:
+                    self.hold = "Technical resource ceiling: known memory and scratch space above the reserve"
                 self._submit(workers,running,jobs)
                 return
+        if pending.get("phase") and not eligible:
             blocked = []
             if db.execute("SELECT paused FROM labs WHERE lab='FRA-01'").fetchone()[0]:
                 blocked.append("FRA-01 is paused")
@@ -192,6 +251,13 @@ class Research(ExitStack):
                     continue
             jobs = queue.claim(db,1,{},kind=kind)
             if jobs:
+                self.hold = "Timing comparison in progress. Other lab trials can continue."
                 self._submit(workers,running,jobs)
                 return
         self.admitted = 0
+        if eligible:
+            # A due but resource-deferred timing request must not waste this
+            # entire dispatch turn or repeatedly drain the technical pool.
+            jobs = queue.claim(db,allowed,pins)
+            if jobs:
+                self._submit(workers,running,jobs)

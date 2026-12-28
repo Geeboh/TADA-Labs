@@ -240,3 +240,52 @@ A running continuous director checks after initial worktree setup and then every
 - `checkpoint` writes an integrity-checked SQLite backup. Retain the matching source revision and worktrees separately. Startup recovers interrupted claims. After diagnosis, stop the director and run `recover` to retry failed work below three attempts. Preserve the original ledger on engine drift or corruption. There is no automatic migration or checkpoint restore.
 
 Run `python3 -B -S -m unittest discover -s tests -v` for the offline director suite. The [independent packet check](../tests/test_oracle.py) covers 102 synthetic cases and 24 strict row-boundary decisions. Real imagery, terrain, distributed execution, model-backed supervision and deployment remain outside this evidence.
+
+### Throughput starvation and independent review
+
+The technical pool deliberately runs a single timing comparison in isolation
+from other technical comparisons. The director does not remove this scientific
+control to make occupancy look better. After a timing comparison, ATHENA-META
+credits eligible structural comparisons with four times the measured elapsed
+timing window before isolating the technical pool again (and retains the initial
+192-admission wave). No credit is consumed while the structural pool is idle.
+When no phase work is eligible, due timing work can run immediately. A
+resource-deferred timing request yields to safe eligible structural work.
+This is a duty-budget policy, not a guarantee of 80% utilisation: pauses,
+resource ceilings, pins, timing isolation, and ordinary heavy reservations
+remain authoritative. No memory or disk reserve is reduced.
+
+The queue lists blocking reasons for the visible queued jobs. The Research
+activity view reports the latest five-second admission sample, configured and
+occupied slots, a conservative technical resource ceiling, and time with
+queue-eligible work and free slots; stale samples are labelled as unavailable.
+Sustained unexplained underutilisation is recorded as an operational incident
+for the existing META/Engineering recovery process. Inspect `athena status`
+and System health before changing controls. A screenshot alone cannot establish
+whether a timing study, a memory limit, update gate, stale telemetry, or an
+unexplained dispatcher stall caused low occupancy.
+
+Trial review is separate from the Research Decision Centre's proposed-work
+approval. A completed result or successful deterministic replay is **not** an
+independent scientific decision. Export a bounded local packet:
+
+```sh
+athena review-queue --limit 32 --verify > review-packet.json
+```
+
+An independent reviewer must inspect each result and its limits, then populate
+each selected packet entry with its explicit `decision` (accepted or rejected)
+and evidence-specific `note`. Remove unreviewed entries. Submit the reviewed
+packet:
+
+```sh
+athena review-batch review-packet.json
+```
+
+Each entry must retain its exact evidence digest. ATHENA replays each result,
+checks it is still pending, commits the entire batch atomically, emits existing
+review events, and rebuilds the reviewed edition once. No default acceptance,
+automatic proposal authorisation, or publication permission is granted.
+The existing single-trial review command remains supported. If rendering
+fails after the durable review commit, regenerate the edition using
+`athena library --reviewed` rather than replaying the decisions.

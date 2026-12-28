@@ -747,12 +747,12 @@ function workTotals(s) {
 function activity(s) {
   const r=s.research || {}, active=[], queue=[];
   const fraPaused=s.labs.some(l=>l.lab==="FRA-01" && l.mode==="paused");
-  const next=(r.upcoming || []).map(j=>fraPaused && isAtlas(j) ? {...j,held:"FRA-01 paused"} : j);
+  const next=(r.upcoming || []).map(j=>fraPaused && isAtlas(j) ? {...j,held:"FRA-01 paused"} : j.blocking_reason ? {...j,held:j.blocking_reason.startsWith("Eligible:") ? "" : j.blocking_reason} : j);
   for (const lab of s.labs) {
     const origin={lab:lab.lab,title:lab.name};
     for (const job of lab.running || []) active.push({...origin,...job,state:"running",cost:job.weight});
     if (lab.queued) queue.push({...origin,...lab.next,state:"queued",waiting:lab.queued,
-      held:lab.blocked || (lab.mode==="paused" ? "Lab paused" : "")});
+      held:lab.blocked || (lab.mode==="paused" ? "Lab paused" : (lab.next?.blocking_reason?.startsWith("Eligible:") ? "" : lab.next?.blocking_reason || ""))});
   }
   const results = (s.recent || []).map(t=>({...t,state:"done"})).concat(r.recent || []);
   active.push(...(r.active || []));
@@ -857,6 +857,13 @@ function showStudies(s) {
   if (!r) notes.push("Study status is unavailable. Counts cover lab trials only.");
   if (totals.interrupted) notes.push("Worker claims awaiting recovery · "+totals.interrupted+".");
   if (r?.hold && s.active) notes.push(r.hold);
+  const supervision=r?.supervision;
+  if (s.active && supervision && Date.now()/1000-supervision.time<20 &&
+      supervision.idle_with_eligible_seconds>=10)
+    notes.push("META: free slots with eligible technical work for "+Math.round(supervision.idle_with_eligible_seconds)+"s. "+
+      (supervision.hold || "Inspect admission/commit latency.")+
+      (Number.isFinite(supervision.resource_slots) ? " Resource ceiling: "+supervision.resource_slots+" technical slots." : ""));
+  if (s.review_queue?.pending) notes.push(s.review_queue.pending.toLocaleString()+" trials await independent review; replay alone does not approve them. Use athena review-queue.");
   if (waiting && paused) notes.push("Lab controls show paused and blocked queues.");
   if (empty && waiting) notes.push("No work is queued. Check the latest outcomes and follow-up decisions.");
   put($("studyStatus"),notes.join(" "));

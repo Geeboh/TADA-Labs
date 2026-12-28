@@ -61,3 +61,16 @@ TMPDIR="$PWD/.runtime" PYTHONPATH=. python3 -B -S tests/stress_intelligence.py
 ```
 
 The rehearsal retains and rechecks 25,000 synthetic historical results while real workers, extraction, documentation, the HTTP dashboard and local Pages generation compete with a SQLite writer. Git checkout and publication transport use fixtures. It checks pins, evidence digests and database integrity, then reports scan time, CPU, bytes and request latency. The paired no-op benchmark isolates producer overhead. Timing depends on the machine and workload. Synthetic repetitions support load testing only.
+
+### Adaptive throughput supervision
+
+META's in-process duty budget is applied by the existing director, not by a
+second scheduler. The observer's occupied-slot telemetry now combines ordinary
+trial reservations and technical claims. The private current-revision admission
+sample tracks the cause of holds, measured timing debt, known resource ceiling,
+and free-slot duration with queue-eligible technical work. This is a
+diagnostic, not a license to override the configured caps, update or
+qualification locks, or independent-review authority. An unexplained
+30-second low-occupancy episode can generate one operational incident for the
+existing Engineering path. Explicit timing and resource holds remain visible
+without being treated as software failures.

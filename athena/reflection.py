@@ -33,7 +33,7 @@ def success(db, lab, identity):
 
 def solo(db, lab):
     return db.execute("""SELECT trial FROM lessons WHERE lab=? AND kind='Timeout' AND status='open'
-        AND trial IN (SELECT id FROM trials WHERE state IN ('queued','running'))
+        AND EXISTS (SELECT 1 FROM trials WHERE id=lessons.trial AND state IN ('queued','running'))
         ORDER BY time LIMIT 1""", (lab,)).fetchone()
 
 

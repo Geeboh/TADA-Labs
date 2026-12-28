@@ -62,6 +62,12 @@ def cli():
     check.add_argument("id")
     check.add_argument("decision", choices=["accepted", "rejected"])
     check.add_argument("--note", required=True, help="independent reviewer and evidence")
+    review_queue = subs.add_parser("review-queue",help="export bounded pending independent review packets")
+    review_queue.add_argument("--limit",type=int,default=32)
+    review_queue.add_argument("--lab")
+    review_queue.add_argument("--verify",action="store_true",help="replay evidence without deciding")
+    batch = subs.add_parser("review-batch",help="record explicit digest-pinned independent review decisions")
+    batch.add_argument("file",type=Path)
     subs.add_parser("brief").add_argument("lab", nargs="?")
     plan = subs.add_parser("vigil")
     plan.add_argument("lab")
@@ -218,7 +224,7 @@ def main():
     if cmd == "doctor" and args.read_only:
         connection = sqlite3.connect((base / "director.db").as_uri() + "?mode=ro", uri=True)
         connection.row_factory = sqlite3.Row
-    elif cmd in ("status", "history", "rules", "brief", "configure") and (base / "director.db").is_file():
+    elif cmd in ("status", "history", "rules", "brief", "configure", "review-queue") and (base / "director.db").is_file():
         connection = ledger.connect(base)
     else:
         connection = ledger.initialize(base)
@@ -309,6 +315,15 @@ def main():
             show(director.replay(db, args.id))
         elif cmd == "review":
             director.review(base, args.id, args.decision, args.note)
+        elif cmd == "review-queue":
+            show(director.review_queue(db,args.limit,args.lab,verify=args.verify))
+        elif cmd == "review-batch":
+            if args.file.stat().st_size > 2<<20:
+                raise ValueError("Review batch exceeds 2 MiB")
+            document = json.loads(args.file.read_text())
+            if not isinstance(document,dict):
+                raise ValueError("Expected review packet object")
+            show(dict(recorded=director.review_batch(base,document.get("reviews"))))
         elif cmd == "vigil":
             rows = [dict(x) for x in db.execute("""SELECT id, lab, number AS 'case', review FROM trials
                         WHERE lab=? AND state='done' AND review='pending' ORDER BY finished LIMIT 16""", (args.lab,))]

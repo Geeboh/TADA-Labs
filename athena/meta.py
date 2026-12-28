@@ -314,3 +314,35 @@ def candidates(report, lab):
 
 def bonus(report, lab):
     return next(iter(candidates(report, lab)), "")
+
+
+class Throughput:
+    """Control timing-study duty using measured cohort time, not queue length.
+
+    Timing studies need a quiet technical pool. After a timing study, credit
+    structural research with four times its measured wall duration before
+    another isolation window, if eligible structural work exists. No credit
+    accrues while paused, blocked, or idle. The first timing window still
+    requires the established wave of admissions.
+    """
+    def __init__(self):
+        self.credit = 0.0
+        self.last = None
+        self.phase_active = False
+        self.timing_started = None
+
+    def observe(self, now, phase_active):
+        if self.last is not None and self.phase_active:
+            self.credit = max(0.0, self.credit - max(0.0, now-self.last))
+        self.last, self.phase_active = now, phase_active
+
+    def start_timing(self, now):
+        self.timing_started = now
+
+    def finish_timing(self, now):
+        if self.timing_started is not None:
+            self.credit = 4 * max(0.0, now-self.timing_started)
+            self.timing_started = None
+
+    def timing_due(self, admitted, wave, eligible):
+        return not eligible or (admitted >= wave and self.credit <= 0)

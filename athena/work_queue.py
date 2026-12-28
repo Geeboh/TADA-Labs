@@ -18,11 +18,14 @@ CREATE TABLE IF NOT EXISTS research_jobs(
     attempts INTEGER DEFAULT 0, stamp INTEGER UNIQUE, lab_pin TEXT, started REAL, finished REAL,
     step INTEGER DEFAULT 0, reason TEXT DEFAULT '', a REAL, b REAL, report TEXT,
     UNIQUE(revision,kind,topic,recipe));
+CREATE INDEX IF NOT EXISTS research_queued ON research_jobs(revision,kind) WHERE state='queued';
 CREATE INDEX IF NOT EXISTS research_order ON research_jobs(revision,state,kind,depth);
 CREATE INDEX IF NOT EXISTS research_mining ON research_jobs(kind,state,finished DESC);
 CREATE INDEX IF NOT EXISTS research_rate ON research_jobs(topic,state,finished DESC);
 CREATE INDEX IF NOT EXISTS research_active ON research_jobs(state) WHERE state='running';
 CREATE INDEX IF NOT EXISTS research_results ON research_jobs(revision,finished DESC);
+CREATE TABLE IF NOT EXISTS research_supervision(
+    revision TEXT PRIMARY KEY, sample TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS research_state(
     revision TEXT PRIMARY KEY, peak INTEGER NOT NULL DEFAULT 0, hold TEXT DEFAULT '');
 """ + discovery_frontier.SCHEMA
@@ -89,6 +92,21 @@ def unpack(row):
 
 def running(db):
     return [unpack(row) for row in db.execute("SELECT * FROM research_jobs WHERE state='running'")]
+
+
+def eligible_count(db,pins, *, existence=False):
+    # Same eligibility predicate as claim; count only current unpaused work.
+    select = "1" if existence else "count(*)"
+    limit = " LIMIT 1" if existence else ""
+    row = db.execute("SELECT "+select+""" FROM research_jobs WHERE revision=? AND state='queued'
+          AND kind='phase' AND (atlas=0 OR NOT (SELECT paused FROM labs WHERE lab='FRA-01'))
+          AND (owner IS NULL OR (owner='LAB-004' AND ?) OR (owner='LAB-005' AND ?))"""+limit,
+          (w.ROOT.name,bool(pins.get("LAB-004")),bool(pins.get("LAB-005")))).fetchone()
+    return row[0] if row else 0
+
+
+def eligible_phase(db,pins):
+    return bool(eligible_count(db,pins,existence=True))
 
 
 @resilience.transaction
@@ -173,10 +191,13 @@ def finish(db, job, values, reason, children, report=None, *, failed=False, retr
 
 
 @resilience.transaction
-def progress(db, changes, hold):
+def progress(db, changes, hold, *, sample=None):
     with db:
         db.executemany("UPDATE research_jobs SET step=? WHERE id=? AND state='running' AND stamp=?",changes)
         db.execute("UPDATE research_state SET hold=? WHERE revision=? AND hold<>?",(hold,w.ROOT.name,hold))
+        if sample is not None:
+            db.execute("INSERT OR REPLACE INTO research_supervision VALUES(?,?)",
+                       (w.ROOT.name,json.dumps(sample,allow_nan=False)))
 
 
 def display(row):
@@ -224,8 +245,37 @@ def summary(db, *, details=True):
         return data
     def items(where):
         return [display(row) for row in db.execute("SELECT * FROM research_jobs WHERE revision=? AND "+where,(revision,))]
+    # A stale sample must not masquerade as current admission state.
+    sample = None
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_supervision'").fetchone():
+        row = db.execute("SELECT sample FROM research_supervision WHERE revision=?",(revision,)).fetchone()
+        if row:
+            sample = json.loads(row[0])
+    data["supervision"] = sample
     data["active"]=items("state='running' ORDER BY started")
     data["upcoming"]=items("state='queued' ORDER BY rowid LIMIT 64")
+    mode, slots = db.execute("SELECT mode,slots FROM director").fetchone()
+    used = data["running"] + db.execute("SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
+    paused = db.execute("SELECT paused FROM labs WHERE lab='FRA-01'").fetchone()[0]
+    fresh = sample and 0 <= time.time()-sample["time"] < 20
+    for job in data["upcoming"]:
+        if mode != "running":
+            reason = "Director "+mode
+        elif paused and job["atlas"]:
+            reason = "FRA-01 paused"
+        elif fresh and job["owner"] and job["owner"] not in sample["pinned"]:
+            reason = job["owner"]+" needs a verified worktree"
+        elif used >= slots:
+            reason = "Configured slots occupied"
+        elif job["kind"] != "phase" and any(j["kind"]=="phase" for j in data["active"]):
+            reason = "Timing isolation: waiting for structural cohort and measured duty budget"
+        elif fresh and data["hold"]:
+            reason = data["hold"]
+        elif not fresh:
+            reason = "Admission sample unavailable or stale"
+        else:
+            reason = "Eligible: awaiting director admission"
+        job["blocking_reason"] = reason
     data["recent"]=items("state IN ('done','failed') ORDER BY finished DESC LIMIT 32")
     data["topics"]=items("kind='phase' AND depth=0 AND topic<>'DISCOVERY' ORDER BY rowid")
     for job in data["active"]+data["upcoming"]+data["recent"]:
