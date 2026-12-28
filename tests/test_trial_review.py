@@ -160,7 +160,7 @@ class AutonomousReviewTests(TestCase):
             def submit(self,*args):
                 return Future()
         with (patch.object(next_phase.q,"live",return_value=True),
-              patch.object(dispatch,"capacity",return_value=64),
+              patch.object(dispatch,"capacity",return_value=(64,64,True)),
               patch.object(dispatch.storage,"sprint_resources"),
               patch.object(timed_studies,"enqueue")):
             # Enqueue explicit timing request using its ordinary contract.
@@ -175,6 +175,8 @@ class AutonomousReviewTests(TestCase):
             coordinator.fill(self.db,Held(),running,64)
             self.assertFalse(coordinator.review_drain)
             self.assertEqual([j["kind"] for j in running.values()],["memory"])
+            self.finish("LAB-001",research.sweep(2,1))
+            self.assertEqual(meta.claim(self.db,64,elastic=True),[])
 
     def test_protocol_change_and_reactivated_digest_do_not_reuse_receipt(self):
         identity=self.finish("LAB-001",research.sweep(2,0))
@@ -214,6 +216,7 @@ class AutonomousReviewTests(TestCase):
               patch.object(timed_studies,"enqueue")):
             coordinator.fill(self.db,None,running,64)
         self.assertEqual(coordinator.resource_slots,0)
+        self.assertTrue(coordinator.review_reclaim)
         self.assertEqual(len(running),1)
 
     def test_continuous_director_automatically_reviews_historical_trial(self):
@@ -240,3 +243,183 @@ class AutonomousReviewTests(TestCase):
                 running.result(timeout=15)
         self.assertEqual(meta.status(self.db)["queued"],0)
         self.assertEqual(meta.occupied(self.db),0)
+
+    def test_elastic_64_claims_return_to_research_then_borrow_again(self):
+        with self.db:
+            self.db.executemany("""INSERT INTO trials(id,lab,number,state,review,finished,digest)
+                VALUES(?,'FRA-01',?,'done','pending',?,'fixture')""",
+                ((f"elastic-{i:06}",100000+i,i) for i in range(256)))
+        protected=meta.claim(self.db,64)
+        self.assertEqual(len(protected),16)
+        loans=meta.claim(self.db,64,elastic=True)
+        self.assertEqual(len(loans),48)
+        self.assertEqual(meta.status(self.db)["borrowed_slots"],48)
+        self.assertEqual(meta.occupied(self.db),64)
+        # New research arrives; release existing loans without cancelling them.
+        with self.db:
+            for i in range(48):
+                self.db.execute("""INSERT INTO research_jobs(id,revision,kind,topic,programme,title,metric,
+                    question,recipe,depth,atlas) VALUES(?,?,'phase','fixture','fixture','fixture','bytes','fixture',?,0,0)""",
+                    (f"return-{i}",workspace.ROOT.name,str(i)))
+        self.assertEqual(work_queue.claim(self.db,64,{}),[])
+        for job in loans:
+            self.complete(job,("escalated","synthetic dispatch receipt"))
+        jobs=work_queue.claim(self.db,64,{})
+        self.assertEqual(len(jobs),48)
+        self.assertEqual(meta.claim(self.db,64,elastic=True),[])
+        self.assertEqual(meta.status(self.db)["borrowed_slots"],0)
+        with self.db:
+            self.db.execute("UPDATE research_jobs SET state='done' WHERE state='running'")
+        self.assertEqual(len(meta.claim(self.db,64,elastic=True)),48)
+        ledger.control(self.db,{"slots":32,"seconds":60})
+        self.assertEqual(meta.claim(self.db,64,elastic=True),[])
+        self.assertEqual(meta.occupied(self.db),64) # drain, never cancel
+        ledger.control(self.db,{"mode":"paused"})
+        self.assertEqual(meta.claim(self.db,64,elastic=True),[])
+
+    def test_elastic_resource_budget_is_not_a_fixed_share(self):
+        from athena import memory_research as memory
+        with patch.object(memory,"memory_headroom",return_value=memory.RESERVE+64*meta.PROCESS_CAP):
+            self.assertEqual(meta.capacity(self.base,64,elastic=True),64)
+            self.assertEqual(meta.capacity(self.base,64),16)
+            self.assertEqual(meta.capacity(self.base,64,ordinary_active=32,elastic=True),32)
+        with patch.object(memory,"memory_headroom",return_value=None):
+            self.assertEqual(meta.capacity(self.base,64,elastic=True),0)
+
+    def test_continuous_director_lends_and_reclaims_actual_slots(self):
+        with self.db:
+            self.db.execute("UPDATE labs SET enabled=0")
+            self.db.executemany("""INSERT INTO trials(id,lab,number,state,review,finished,digest,result)
+                VALUES(?,'FRA-01',?,'done','pending',?,'fixture','{"outcome":"Negative"}')""",
+                ((f"cohort-{i:06}",100000+i,i) for i in range(256)))
+            for case in range(24,72):
+                ledger.propose(self.db,"FRA-01",case,None,"fixture",10)
+        first_release=Event()
+        remainder_release=Event()
+        science_release=Event()
+        prepared=Event()
+        stop=Event()
+
+        def review_worker(base,job):
+            gate=first_release if int(job["id"].split("-")[-1])<64 else remainder_release
+            if not gate.wait(20):
+                raise TimeoutError("fixture review deadline")
+            return "escalated","synthetic dispatch receipt"
+
+        def science_worker(tree,job,engine):
+            if not science_release.wait(20):
+                raise TimeoutError("fixture science deadline")
+            return research.investigate(job["lab"],job["number"])
+
+        def prepare(base,db,ready,pending,setup):
+            if db.execute("SELECT enabled FROM labs WHERE lab='FRA-01'").fetchone()[0]:
+                ready["FRA-01"]=base
+                prepared.set()
+            return None
+
+        def wait_for(predicate):
+            deadline=time.monotonic()+10
+            while time.monotonic()<deadline:
+                if predicate():
+                    return
+                time.sleep(.03)
+            self.fail("director did not reach expected slot allocation")
+
+        def science_slots():
+            return self.db.execute("SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
+
+        with (patch.object(meta,"capacity",side_effect=lambda base,slots,*a,elastic=False,**kw:slots if elastic else meta.protected_share(slots)),
+              patch.object(meta,"perform",review_worker),
+              patch.object(director,"perform",science_worker),
+              patch.object(director,"prepare_ready",prepare),
+              patch.object(director,"render"),
+              patch.object(director.intelligence.Observer,"tick"),
+              patch.object(director.intelligence.Observer,"collect"),
+              patch.object(director.relationship_lab.Service,"tick"),
+              patch.object(director.frontier,"commission",return_value=False),
+              patch.object(director.exchange,"advance"),
+              patch.object(director.pages,"due",return_value=False),
+              patch.object(director.improvement,"due",return_value=None),
+              ThreadPoolExecutor(1) as pool):
+            running=pool.submit(director.run,self.base,continuous=True,shutdown=stop)
+            try:
+                wait_for(lambda:meta.occupied(self.db)==64)
+                self.assertEqual(meta.status(self.db)["borrowed_slots"],48)
+                with self.db:
+                    self.db.execute("UPDATE labs SET enabled=1,cap=64 WHERE lab='FRA-01'")
+                self.assertTrue(prepared.wait(5))
+                first_release.set()
+                wait_for(lambda:science_slots()>=48)
+                self.assertLessEqual(meta.occupied(self.db)+science_slots(),64)
+                self.assertLessEqual(meta.occupied(self.db),16)
+            finally:
+                stop.set()
+                first_release.set()
+                remainder_release.set()
+                science_release.set()
+                running.result(timeout=25)
+        self.assertEqual(meta.occupied(self.db),0)
+
+    def test_external_qualification_blocks_new_review_admission(self):
+        self.finish("LAB-001",research.sweep(2,0))
+        with self.db:
+            self.db.execute("UPDATE labs SET enabled=0")
+        stop=Event()
+        ready=Event()
+        checked=Event()
+        def capacity(*args,**kwargs):
+            checked.set()
+            return 64
+        with (patch.object(meta,"capacity",side_effect=capacity),
+              patch.object(director.intelligence.Observer,"tick"),
+              patch.object(director.intelligence.Observer,"collect"),
+              patch.object(director.relationship_lab.Service,"tick"),
+              patch.object(director.frontier,"commission",return_value=False),
+              patch.object(director.pages,"due",return_value=False),
+              patch.object(director.improvement,"due",return_value=None),
+              ThreadPoolExecutor(1) as pool):
+            with workspace.exclusive(self.base,"qualification-study"):
+                running=pool.submit(director.run,self.base,continuous=True,shutdown=stop,ready=ready)
+                try:
+                    self.assertTrue(ready.wait(5))
+                    self.assertFalse(checked.wait(1.2))
+                    self.assertEqual(meta.occupied(self.db),0)
+                except BaseException:
+                    stop.set()
+                    raise
+            try:
+                self.assertTrue(checked.wait(5))
+                deadline=time.monotonic()+5
+                while not meta.status(self.db)["verified"] and time.monotonic()<deadline:
+                    time.sleep(.05)
+                self.assertEqual(meta.status(self.db)["verified"],1)
+            finally:
+                stop.set()
+                running.result(timeout=15)
+
+    def test_review_rss_can_hide_reclaimable_technical_memory(self):
+        from athena import memory_research as memory
+        self.finish("LAB-001",research.sweep(2,0))
+        job=meta.claim(self.db,64,elastic=True)[0]
+        future=Future()
+        running={future:job}
+        coordinator=self.enterContext(dispatch.Research(self.base,"fixture"))
+        coordinator.recover(self.db)
+        class Held:
+            def submit(self,*args):
+                return Future()
+        with (patch.object(next_phase.q,"live",return_value=True),
+              patch.object(timed_studies,"enqueue"),
+              patch.object(memory,"memory_headroom",return_value=memory.RESERVE+memory.PROCESS_CAP)):
+            coordinator.fill(self.db,Held(),running,64)
+            self.assertEqual(coordinator.resource_slots,0)
+            self.assertTrue(coordinator.review_reclaim)
+        self.complete(job,("verified","fixture receipt"))
+        del running[future]
+        with (patch.object(next_phase.q,"live",return_value=True),
+              patch.object(timed_studies,"enqueue"),
+              patch.object(memory,"memory_headroom",return_value=memory.RESERVE+memory.PROCESS_CAP+memory.MEMORY_BUDGET)):
+            coordinator.fill(self.db,Held(),running,64)
+            self.assertFalse(coordinator.review_reclaim)
+            self.assertEqual(len(running),1)
+            self.assertEqual(next(iter(running.values()))["kind"],"phase")

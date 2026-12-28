@@ -20,7 +20,7 @@ class Unified(unittest.TestCase):
         ledger.control(self.db,{"slots":48,"seconds":60})
         self.coordinator = self.enterContext(dispatch.Research(self.base,"fixture"))
         self.enterContext(patch.object(phase.q,"live",return_value=True))
-        self.enterContext(patch.object(dispatch,"capacity",return_value=64))
+        self.enterContext(patch.object(dispatch,"capacity",return_value=(64,64,True)))
 
     def test_mixed_atomic_budget_and_control_limits(self):
         self.coordinator.recover(self.db)
@@ -140,7 +140,7 @@ class Unified(unittest.TestCase):
             self.coordinator.fill(self.db,None,running,48)
             self.assertIn("qualification",self.coordinator.hold)
         self.assertFalse(running)
-        with patch.object(dispatch,"capacity",return_value=0):
+        with patch.object(dispatch,"capacity",return_value=(0,0,False)):
             self.coordinator.fill(self.db,None,running,48)
             self.assertIn("memory",self.coordinator.hold)
         self.assertFalse(queue.occupied(self.db))

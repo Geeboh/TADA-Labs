@@ -945,7 +945,7 @@ function flowModel(s) {
     review.queued+=s.meta_review.queued || 0;
     if (s.active===false) review.interrupted+=claims;
     else {review.running+=claims;review.slots+=claims;}
-    review.name="Independent verification · "+(s.meta_review.verified || 0)+" verified";
+    review.name="Independent verification · "+(s.meta_review.verified || 0)+" verified · "+(s.meta_review.borrowed_slots || 0)+" borrowed slots";
     review.hold=s.meta_review.queued ? s.meta_review.blocking_reason : "";
   }
   const laneOf=j=>j.lab || (research.lanes ? studyLane(j) : "ATHENA-RESEARCH");
