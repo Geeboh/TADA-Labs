@@ -49,31 +49,63 @@ CREATE TABLE IF NOT EXISTS evidence_objects (key TEXT PRIMARY KEY REFERENCES pro
 """
 
 
-def connect(base, *, backend="sqlite", dsn=None, schema=None):
-    """Explicit backend selection for isolated operational qualification.
-
-    The managed runtime continues to use SQLite until cutover qualification.
-    Never fall back from a requested backend.
-    """
-    if backend == "postgresql":
-        if not dsn or not schema:
-            raise ValueError("PostgreSQL requires an explicit DSN and native schema")
-        from .postgres_ledger import Session
-        return Session(dsn, schema)
-    if backend != "sqlite" or dsn is not None or schema is not None:
-        raise ValueError("Invalid ledger backend configuration")
-    db = sqlite3.connect(base / "director.db", timeout=15, factory=resilience.LedgerConnection)
-    db.control_path = base / "control-admission.lock"
-    db.row_factory = sqlite3.Row
-    db.execute("PRAGMA foreign_keys=ON")
-    return db
+def connect(base, *, backend=None, dsn=None, schema=None, read_only=False, timeout=15):
+    """Select the persisted authority unless an isolated fixture requests a backend."""
+    from . import backend as authority
+    base=__import__("pathlib").Path(base)
+    fd=authority.lock(base)
+    try:
+        cfg=authority.configuration(base)
+        if cfg.get("phase","active")!="active":
+            raise RuntimeError("Interrupted ledger authority transfer; resume storage migrate or rollback as indicated by storage status")
+        if backend is None:
+            backend=cfg["backend"]
+            dsn=cfg.get("dsn")
+            schema=cfg.get("schema")
+        elif cfg["backend"]!="sqlite":
+            raise ValueError("Explicit backend cannot bypass active authority")
+        if backend=="postgresql":
+            if not dsn or not schema: raise ValueError("PostgreSQL requires explicit configuration")
+            authority.driver(base)
+            from .postgres_ledger import Session
+            db=Session(dsn,schema,read_only=read_only,timeout=timeout,
+                       concurrent=cfg["backend"]=="postgresql")
+            if cfg["backend"]=="postgresql" and (db.source_sha256!=cfg["source_sha256"] or db.authority_id!=cfg.get("authority_id")):
+                db.close()
+                raise ValueError("PostgreSQL source manifest differs from authority")
+            try: db.own_authority(cfg.get("authority_id"))
+            except BaseException:
+                db.close()
+                raise
+        elif backend=="sqlite" and dsn is None and schema is None:
+            path=base/"director.db"
+            if path.is_symlink(): raise ValueError("Linked ledger")
+            db=sqlite3.connect(path.absolute().as_uri()+"?mode=ro" if read_only else path,
+                               uri=read_only,timeout=timeout,factory=resilience.LedgerConnection)
+            db.row_factory=sqlite3.Row
+            db.execute("PRAGMA foreign_keys=ON")
+            if read_only: db.execute("PRAGMA query_only=ON")
+        else:
+            raise ValueError("Invalid ledger backend configuration")
+        db.authority_fd=fd
+        db.control_path=None if read_only else base/"control-admission.lock"
+        return db
+    except BaseException:
+        os.close(fd)
+        raise
 
 
 def initialize(base):
-    db = connect(base)
+    from . import backend
+    db=connect(base)
     try:
-        db.execute("PRAGMA journal_mode=WAL")
-        _initialize(db)
+        if backend.name(base)=="sqlite":
+            db.execute("PRAGMA journal_mode=WAL")
+            _initialize(db)
+        else:
+            # Native migration already creates the complete versioned schema.
+            # A future schema revision needs an explicit native migration.
+            db.verify_contract()
     except BaseException:
         db.close()
         raise
@@ -415,7 +447,8 @@ def records(db, identity=None, *, shortlist=None, reviewed_only=False):
 
 def status(db, base):
     cfg = settings(db)
-    response = dict(cfg, publication=pages.status(db, base), interests=interests.flags(db), active=active(base), labs=[], pending=0, accepted=0, rejected=0)
+    from . import backend
+    response = dict(cfg, backend=backend.name(base), publication=pages.status(db, base), interests=interests.flags(db), active=active(base), labs=[], pending=0, accepted=0, rejected=0)
     response["health"] = ("active" if response["active"] else
                           "interrupted" if cfg["mode"] == "running" else "inactive")
     try:

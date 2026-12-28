@@ -168,6 +168,14 @@ def materialize(root, versions, ref):
 
 def compatible(state, target):
     """Keep queued field and method trials on a compatible runtime."""
+    marker=state/"ledger-backend.json"
+    if (state/"ledger-native-history").exists() and not marker.exists():
+        raise ValueError("Missing native ledger authority marker; restore from verified backup")
+    if marker.exists() or marker.is_symlink():
+        if not (target.parent/"athena"/"operational_storage.py").is_file():
+            raise ValueError("Refusing a SQLite-only runtime while PostgreSQL is authoritative")
+        # Candidate doctor validates the native contract and actual evidence.
+        return
     db_path = state / "director.db"
     if not db_path.exists():
         return
@@ -188,7 +196,7 @@ def compatible(state, target):
 def candidate_doctor(state, target, *, explicit_legacy=False):
     """Never run a legacy write-mode doctor against an active director."""
     command = [sys.executable, "-B", "-S", "-m", "athena", "doctor"]
-    if not (state / "director.db").is_file():
+    if not (state / "director.db").is_file() and not (state/"ledger-backend.json").exists():
         subprocess.run(command, cwd=target.parent, check=True, timeout=600)
         return
     if '"--read-only"' in (target.parent / "athena" / "__main__.py").read_text():
@@ -238,6 +246,18 @@ def policy(state, enabled):
 def drain_status(state):
     """Read durable claims without acquiring the ledger writer lock."""
     path = state / "director.db"
+    if (state/"ledger-backend.json").exists() or (state/"ledger-backend.json").is_symlink():
+        # Never show stale SQLite counts. Run a bounded reader from this runtime.
+        try:
+            p=subprocess.run([sys.executable,"-B","-S","-c",
+                "from athena import ledger; from pathlib import Path; from contextlib import closing; "
+                "import sys; db=ledger.connect(Path(sys.argv[1]),read_only=True,timeout=.2); "
+                "print(sum(db.execute('SELECT count(*) FROM '+t+\" WHERE state='running'\").fetchone()[0] "
+                "for t in ('trials','research_jobs','meta_trial_reviews'))); db.close()",str(state)],
+                cwd=HERE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=5,check=True)
+            return p.stdout.strip()+" running native ledger claims"
+        except (OSError,subprocess.SubprocessError):
+            return "native ledger status unavailable; still waiting for dashboard lock"
     try:
         db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=.2)
         try:

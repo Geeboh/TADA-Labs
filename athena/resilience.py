@@ -57,6 +57,14 @@ class LedgerConnection(sqlite3.Connection):
     control_owner = False
     admission_seconds = ADMISSION_SECONDS
 
+    def close(self):
+        try: super().close()
+        finally:
+            fd=getattr(self,"authority_fd",None)
+            if fd is not None:
+                self.authority_fd=None
+                os.close(fd)
+
     def __enter__(self):
         path = getattr(self, "control_path", None)
         if path is not None and not self.control_owner and not self.in_transaction:

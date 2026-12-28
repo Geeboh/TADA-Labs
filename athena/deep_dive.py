@@ -459,8 +459,8 @@ def _summaries(base,scope):
     if not isinstance(labs,list) or not 1<=len(labs)<=64 or any(
             not isinstance(l,str) or not re.fullmatch("[A-Z][A-Z0-9-]{0,63}",l) for l in labs):
         raise ValueError("Invalid approved lab scope")
-    with closing(sqlite3.connect(path.absolute().as_uri()+"?mode=ro",uri=True,timeout=.5)) as db:
-        db.execute("PRAGMA query_only=ON")
+    from . import ledger
+    with closing(ledger.connect(base,read_only=True,timeout=.5)) as db:
         # Round-robin the approved labs so evidence from only one lab cannot
         # dominate a crossover investigation.
         buckets=[db.execute("""SELECT id,json_extract(result,'$.outcome'),json_extract(result,'$.finding'),

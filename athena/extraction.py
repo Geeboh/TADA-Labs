@@ -230,7 +230,7 @@ def leads(db):
         FROM extraction_methods m JOIN outside o ON o.method=m.id
         JOIN extraction_rounds r ON r.generation=m.generation
         WHERE m.pos>=r.last_seq AND r.engine=? GROUP BY m.id
-        HAVING hits>=12 AND 10*hits>=9*count(*) AND
+        HAVING sum(o.hit)>=12 AND 10*sum(o.hit)>=9*count(*) AND
             (min(CASE WHEN o.hit THEN o.first END)!=max(CASE WHEN o.hit THEN o.last END)
              OR (min(o.first)='FIELD' AND count(DISTINCT CASE WHEN o.hit THEN (o.number-?)/128 END)>=2))
         ORDER BY hits DESC,m.id LIMIT 2""", (science.COUNT, engine(), science.COUNT))

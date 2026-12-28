@@ -22,6 +22,11 @@ CACHE = "intelligence.json"
 
 
 def readonly(base, name="director.db"):
+    if name=="director.db":
+        from . import ledger
+        db=ledger.connect(base,read_only=True,timeout=.25)
+        db.execute("BEGIN")
+        return db
     path = base / name
     if path.is_symlink():
         raise ValueError("Linked state")
@@ -154,7 +159,8 @@ def _health(db, base):
     sample_row=db.execute("SELECT sample FROM research_supervision WHERE revision=?",(w.ROOT.name,)).fetchone() if work_queue.available(db) else None
     sample=json.loads(sample_row[0]) if sample_row else {}
     fresh=0<=time.time()-sample.get("time",0)<20
-    return dict(active=active, mode=mode, state=state, slots=slots,
+    from . import backend
+    return dict(active=active, mode=mode, state=state, slots=slots,backend=backend.name(base),
                 busy=sample.get("worker_slots",used) if active and fresh else 0,
                 workers=sample.get("worker_count",counts.get("running",0)) if active and fresh else 0,
                 execution_sample_fresh=bool(active and fresh),
@@ -360,6 +366,8 @@ class Observer:
             except OSError:
                 return 0
         with closing(readonly(self.base)) as db:
+            native=hasattr(db,"verify_contract")
+            database_size=db.database_size() if native else size("director.db")
             used, slots = db.execute("""SELECT (SELECT coalesce(sum(allocated),0) FROM trials
                                         WHERE state='running'),slots FROM director""").fetchone()
             # Include technical claims from the same unified slot pool.
@@ -387,8 +395,8 @@ class Observer:
         self.pressure = min(4,self.pressure+1) if sample["contention"] else max(0,self.pressure-1)
         self.period = PERIOD * (1+self.pressure)
         sample.update(time=now,period=self.period,elapsed=elapsed,status=self.status,
-                      cpu=round(100*(cpu-prior[0])/elapsed,2),rss=rss,db=size("director.db"),
-                      wal=size("director.db-wal"),free=round(shutil.disk_usage(self.base).free/1024**3,3),
+                      cpu=round(100*(cpu-prior[0])/elapsed,2),rss=rss,db=database_size,
+                      backend="postgresql" if native else "sqlite",wal=None if native else size("director.db-wal"),free=round(shutil.disk_usage(self.base).free/1024**3,3),
                       ioRead=io(read,2),ioWrite=io(written,3),used=used,slots=slots,durableClaims=durable,
                       projectionSlots=supervision.get("awaiting_commit_slots") if fresh else None,
                       throughput=round(sample["jobs"]*60/elapsed,2),

@@ -7,6 +7,10 @@ Unsupported schema or SQL is a hard failure, never an implicit SQLite fallback.
 """
 from contextlib import closing
 from decimal import Decimal
+from hashlib import sha256
+import os
+import json
+import time
 from functools import lru_cache
 import re
 import sqlite3
@@ -48,14 +52,54 @@ def schema_shape(db):
         "SELECT type,name,sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT GLOB 'sqlite_*'"))
 
 
-def verify_schema(source):
+@lru_cache(maxsize=1)
+def canonical_schema():
     from . import ledger,reflection,improvement,work_queue,frontier,pages,exchange,highlights,rules,extraction,experiment,trial_review
     with closing(sqlite3.connect(":memory:")) as canonical:
         canonical.executescript(ledger.SCHEMA+reflection.SCHEMA+improvement.SCHEMA+
           work_queue.SCHEMA+frontier.SCHEMA+pages.SCHEMA+exchange.SCHEMA+highlights.SCHEMA+
           rules.SCHEMA+extraction.SCHEMA+experiment.SCHEMA+trial_review.SCHEMA)
-        if schema_shape(source)!=schema_shape(canonical):
-            raise ValueError("Source schema differs from the qualified native contract")
+        return schema_shape(canonical)
+
+
+@lru_cache(maxsize=1)
+def contract_hash():
+    return sha256(json.dumps(sorted((k[0],k[1],v) for k,v in canonical_schema().items())).encode()).hexdigest()
+
+
+def verify_schema(source):
+    if schema_shape(source)!=canonical_schema():
+        raise ValueError("Source schema differs from the qualified native contract")
+
+
+def catalog_hash(db,schema):
+    """Fingerprint live structural safeguards, not mutable sequence values."""
+    statements=(
+        """SELECT c.relname,a.attname,a.attnum,format_type(a.atttypid,a.atttypmod),
+                  a.attnotnull,a.attidentity,a.attgenerated,pg_get_expr(d.adbin,d.adrelid)
+             FROM pg_attribute a JOIN pg_class c ON c.oid=a.attrelid
+             JOIN pg_namespace n ON n.oid=c.relnamespace
+             LEFT JOIN pg_attrdef d ON d.adrelid=c.oid AND d.adnum=a.attnum
+             WHERE n.nspname=%s AND c.relkind='r' AND a.attnum>0 AND NOT a.attisdropped
+             ORDER BY c.relname,a.attnum""",
+        """SELECT c.relname,k.conname,k.convalidated,pg_get_constraintdef(k.oid)
+             FROM pg_constraint k JOIN pg_class c ON c.oid=k.conrelid
+             JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=%s
+             ORDER BY c.relname,k.conname""",
+        """SELECT c.relname,t.tgname,t.tgenabled,pg_get_triggerdef(t.oid)
+             FROM pg_trigger t JOIN pg_class c ON c.oid=t.tgrelid
+             JOIN pg_namespace n ON n.oid=c.relnamespace
+             WHERE n.nspname=%s AND NOT t.tgisinternal ORDER BY c.relname,t.tgname""",
+        """SELECT c.relname,i.relname,k.indisvalid,k.indisready,pg_get_indexdef(i.oid)
+             FROM pg_index k JOIN pg_class c ON c.oid=k.indrelid
+             JOIN pg_class i ON i.oid=k.indexrelid JOIN pg_namespace n ON n.oid=c.relnamespace
+             WHERE n.nspname=%s ORDER BY c.relname,i.relname""",
+        """SELECT p.proname,pg_get_function_identity_arguments(p.oid),pg_get_functiondef(p.oid)
+             FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+             WHERE n.nspname=%s AND p.prokind='f' ORDER BY 1,2""",
+    )
+    return sha256(json.dumps([db.execute(q,(schema,)).fetchall() for q in statements],
+                             sort_keys=True).encode()).hexdigest()
 
 
 def migrate(path,dsn,schema):
@@ -169,9 +213,12 @@ def migrate(path,dsn,schema):
             db.execute("CREATE FUNCTION "+fname+"() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "+trigger_body(body)+" RETURN "+ret+"; END; $$")
             db.execute("CREATE TRIGGER "+quote(f"t{i:02d}_{name}")+" "+header+" FOR EACH ROW"+condition+" EXECUTE FUNCTION "+fname+"()")
         if before!=qualified_snapshot(path): raise ValueError("Source snapshot changed")
-        db.execute("CREATE TABLE athena_native_manifest(source_sha256 TEXT NOT NULL, manifest TEXT NOT NULL)")
-        import json
-        db.execute("INSERT INTO athena_native_manifest VALUES(%s,%s)",(before,json.dumps(manifest,sort_keys=True)))
+        db.execute("CREATE TABLE athena_native_manifest(source_sha256 TEXT NOT NULL, manifest TEXT NOT NULL, contract_sha256 TEXT NOT NULL, catalog_sha256 TEXT NOT NULL, authority_id TEXT)")
+        # SQLite json_valid semantics, including historical malformed text.
+        db.execute("""CREATE FUNCTION athena_json_valid(s text) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$
+            BEGIN IF s IS NULL THEN RETURN false; END IF; PERFORM s::jsonb; RETURN true;
+            EXCEPTION WHEN invalid_text_representation THEN RETURN false; END $$""")
+        db.execute("INSERT INTO athena_native_manifest(source_sha256,manifest,contract_sha256,catalog_sha256) VALUES(%s,%s,%s,%s)",(before,json.dumps(manifest,sort_keys=True),contract_hash(),catalog_hash(db,schema)))
     return manifest
 
 
@@ -231,7 +278,14 @@ def translate(statement):
     s=re.sub(r"\b(NOT )?GLOB 'FIELD-\*'",lambda m: ("NOT " if m[1] else "")+"LIKE 'FIELD-%'",statement,flags=re.I)
     s=re.sub(r"\benabled AND NOT paused\b","enabled<>0 AND paused=0",s,flags=re.I)
     s=re.sub(r"\bNOT \(SELECT paused FROM labs WHERE lab='FRA-01'\)", "(SELECT paused=0 FROM labs WHERE lab='FRA-01')",s,flags=re.I)
-    s=s.replace("e.matches AND","e.matches<>0 AND").replace("WHEN e.matches THEN","WHEN e.matches<>0 THEN")
+    s=s.replace("e.matches AND","e.matches<>0 AND").replace("WHEN e.matches THEN","WHEN e.matches<>0 THEN").replace("WHEN o.hit THEN","WHEN o.hit<>0 THEN")
+    s=s.replace("json_valid(","athena_json_valid(")
+    s=s.replace("AS 'case'",'AS "case"')
+    s=re.sub(r"\b((?:[a-z]+\.)?(?:finished|enqueued)) DESC(?!\s+NULLS)",r"\1 DESC NULLS LAST",s,flags=re.I)
+    s=re.sub(r"\bORDER BY ((?:[a-z]+\.)?(?:finished|enqueued))(?=,|\s+LIMIT|$)",r"ORDER BY \1 NULLS FIRST",s,flags=re.I)
+    s=s.replace("group_concat(DISTINCT CASE WHEN e.matches<>0 THEN s.lab END)","string_agg(DISTINCT CASE WHEN e.matches<>0 THEN s.lab END, ',')")
+    s=re.sub(r"json_array_length\(([^,]+),\s*'\$\.([A-Za-z0-9_]+)'\)",r"jsonb_array_length(CAST(\1 AS jsonb)->'\2')",s)
+
     s=re.sub(r"sum\((review='accepted'|depth>0|e.matches<>0 AND s.review='accepted')\)",r"sum((\1)::int)",s,flags=re.I)
     s=re.sub(r"group_concat\(DISTINCT ([a-z_.]+)\)", r"string_agg(DISTINCT \1, ',')",s,flags=re.I)
     if "JOIN projected_receipts p ON p.key=j.key" in s:
@@ -240,6 +294,8 @@ def translate(statement):
     s=s.replace("SELECT value FROM jsonb_array_elements_text(CAST(? AS jsonb))","SELECT value FROM jsonb_array_elements_text(CAST(? AS jsonb)) AS _json(value)")
     # Existing JSON documents are canonical text. Non-JSON rows must not be
     # silently accepted as evidence, and the original text remains unchanged.
+    s=re.sub(r"json_extract\(t.result,\s*'\$\.question','\$\.outcome','\$\.input_sha256','\$\.decision'\)",
+             "jsonb_build_array(t.result::jsonb->'question',t.result::jsonb->'outcome',t.result::jsonb->'input_sha256',t.result::jsonb->'decision')::text",s)
     s=re.sub(r"json_extract\(([^,]+),\s*'\$\.([A-Za-z0-9_]+)'\)",r"(CAST(\1 AS jsonb)->>'\2')",s,flags=re.I)
     s=re.sub(r"\binstr\((lower\([^)]*\)),(lower\([^)]*\))\)",r"strpos(\1,\2)",s)
     ignore=bool(re.match(r"\s*INSERT OR IGNORE",s,re.I))
@@ -250,52 +306,124 @@ def translate(statement):
     # psycopg ClientCursor interpolates string literals and bool values using
     # its own quoting. No application data is ever used to construct SQL.
     # Escape literal percent before translating bind markers.
-    s=s.replace("%","%%").replace("?","%s")
+    s=s.replace("%","%%")
+    s="".join(part if i%2 else part.replace("?","%s") for i,part in enumerate(re.split(r"('(?:''|[^'])*')",s)))
     return s
 
 
 class Session:
-    """Native transaction adapter for testing the original scheduler workload.
+    """Native ledger session: MVCC reads, serializable operational writers.
 
-    BEGIN IMMEDIATE takes a per-schema transaction advisory lock to preserve
-    the SQLite single-writer invariants. PostgreSQL MVCC readers remain free.
-    The same lock covers ordinary implicit transaction writes. No implicit
-    retries after uncertain commits.
+    Isolated comparison clients can explicitly retain the legacy schema lock;
+    operational sessions use serializable transactions, fail on conflicts, and
+    let the existing whole-operation retry policy resolve safe known aborts.
+    Uncertain commits are never retried as lock errors.
     """
     control_path=None
     admission_seconds=22
     control_owner=False
-    def __init__(self,dsn,schema,*,read_only=False):
+    def __init__(self,dsn,schema,*,read_only=False,timeout=15,concurrent=False):
         import psycopg
         self.driver=psycopg
         self.schema=schema
-        self.raw=psycopg.connect(dsn,autocommit=True,connect_timeout=5,cursor_factory=psycopg.ClientCursor)
-        self.raw.execute("SET search_path TO "+schema_name(schema)+",pg_catalog")
-        self.raw.execute("SET synchronous_commit=on")
-        if self.raw.execute("SHOW fsync").fetchone()[0]!="on":
-            self.close(); raise ValueError("PostgreSQL fsync disabled")
-        self.read_only=read_only
-        if read_only: self.raw.execute("SET default_transaction_read_only=on")
-        self._timeout=15000
-        self._write=False
-        self._snapshot=False
-        self.raw.execute("SET lock_timeout='15000ms'")
-        self.keys={r[0]:tuple(r[1]) for r in self.raw.execute("""SELECT c.relname,array_agg(a.attname ORDER BY k.n)
-            FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid
-            JOIN pg_namespace n ON n.oid=c.relnamespace
-            CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY k(att,n)
-            JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=k.att
-            WHERE i.indisprimary AND n.nspname=%s GROUP BY c.relname""",(schema,))}
-        self.columns={r[0]:tuple(r[1]) for r in self.raw.execute("""SELECT table_name,array_agg(column_name::text ORDER BY ordinal_position)
-              FROM information_schema.columns WHERE table_schema=%s AND column_name<>'rowid' GROUP BY table_name""",(schema,))}
-        if self.raw.execute("SELECT count(*) FROM athena_native_manifest").fetchone()[0]!=1:
-            self.close();raise ValueError("Missing qualified native migration manifest")
+        self.concurrent=concurrent
+        self.total_changes=0
+        try: self.raw=psycopg.connect(dsn,autocommit=True,connect_timeout=5,cursor_factory=psycopg.ClientCursor)
+        except psycopg.Error: raise sqlite3.OperationalError("PostgreSQL connection unavailable") from None
+        try:
+            self.raw.execute("SET search_path TO "+schema_name(schema)+",pg_catalog")
+            self.raw.execute("SET synchronous_commit=on")
+            if self.raw.execute("SHOW fsync").fetchone()[0]!="on":
+                self.close(); raise ValueError("PostgreSQL fsync disabled")
+            self.read_only=read_only
+            if read_only: self.raw.execute("SET default_transaction_read_only=on")
+            self._timeout=max(1,int(timeout*1000))
+            self._write=False
+            self._snapshot=False
+            self._outer_savepoint=None
+            self.raw.execute("SET lock_timeout=%s",(str(self._timeout)+"ms",))
+            self.keys={r[0]:tuple(r[1]) for r in self.raw.execute("""SELECT c.relname,array_agg(a.attname ORDER BY k.n)
+                FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid
+                JOIN pg_namespace n ON n.oid=c.relnamespace
+                CROSS JOIN LATERAL unnest(i.indkey) WITH ORDINALITY k(att,n)
+                JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=k.att
+                WHERE i.indisprimary AND n.nspname=%s GROUP BY c.relname""",(schema,))}
+            self.columns={r[0]:tuple(r[1]) for r in self.raw.execute("""SELECT table_name,array_agg(column_name::text ORDER BY ordinal_position)
+                  FROM information_schema.columns WHERE table_schema=%s AND column_name<>'rowid' GROUP BY table_name""",(schema,))}
+            manifests=self.raw.execute("SELECT source_sha256,contract_sha256,catalog_sha256,authority_id FROM athena_native_manifest").fetchall()
+            if len(manifests)!=1:
+                self.close();raise ValueError("Missing qualified native migration manifest")
+            self.source_sha256,self.contract_sha256,self.catalog_sha256,self.authority_id=manifests[0]
+            try: self.verify_contract()
+            except BaseException:
+                self.close()
+                raise
+        except psycopg.Error:
+            self.close()
+            raise sqlite3.OperationalError("PostgreSQL session setup unavailable") from None
+        except BaseException:
+            self.close()
+            raise
+
+    def stream(self,statement,args=()):
+        """Stream a trusted read under an explicit snapshot, not a buffered 1GB result."""
+        if not re.match(r"\s*SELECT\b",statement,re.I):
+            raise ValueError("Only SELECT can be streamed")
+        if not self.in_transaction:
+            self.begin(False)
+        # ClientCursor safely quotes parameters; named cursor uses the fully
+        # quoted query and fetches bounded server batches.
+        with self.raw.cursor() as compiler:
+            query=compiler.mogrify(translate(statement),args)
+        with self.raw.cursor(name="athena_stream") as cursor:
+            cursor.execute(query)
+            for row in Cursor(cursor,statement): yield row
+
+    def database_size(self):
+        size=self.raw.execute("""SELECT coalesce(sum(pg_total_relation_size(c.oid)),0)
+            FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+            WHERE n.nspname=%s AND c.relkind='r'""",(self.schema,)).fetchone()[0]
+        return round(float(size)/1024**2,3)
+
+    def own_authority(self,identity,*,exclusive=False):
+        """Prevent a cutover while any session using this authority is open."""
+        try:
+            method="pg_try_advisory_lock" if exclusive else "pg_try_advisory_lock_shared"
+            if not self.raw.execute("SELECT "+method+"(hashtextextended(%s,2))",(self.schema,)).fetchone()[0]:
+                raise RuntimeError("PostgreSQL authority transition or active connections")
+            actual=self.raw.execute("SELECT authority_id FROM athena_native_manifest").fetchone()[0]
+            if actual!=identity:
+                raise ValueError("PostgreSQL authority identity no longer matches")
+        except self.driver.Error:
+            raise sqlite3.OperationalError("PostgreSQL authority verification unavailable") from None
+
+    def own_director(self):
+        # Session-scoped, survives commits; independent of database write locks.
+        if not self.raw.execute("SELECT pg_try_advisory_lock(hashtextextended(%s,1))",(self.schema,)).fetchone()[0]:
+            raise RuntimeError("Another PostgreSQL director owns this schema")
+
+    def verify_contract(self):
+        if self.contract_sha256!=contract_hash():
+            raise ValueError("Native ledger schema contract differs from this runtime")
+        actual={k for k in self.columns if k!="athena_native_manifest"}
+        expected={name for kind,name in canonical_schema() if kind=="table"}
+        if actual!=expected:
+            raise ValueError("Native ledger table inventory differs from contract")
+        if self.catalog_sha256!=catalog_hash(self.raw,self.schema):
+            raise ValueError("Native ledger catalog safeguards differ from migration")
+        return True
 
     @property
     def in_transaction(self):
         return self.raw.info.transaction_status!=self.driver.pq.TransactionStatus.IDLE
 
-    def close(self): self.raw.close()
+    def close(self):
+        try: self.raw.close()
+        finally:
+            fd=getattr(self,"authority_fd",None)
+            if fd is not None:
+                self.authority_fd=None
+                os.close(fd)
     def rollback(self):
         if self.in_transaction: self.raw.execute("ROLLBACK")
         self._write=False
@@ -303,9 +431,19 @@ class Session:
         if self.raw.info.transaction_status==self.driver.pq.TransactionStatus.INERROR:
             self.rollback()
             raise sqlite3.OperationalError("Cannot commit failed native transaction")
-        if self.in_transaction: self.raw.execute("COMMIT")
-        self._write=False
-    def __enter__(self): return self
+        try:
+            if self.in_transaction: self.raw.execute("COMMIT")
+        except self.driver.Error as exc:
+            if exc.sqlstate in ("55P03","40001","40P01"):
+                raise sqlite3.OperationalError("database is locked") from exc
+            raise sqlite3.OperationalError("Native commit failed; outcome may be uncertain") from exc
+        finally: self._write=False
+    def __enter__(self):
+        if self.control_path is not None and not self.control_owner and not self.in_transaction:
+            from .resilience import admission
+            with admission(self.control_path,priority=False,deadline=time.monotonic()+self.admission_seconds):
+                pass
+        return self
     def __exit__(self,typ,val,tb):
         if typ: self.rollback()
         else: self.commit()
@@ -315,11 +453,12 @@ class Session:
         if not self.in_transaction:
             self._write=False
             self._snapshot=not write
-            self.raw.execute("BEGIN" if write else "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            self.raw.execute(("BEGIN ISOLATION LEVEL SERIALIZABLE" if self.concurrent else "BEGIN") if write else "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
         if write and self._snapshot:
             raise ValueError("Cannot upgrade an explicit read snapshot to a write transaction")
         if write and not self._write:
-            self.raw.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",(self.schema,))
+            if not self.concurrent:
+                self.raw.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,0))",(self.schema,))
             self._write=True
 
     def execute(self,sql,args=()):
@@ -338,12 +477,18 @@ class Session:
                 self.raw.execute("SET default_transaction_read_only=on")
                 self.read_only=True
                 return Result()
-            if ";" in s:
+            if ";" in re.sub(r"'(?:''|[^'])*'", "", s):
                 raise ValueError("Multiple statements are not part of the native ledger contract")
             if re.fullmatch(r"(SAVEPOINT|RELEASE|ROLLBACK TO) "+_IDENT,s,re.I):
                 if not self.in_transaction:
-                    raise ValueError("Native savepoints require an explicit transaction")
+                    if s.upper().startswith("SAVEPOINT"):
+                        self.begin(False)
+                        self._outer_savepoint=s.split()[1]
+                    else: raise ValueError("Native savepoints require an explicit transaction")
                 self.raw.execute(s)
+                if s.upper().startswith("RELEASE") and self._outer_savepoint==s.split()[1]:
+                    self._outer_savepoint=None
+                    self.commit()
                 return Result()
             if not re.match(r"(SELECT|WITH|INSERT|UPDATE|DELETE)\b",s,re.I):
                 raise ValueError("Unsupported native ledger statement")
@@ -370,8 +515,10 @@ class Session:
                 native+=" RETURNING rowid"
                 cursor=self.raw.execute(native,args)
                 lastrowid=cursor.fetchone()[0]
+                self.total_changes+=1
                 return Cursor(cursor,s,lastrowid)
             res=self.raw.execute(native,args)
+            if write: self.total_changes+=max(0,res.rowcount)
             return Cursor(res,re.sub(r"\s+"," ",s))
         except self.driver.Error as exc:
             if exc.sqlstate in ("55P03","40001","40P01"):

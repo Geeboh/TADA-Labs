@@ -251,8 +251,8 @@ def stage(journal,kind,job,engine,result):
     # Read-only connection: no schema operations or writer admission.
     unavailable=None
     try:
-        with closing(sqlite3.connect((journal.base/"director.db").as_uri()+"?mode=ro",uri=True,timeout=2)) as db:
-            db.row_factory=sqlite3.Row
+        from . import ledger
+        with closing(ledger.connect(journal.base,read_only=True,timeout=2)) as db:
             validation=validate(db,kind,job,result)
     except sqlite3.Error as exc:
         # Preserve the completed computation for replay; never requeue a claim

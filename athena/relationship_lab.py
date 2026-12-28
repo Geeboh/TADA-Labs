@@ -20,7 +20,7 @@ def _cohorts(db, generation):
     # drown out a smaller new field or the recipient tests for learned methods.
     families = db.execute("""SELECT lab,number>? AS transfer,count(*) AS n FROM trials
         WHERE state='done' AND digest IS NOT NULL AND review!='rejected' AND lab!=?
-        AND number>=? GROUP BY lab,transfer HAVING n>=? ORDER BY lab,transfer""",
+        AND number>=? GROUP BY lab,transfer HAVING count(*)>=? ORDER BY lab,transfer""",
         (methods.OFFSET, methods.LAB, science.COUNT, MINIMUM)).fetchall()
     if not families:
         return [], []
