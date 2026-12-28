@@ -106,7 +106,7 @@ class StorageTransition(unittest.TestCase):
             path=result_journal.publish(journal,job,research.engine(),value)
             record=journal.read(path)
             # An archive fault must not commit or retire the claim.
-            with patch.object(evidence_store.Store,"put",side_effect=result_journal.JournalError("archive fault")):
+            with patch.object(evidence_store.Store,"put_many",side_effect=result_journal.JournalError("archive fault")):
                 with self.assertRaises(result_journal.JournalError):
                     result_journal.project(journal,db,path,research.engine())
             self.assertTrue(path.exists())

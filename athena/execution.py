@@ -1,4 +1,6 @@
 """Director-local execution accounting; durable claims remain authoritative on disk."""
+import json
+
 from . import result_journal
 
 
@@ -13,6 +15,7 @@ def identity(job):
 class Window:
     def __init__(self):
         self.pending={}
+        self.inflight=()
 
     def release(self,journal,job,entry):
         key=identity(job)
@@ -35,15 +38,30 @@ class Window:
 
 
 def outstanding(db):
-    return (db.execute("SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
-            +db.execute("SELECT count(*) FROM research_jobs WHERE state='running'").fetchone()[0]
-            +db.execute("SELECT count(*) FROM meta_trial_reviews WHERE state='running'").fetchone()[0])
+    return db.execute("""SELECT
+        (SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running')+
+        (SELECT count(*) FROM research_jobs WHERE state='running')+
+        (SELECT count(*) FROM meta_trial_reviews WHERE state='running')""").fetchone()[0]
 
 
 def remaining(db,slots):
     # Bound unprojected claims plus workers; do not silently grow the ledger
     # backlog if the projector or storage cannot keep up.
-    return max(0,3*slots-outstanding(db)) if getattr(db,"execution_window",None) is not None else slots
+    window=getattr(db,"execution_window",None)
+    if window is None:
+        return slots
+    # A background projector can commit before the director observes its
+    # future. The row is no longer running in SQL, but its receipt is still
+    # in the local pending window. Count both from the same SQL snapshot.
+    batch=getattr(window,"inflight",())
+    costs={result_journal.task_key(identity(job)[0],job):job["cost"] for job,_ in batch}
+    total=db.execute("""SELECT
+        (SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running')+
+        (SELECT count(*) FROM research_jobs WHERE state='running')+
+        (SELECT count(*) FROM meta_trial_reviews WHERE state='running')+
+        (SELECT coalesce(sum(CAST(j.value AS INTEGER)),0) FROM json_each(?) j
+         JOIN projected_receipts p ON p.key=j.key)""",(json.dumps(costs),)).fetchone()[0]
+    return max(0,3*slots-total)
 
 
 def pending(db,key):

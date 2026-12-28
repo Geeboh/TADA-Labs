@@ -179,6 +179,15 @@ class DirectorTests(unittest.TestCase):
                     WHERE number=? AND lab='LAB-003'""", (json.dumps({"outcome":outcome}),case))
         self.assertEqual(funding.award(self.db,"LAB-003")[0], 2)
 
+    def test_incomplete_historical_results_do_not_block_funding(self):
+        for case in range(12):
+            with self.db:
+                ledger.propose(self.db, "LAB-003", case, None, "fixture", 2)
+                self.db.execute("""UPDATE trials SET state='done',finished=?,result=?
+                    WHERE number=? AND lab='LAB-003'""",
+                    (case, (None, "{invalid", "[]", '{"outcome":[]}')[case%4], case))
+        self.assertEqual(funding.award(self.db,"LAB-003")[0],0)
+
     def test_published_copy_can_be_replayed_but_cannot_preapprove_future_work(self):
         identity = "LAB-001-00000"
         self.assertTrue(director.replay(self.db, identity))

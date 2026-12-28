@@ -11,12 +11,22 @@ def award(db, lab):
                AND child.review!='rejected') AS tested
       FROM trials AS t WHERE t.lab=? AND t.state IN ('done','failed')
       ORDER BY t.finished DESC,t.id DESC LIMIT 12""", (lab,)).fetchall()
-    good = [r for r in recent if r["state"] == "done" and r["review"] != "rejected"]
+    import json
+    good, distinctions = [], set()
+    for row in recent:
+        if row["state"] != "done" or row["review"] == "rejected":
+            continue
+        try:
+            outcome = json.loads(row["result"])["outcome"]
+            if not isinstance(outcome, str):
+                continue
+        except (TypeError, ValueError, KeyError):
+            continue
+        good.append(row)
+        distinctions.add((row["number"] >= COUNT, outcome))
     if len(recent) < 6 or len(good)*5 < len(recent)*4:
         return 0, "Base share · waiting for six trials and 80% usable evidence"
     # Count distinct questions and outcomes only once. More copies earn nothing.
-    import json
-    distinctions = {(r["number"] >= COUNT, json.loads(r["result"])["outcome"]) for r in good}
     transfers = sum(r["tested"] for r in good)
     reviewed = sum(r["review"] == "accepted" for r in good)
     value = len(distinctions) + min(2, transfers) + min(2, reviewed)
