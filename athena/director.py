@@ -1,6 +1,6 @@
 """Bounded research epochs with concurrent workers and a separate editorial queue."""
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
-from contextlib import closing
+from contextlib import closing, ExitStack
 import json
 import os
 import re
@@ -313,6 +313,31 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 successes[name] = time.time()
                 return result
 
+        def admit_reviews(workers,running,slots,*,elastic=False):
+            with ExitStack() as stack:
+                # When another process owns the isolated qualification lock,
+                # do not begin new reviews. The comparisons coordinator may
+                # already own the lock for its own compatible structural jobs.
+                if comparisons.lock is None:
+                    try:
+                        stack.enter_context(w.exclusive(base,"qualification-study"))
+                    except (OSError,RuntimeError):
+                        return []
+                technical=sum("kind" in j for j in running.values())
+                ordinary=sum("kind" not in j and not j.get("review_task") for j in running.values())
+                ceiling=trial_review.capacity(base,slots,technical,ordinary_active=ordinary,elastic=elastic)
+                jobs=observed("META review admission",trial_review.claim,db,ceiling,elastic=elastic) or []
+                for job in jobs:
+                    try:
+                        running[workers.submit(trial_review.perform,base,job)] = job
+                    except Exception as exc:
+                        raise dispatch.SubmissionError("Claimed META review could not start") from exc
+                return jobs
+
+        def admit_science(workers,running,slots):
+            comparisons.fill(db,workers,running,slots)
+            return True
+
         stable = time.monotonic()+60
         next_recovery = 0
         last_reopen = None
@@ -403,15 +428,9 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         ready.clear()
                     # Reserve a bounded META lane before ordinary admission, but
                     # yield to a heavy reservation and alternate at one slot.
-                    if continuous and review_turn and not review_reserved and not comparisons.review_drain and not any(
+                    if continuous and review_turn and not review_reserved and not comparisons.review_drain and not comparisons.review_reclaim and not any(
                             j.get("kind") in ("storage","memory") for j in running.values()):
-                        ceiling = trial_review.capacity(base,config["slots"],sum("kind" in j for j in running.values()))
-                        jobs = observed("META review admission",trial_review.claim,db,ceiling) or []
-                        for job in jobs:
-                            try:
-                                running[workers.submit(trial_review.perform,base,job)] = job
-                            except Exception as exc:
-                                raise dispatch.SubmissionError("Claimed META review could not start") from exc
+                        jobs = admit_reviews(workers,running,config["slots"])
                         if jobs and config["slots"]==1:
                             review_turn = False
                     elif not review_turn and not running:
@@ -419,6 +438,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     # Alternate first choice under pressure. A heavy trial waiting
                     # for slots keeps priority as the active cohort drains.
                     reserved = False
+                    admission_failed = False
                     if ready and study_turn:
                         before = len(running)
                         observed("Research admission", comparisons.fill, db, workers, running, config["slots"], share=True)
@@ -437,6 +457,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                             if not resilience.busy(exc) or not continuous:
                                 raise
                             resilience.incident(base, "Assignment", exc)
+                            admission_failed = True
                             break
                         if isinstance(job,l.Reservation):
                             reserved, study_turn = True, False
@@ -454,7 +475,19 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         count += 1
                     review_reserved = reserved
                     if not reserved:
-                        observed("Research admission", comparisons.fill, db, workers, running, config["slots"])
+                        science_pass=observed("Research admission",admit_science,workers,running,config["slots"])
+                        # Work-conserving second pass: scientific admission had
+                        # first refusal, so only residual safe slots are loaned.
+                        # Never renew a loan while a heavy/timed cohort drains,
+                        # memory has to be returned, or admission was uncertain.
+                        if (continuous and science_pass and not admission_failed
+                                and not comparisons.review_drain and not comparisons.review_reclaim
+                                and (limit is None or count<limit)
+                                and sum(j["cost"] for j in running.values())<config["slots"]
+                                and not any(j.get("kind") in ("storage","memory") for j in running.values())):
+                            borrowed = admit_reviews(workers,running,config["slots"],elastic=True)
+                            if borrowed and config["slots"]==1:
+                                review_turn = False
                 # Observe existing futures and the META monitor without extra
                 # processes or ledger transactions. These are outside the pool.
                 flow_events.services(base,

@@ -57,7 +57,7 @@ class ThroughputTests(unittest.TestCase):
                     polls.append((snap["pending"],snap["research"]["running"]))
                     stop.wait(.03)
         with (patch.object(phase.q,"live",return_value=True),
-              patch.object(dispatch,"capacity",return_value=64),
+              patch.object(dispatch,"capacity",return_value=(64,64,True)),
               patch.object(timed_studies,"enqueue"),
               ThreadPoolExecutor(64) as pool, ThreadPoolExecutor(1) as reader):
             observer = reader.submit(poll)
@@ -106,7 +106,7 @@ class ThroughputTests(unittest.TestCase):
             def submit(self,*args):
                 return Future()
         with (patch.object(phase.q,"live",return_value=True),
-              patch.object(dispatch,"capacity",return_value=64)):
+              patch.object(dispatch,"capacity",return_value=(64,64,True))):
             coordinator.fill(self.db,Held(),running,64)
         self.assertEqual(len(running),64)
         self.assertTrue(all(j["kind"]=="phase" for j in running.values()))
@@ -123,7 +123,7 @@ class ThroughputTests(unittest.TestCase):
             def submit(self,*args):
                 return Future()
         with (patch.object(phase.q,"live",return_value=True),
-              patch.object(dispatch,"capacity",return_value=64),
+              patch.object(dispatch,"capacity",return_value=(64,64,True)),
               patch.object(dispatch.storage,"sprint_resources",side_effect=RuntimeError("fixture resource ceiling"))):
             # Keep only storage as a timing request to isolate this case.
             timed_studies.enqueue(self.db,self.base)

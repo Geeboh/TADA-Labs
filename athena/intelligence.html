@@ -525,7 +525,7 @@ function metaView(root){
   const reviews=data.health?.meta_review || {};
   root.append(panel("Autonomous trial review",
     note("Independent verification is limited to recorded synthetic evidence. Escalations and publication decisions retain independent human authority."),
-    metrics([["Queued",num(reviews.queued)],["Verifying",num(reviews.running)],["Machine verified",num(reviews.verified)],["Escalated",num(reviews.escalated)],["Receipts / 5 min",num(reviews.completed_last_5_minutes)],["Configured review ceiling",num(reviews.ceiling)]]),
+    metrics([["Queued",num(reviews.queued)],["Verifying",num(reviews.running)],["Machine verified",num(reviews.verified)],["Escalated",num(reviews.escalated)],["Receipts / 5 min",num(reviews.completed_last_5_minutes)],["Shared pool ceiling",num(reviews.ceiling)],["Protected contention share",num(reviews.protected_share)],["Borrowed slots",num(reviews.borrowed_slots)]]),
     note(reviews.blocking_reason||"Review status unavailable"),
     table("Escalation examples",["Trial","Reason"],(reviews.examples||[]).map(x=>[x.id,x.reason]),[1])));
   const policies=meta.policies||[],ideas=meta.ideas||[],trends=meta.trends||[],forecasts=meta.forecasts||[];

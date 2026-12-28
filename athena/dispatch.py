@@ -9,13 +9,16 @@ from . import memory_research as memory, next_phase as phase, research_worker, r
 from . import storage_research as storage, timed_studies, work_queue as queue, workspace as w, discovery_frontier, meta, reflection, trial_review
 
 
-def capacity(base,review_slots=0):
+def capacity(base,review_slots=0,*,envelope=False):
     """Budget every potential fresh arm, its scratch space and the reserve."""
     available = memory.memory_headroom()
     if available is None:
-        return 0
-    return max(0, min((available-memory.RESERVE-review_slots*trial_review.PROCESS_CAP)//(memory.PROCESS_CAP+memory.MEMORY_BUDGET),
-                      (shutil.disk_usage(base).free-memory.RESERVE)//memory.MEMORY_BUDGET))
+        return (0,0,False) if envelope else 0
+    disk=(shutil.disk_usage(base).free-memory.RESERVE)//memory.MEMORY_BUDGET
+    unit=memory.PROCESS_CAP+memory.MEMORY_BUDGET
+    with_reviews=max(0,min((available-memory.RESERVE-review_slots*trial_review.PROCESS_CAP)//unit,disk))
+    without_reviews=max(0,min((available-memory.RESERVE)//unit,disk))
+    return (with_reviews,without_reviews,disk>=1) if envelope else with_reviews
 
 
 class SubmissionError(RuntimeError):
@@ -46,6 +49,7 @@ class Research(ExitStack):
         self.storage_deferred = False
         self.next_storage_probe = 0
         self.review_drain = False
+        self.review_reclaim = False
 
     def recover(self, db):
         for job in queue.running(db):
@@ -210,6 +214,8 @@ class Research(ExitStack):
         return True
 
     def fill(self, db, workers, running, slots, *, share=False):
+        if not share:
+            self.review_reclaim = False
         if not self.session:
             return
         active = [j for j in running.values() if "kind" in j]
@@ -254,9 +260,18 @@ class Research(ExitStack):
             self.admission_observed = True
             self.hold = "" if active else "Current comparisons complete. Awaiting new questions or scheduled rechecks."
             return
-        self.resource_slots = capacity(self.base,trial_review.occupied(db))
+        self.resource_slots, without_reviews, scratch_ready = capacity(self.base,trial_review.occupied(db),envelope=True)
         self.admission_observed = True
         allowed = min(free,self.resource_slots-len(active))
+        # Reviews may have reserved RAM that an eligible scientific cohort
+        # needs now. Do not refill borrowed review slots until it can admit.
+        # A disk-only ceiling is not a reason to prevent memory-only reviews.
+        if review_active and allowed<free and queue.eligible_phase(db,pins):
+            self.review_reclaim = (without_reviews>self.resource_slots or
+                (self.resource_slots==0 and scratch_ready))
+            # Even the no-latent-reservation estimate includes resident review
+            # RSS. If both memory floors are zero but scratch is sufficient,
+            # let reviews drain before asking science to retry.
         if allowed<=0:
             timing_waiting = pending.get("memory") or (pending.get("storage") and not self.storage_deferred)
             self.review_drain = bool(review_active and timing_waiting and
@@ -264,6 +279,7 @@ class Research(ExitStack):
             self.hold = "Waiting for known memory and scratch space above the reserve"
             return
         if not self._acquire():
+            self.review_reclaim = True
             return
         self.hold = ""
         timed = [row[0] for row in db.execute("""SELECT kind FROM research_jobs

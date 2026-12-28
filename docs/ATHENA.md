@@ -269,10 +269,16 @@ unexplained dispatcher stall caused low occupancy.
 
 Trial review is separate from the Research Decision Centre's proposed-work
 approval. Continuous ATHENA-META now reviews the historical backlog and new
-completed trials automatically. It uses the existing unified pool: up to one
-quarter of configured slots (at most 16), subject to measured memory and disk
-headroom, current mode, heavy-trial reservations and timing comparisons. At one
-slot, research and review alternate. No model calls, extra daemon, Git changes
+completed trials automatically. It uses the existing unified pool with a
+protected contention share of up to one quarter of configured slots, not a
+review ceiling. Ordinary and technical research then receive first refusal on
+the remaining capacity. META may borrow **every unused safe slot**, up to the
+full configured pool; no fixed partition or additional executor is created.
+When research eligibility increases, borrowed claims finish naturally and are
+not renewed ahead of eligible science. Heavy-trial reservations, isolated timing
+comparisons and memory reclamation stop new loans while the cohort drains.
+Admission also checks mode, measured memory and disk reserves, owner laboratory
+caps and available work. At one slot, research and review alternate. No model calls, extra daemon, Git changes
 or changes to the evidence ledger's existing decision authority are required.
 
 A separate digest- and policy-pinned receipt records each independent review.

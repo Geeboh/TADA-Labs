@@ -47,7 +47,7 @@ ATHENA-META's autonomous review lane uses digest-pinned evidence, independent
 deterministic packet reconstruction and full recorded-protocol replay. The
 historic backlog is enrolled automatically without changing the evidence or
 manual review decisions. New completions enter the same durable queue.
-The review panel reports machine verification, escalation, and active claims.
+The review panel reports machine verification, escalation, active claims, the shared pool ceiling, and borrowed capacity. The same pool lends spare slots to review only after eligible science has had its turn. Borrowed work drains when research demand returns.
 It never grants publication or proposed-research approval; unsupported or
 significant findings require separate scientific judgement. See the
 [review protocol and operator escalation workflow](ATHENA.md#throughput-starvation-and-independent-review).

@@ -17,7 +17,6 @@ import time
 from zlib import crc32
 
 POLICY = "meta-trial-review-v1"
-LIMIT = 16
 PROCESS_CAP = 256 << 20
 SCHEMA = f"""
 CREATE TABLE IF NOT EXISTS meta_trial_reviews(
@@ -97,15 +96,22 @@ def recover(db):
             finished=CASE WHEN attempts>=3 THEN ? ELSE NULL END WHERE state='running'""",(time.time(),))
 
 
-def capacity(base, slots, technical_active=0):
+def protected_share(slots):
+    """Contention protection, not a partition or maximum."""
+    return max(1, slots//4)
+
+
+def capacity(base, slots, technical_active=0, *, ordinary_active=0, elastic=False):
     from . import memory_research as memory
     available_bytes = memory.memory_headroom()
     if available_bytes is None or shutil.disk_usage(base).free < 512 << 20:
         return 0
-    return min(max(1,slots//4), LIMIT, max(0,(available_bytes-memory.RESERVE-technical_active*(memory.PROCESS_CAP+memory.MEMORY_BUDGET))//PROCESS_CAP))
+    # Reserve latent allocations even when their processes have not reached RSS.
+    budget = available_bytes-memory.RESERVE-technical_active*(memory.PROCESS_CAP+memory.MEMORY_BUDGET)-ordinary_active*PROCESS_CAP
+    return min(slots if elastic else protected_share(slots),max(0,budget//PROCESS_CAP))
 
 
-def claim(db, ceiling):
+def claim(db, ceiling, *, elastic=False):
     """One slot per independent process, recheck capacity and mode transactionally."""
     from . import work_queue
     if ceiling<=occupied(db) or not db.execute(
@@ -117,8 +123,10 @@ def claim(db, ceiling):
         active = occupied(db)
         used = active + work_queue.occupied(db) + db.execute(
             "SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
-        count = min(ceiling-active, max(1,cfg["slots"]//4)-active, cfg["slots"]-used)
-        if cfg["mode"]!="running" or count<=0:
+        share = cfg["slots"] if elastic else protected_share(cfg["slots"])
+        count = min(ceiling-active, share-active, cfg["slots"]-used)
+        if cfg["mode"]!="running" or count<=0 or db.execute(
+                "SELECT 1 FROM research_jobs WHERE state='running' AND kind IN ('storage','memory') LIMIT 1").fetchone():
             return []
         rows = db.execute("""SELECT q.trial,q.digest,q.attempts FROM meta_trial_reviews q
           CROSS JOIN trials t ON t.id=q.trial
@@ -305,21 +313,25 @@ def status(db):
     recent=db.execute("""SELECT count(*) FROM meta_trial_reviews WHERE policy=? AND state IN ('verified','escalated')
         AND finished>=?""",(POLICY,time.time()-300)).fetchone()[0]
     cfg=db.execute("SELECT mode,slots FROM director").fetchone()
-    ceiling=min(LIMIT,max(1,cfg["slots"]//4))
+    ceiling=cfg["slots"]
+    protected=protected_share(ceiling)
+    used=len(active)+db.execute("SELECT count(*) FROM research_jobs WHERE state='running'").fetchone()[0]+db.execute(
+        "SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
     if not counts["queued"]:
         hold="No queued META trials"
     elif cfg["mode"]!="running":
         hold="Director "+cfg["mode"]
     elif db.execute("SELECT 1 FROM research_jobs WHERE state='running' AND kind IN ('storage','memory') LIMIT 1").fetchone():
         hold="Timing comparison in progress"
-    elif len(active)>=ceiling:
-        hold="Configured META review share occupied"
+    elif used>=ceiling:
+        hold="Shared execution pool occupied"
     else:
         hold="Awaiting unified admission, timing drain, heavy-trial reservation or measured headroom"
     return dict(queued=counts["queued"],running=len(active),verified=counts["verified"],
                 escalated=counts["escalated"],examples=examples,active=active,policy=POLICY,
                 oldest_age_seconds=max(0,time.time()-oldest) if oldest is not None else None,
-                completed_last_5_minutes=recent,ceiling=ceiling,blocking_reason=hold)
+                completed_last_5_minutes=recent,ceiling=ceiling,protected_share=protected,
+                borrowed_slots=max(0,len(active)-protected),blocking_reason=hold)
 
 
 if __name__!="__main__":
