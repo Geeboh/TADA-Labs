@@ -94,9 +94,10 @@ class ManualLifecycleTests(unittest.TestCase):
                 entries.append(f"100644 blob {sha}\t{name}")
             self.entries[revision] = "\n".join(entries)
         self.qualification = Mock()
+        self.real_launch = self.scope["launch"]
         self.enterContext(patch.dict(self.scope, {
             "HERE": self.root, "LINK": self.link, "DASHBOARD_PORT": self.port,
-            "STARTUP_TIMEOUT": 5, "STARTUP_STOP_TIMEOUT": .3,
+            "launch": self.fixture_launch, "STARTUP_STOP_TIMEOUT": .3,
             "git": self.git, "check": Mock(), "qualify_stage": self.qualification,
             "runtime_python": lambda *a,**k:sys.executable,
         }))
@@ -148,6 +149,28 @@ class ManualLifecycleTests(unittest.TestCase):
              str(self.base), str(self.port), self.behavior.get(revision, "ready")], **kwargs)
         self.children.append((revision, child))
         return child
+
+    def fixture_launch(self, version, state, address, **kwargs):
+        # Ordinary startups (including recovery) use the actual production
+        # budget. Only a deliberately non-serving child gets a short timeout.
+        behavior = self.behavior.get(version.name, "ready")
+        overrides = {"STARTUP_TIMEOUT": 5} if behavior == "timeout" else {}
+        with patch.dict(self.scope, overrides):
+            try:
+                return self.real_launch(version, state, address, **kwargs)
+            except RuntimeError as exc:
+                # Qualification deletes disposable directories even on error;
+                # retain bounded fixture output in the test traceback.
+                if behavior == "ready":
+                    try:
+                        with (state / "dashboard.log").open("rb") as stream:
+                            stream.seek(0, 2)
+                            stream.seek(max(0, stream.tell() - 8192))
+                            exc.add_note("Dashboard fixture log tail:\n" +
+                                         stream.read().decode(errors="replace"))
+                    except OSError as log_error:
+                        exc.add_note(f"Dashboard fixture log unavailable: {log_error}")
+                raise
 
     def stop_children(self):
         (self.base / "shutdown").touch()
