@@ -268,14 +268,41 @@ whether a timing study, a memory limit, update gate, stale telemetry, or an
 unexplained dispatcher stall caused low occupancy.
 
 Trial review is separate from the Research Decision Centre's proposed-work
-approval. A completed result or successful deterministic replay is **not** an
-independent scientific decision. Export a bounded local packet:
+approval. Continuous ATHENA-META now reviews the historical backlog and new
+completed trials automatically. It uses the existing unified pool: up to one
+quarter of configured slots (at most 16), subject to measured memory and disk
+headroom, current mode, heavy-trial reservations and timing comparisons. At one
+slot, research and review alternate. No model calls, extra daemon, Git changes
+or changes to the evidence ledger's existing decision authority are required.
+
+A separate digest- and policy-pinned receipt records each independent review.
+For supported synthetic predictor and row-alignment trials, a separate oracle
+reconstructs fixtures, independently packs frames, checks exact inverse arithmetic,
+compares input and packet hashes, byte costs and the experiment's verdict, then
+requires pinned full-record replay. Routine positive **and negative** outcomes
+can be machine-verified. Mixed/inconclusive results, substantial measured
+findings (existing 20% highlight threshold), unsupported protocols, engine
+mismatches, missing/corrupt evidence and persistent worker failures are escalated.
+Specialised protocols are replayed where supported but require independent
+scientific judgement. A failed verification is **not** a falsified hypothesis.
+
+The dashboard and ATHENA Intelligence report queued, verifying, machine-verified
+and escalated trials separately from manual accepted/rejected counts. The
+receipt journal survives restarts and updates; a changed digest requires a new
+review, and an existing manual decision is never overwritten. Machine verification
+does not change the manual `trials.review` field, approve a proposal, promote
+a reviewed public edition or authorise a receiving project's adoption. Preliminary
+publication retains its separate existing safeguards. This is why the historical
+manual-pending count may remain high even as the machine backlog drains. The
+owner does not need to export every routine trial.
+
+Only when an escalated result needs a decision, export a bounded local packet:
 
 ```sh
-athena review-queue --limit 32 --verify > review-packet.json
+athena review-queue --escalated --limit 32 --verify > review-packet.json
 ```
 
-Use `--after ID` (the preceding packet's `next_after` value) to continue past
+Omit `--escalated` to inspect any pending manual decision, including machine-verified trials. Use `--after ID` (the preceding packet's `next_after` value) to continue past
 held or deferred records without recording decisions.
 
 An independent reviewer must inspect each result and its limits, then populate

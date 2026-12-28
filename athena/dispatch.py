@@ -6,15 +6,15 @@ import shutil
 import time
 
 from . import memory_research as memory, next_phase as phase, research_worker, resilience, flow_events
-from . import storage_research as storage, timed_studies, work_queue as queue, workspace as w, discovery_frontier, meta, reflection
+from . import storage_research as storage, timed_studies, work_queue as queue, workspace as w, discovery_frontier, meta, reflection, trial_review
 
 
-def capacity(base):
+def capacity(base,review_slots=0):
     """Budget every potential fresh arm, its scratch space and the reserve."""
     available = memory.memory_headroom()
     if available is None:
         return 0
-    return max(0, min((available-memory.RESERVE)//(memory.PROCESS_CAP+memory.MEMORY_BUDGET),
+    return max(0, min((available-memory.RESERVE-review_slots*trial_review.PROCESS_CAP)//(memory.PROCESS_CAP+memory.MEMORY_BUDGET),
                       (shutil.disk_usage(base).free-memory.RESERVE)//memory.MEMORY_BUDGET))
 
 
@@ -45,6 +45,7 @@ class Research(ExitStack):
         self.admission_observed = False
         self.storage_deferred = False
         self.next_storage_probe = 0
+        self.review_drain = False
 
     def recover(self, db):
         for job in queue.running(db):
@@ -114,6 +115,7 @@ class Research(ExitStack):
         if now >= self.next_sample:
             cfg = db.execute("SELECT mode,slots FROM director").fetchone()
             used = sum(j["cost"] for j in running.values())
+            nontechnical = sum(j["cost"] for j in running.values() if "kind" not in j)
             phase_eligible = queue.eligible_phase(db,self.pins)
             queued = db.execute("SELECT count(*) FROM research_jobs WHERE revision=? AND state='queued'",
                                 (w.ROOT.name,)).fetchone()[0]
@@ -121,11 +123,12 @@ class Research(ExitStack):
             self.low_since = (self.low_since if self.low_since is not None else now) if low else None
             sample = dict(time=time.time(),used=used,slots=cfg["slots"],queued=queued,
                           phase_eligible=phase_eligible, resource_slots=self.resource_slots,
+                          review_slots=trial_review.occupied(db), nontechnical_slots=nontechnical,
                           pinned=sorted(k for k,v in self.pins.items() if v),
                           timing_credit_seconds=round(self.throughput.credit,1),
                           idle_with_eligible_seconds=round(now-self.low_since,1) if low else 0,
                           hold=self.hold, storage_timing_deferred=self.storage_deferred)
-            unexplained = low and not self.hold and self.resource_slots is not None and self.resource_slots >= cfg["slots"]
+            unexplained = low and not self.hold and self.resource_slots is not None and self.resource_slots >= cfg["slots"]-nontechnical
             self.unexplained_since = (self.unexplained_since if self.unexplained_since is not None else now) if unexplained else None
             if cfg["mode"]!="running":
                 self.admission_observed = False
@@ -210,6 +213,7 @@ class Research(ExitStack):
         if not self.session:
             return
         active = [j for j in running.values() if "kind" in j]
+        review_active = any(j.get("review_task") for j in running.values())
         free = slots-sum(j["cost"] for j in running.values())
         if any(j["kind"]!="phase" for j in active):
             self.admission_observed = True
@@ -246,13 +250,17 @@ class Research(ExitStack):
         pending = dict(db.execute("""SELECT kind,count(*) FROM research_jobs WHERE
                         revision=? AND state='queued' GROUP BY kind""",(w.ROOT.name,)))
         if not pending:
+            self.review_drain = False
             self.admission_observed = True
             self.hold = "" if active else "Current comparisons complete. Awaiting new questions or scheduled rechecks."
             return
-        self.resource_slots = capacity(self.base)
+        self.resource_slots = capacity(self.base,trial_review.occupied(db))
         self.admission_observed = True
         allowed = min(free,self.resource_slots-len(active))
         if allowed<=0:
+            timing_waiting = pending.get("memory") or (pending.get("storage") and not self.storage_deferred)
+            self.review_drain = bool(review_active and timing_waiting and
+                self.throughput.timing_due(self.admitted,self.WAVE,queue.eligible_phase(db,pins)))
             self.hold = "Waiting for known memory and scratch space above the reserve"
             return
         if not self._acquire():
@@ -262,9 +270,10 @@ class Research(ExitStack):
             WHERE revision=? AND state='queued' AND kind IN ('storage','memory')
             GROUP BY kind ORDER BY min(rowid)""",(w.ROOT.name,))]
         eligible = queue.eligible_phase(db,pins)
-        if "storage" in timed and self.storage_deferred and active and not self._storage_ready(db,now):
+        if "storage" in timed and self.storage_deferred and (active or review_active) and not self._storage_ready(db,now):
             timed.remove("storage")
         if eligible and (not timed or not self.throughput.timing_due(self.admitted,self.WAVE,eligible)):
+            self.review_drain = False
             jobs = queue.claim(db,allowed,pins)
             if jobs:
                 if allowed < free:
@@ -280,10 +289,12 @@ class Research(ExitStack):
                         state='queued' AND owner=? LIMIT 1""",(w.ROOT.name,owner)).fetchone():
                     blocked.append(owner+" needs a verified worktree")
             self.hold = " · ".join(blocked)
-        if active:
+        if active or (review_active and timed):
+            self.review_drain = bool(timed)
             if timed:
-                self.hold = "Finishing active comparisons before an isolated timing study"
+                self.hold = "Finishing active comparisons and META reviews before an isolated timing study"
             return
+        self.review_drain = False
         for kind in timed:
             if kind=="storage" and not self._storage_ready(db,now,force=True):
                 self.hold = "Timing study awaiting memory and disk-backed scratch space"

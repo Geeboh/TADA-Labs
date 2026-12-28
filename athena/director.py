@@ -14,7 +14,7 @@ import time
 
 from . import ledger as l, dispatch, research, workspace as w, editions, reflection, improvement, frontier, pages, exchange, fieldwork, highlights, discoveries, extraction, relationship_lab, resilience, intelligence, instrument, experiment
 
-from . import result_journal, flow_events
+from . import result_journal, flow_events, trial_review
 
 WORKER = Path(__file__).with_name("worker.py")
 
@@ -137,12 +137,18 @@ def replay(db, identity, *, allow_published=True):
     return row
 
 
-def review_queue(db, limit=32, lab=None, *, verify=False, after=None):
+def review_queue(db, limit=32, lab=None, *, verify=False, after=None, escalated=False):
     """Prepare bounded independent-review packets; never change a decision."""
     if type(limit) is not int or not 1 <= limit <= 128:
         raise ValueError("Review queue limit must be 1–128")
     clauses = " AND lab=?" if lab else ""
     args = [lab] if lab else []
+    if escalated:
+        if not trial_review.available(db):
+            return dict(authority="No autonomous review receipts yet",reviews=[],next_after=None)
+        clauses += """ AND EXISTS (SELECT 1 FROM meta_trial_reviews q WHERE q.trial=trials.id
+            AND q.digest=coalesce(trials.digest,'') AND q.policy=? AND q.current=1 AND q.state='escalated')"""
+        args.append(trial_review.POLICY)
     if after is not None:
         cursor = db.execute("SELECT finished,lab FROM trials WHERE id=? AND state='done'",(after,)).fetchone()
         if not cursor or (lab and cursor["lab"]!=lab):
@@ -161,6 +167,11 @@ def review_queue(db, limit=32, lab=None, *, verify=False, after=None):
     items = []
     for row in candidates:
         item = dict(row, decision=None, note="")
+        if trial_review.available(db):
+            receipt=db.execute("""SELECT state,reason,policy FROM meta_trial_reviews
+                WHERE trial=? AND digest=? AND policy=? AND current=1""",(row["id"],row["digest"] or "",trial_review.POLICY)).fetchone()
+            if receipt:
+                item["meta_review"]=dict(receipt)
         if verify:
             try:
                 checked = replay(db,row["id"],allow_published=False)
@@ -278,6 +289,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             result_journal.replay(journal, db, engine)
         journal_writes = journal is not None and os.environ.get(result_journal.FLAG) == "on"
         l.recover(db)
+        trial_review.recover(db)
         comparisons = dispatch.Research(base,session if continuous else None)
         comparisons.recover(db)
         if continuous:
@@ -307,6 +319,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         count = 0
         prepared, running = {}, {}
         study_turn = False
+        review_turn = True
+        review_reserved = False
         pending = edition = study = publication = None
         side = relationship_lab.Service()
         from . import next_phase
@@ -387,6 +401,21 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     if (limit is not None and not all(k in prepared for k, in db.execute(
                             "SELECT lab FROM labs WHERE enabled AND NOT paused"))):
                         ready.clear()
+                    # Reserve a bounded META lane before ordinary admission, but
+                    # yield to a heavy reservation and alternate at one slot.
+                    if continuous and review_turn and not review_reserved and not comparisons.review_drain and not any(
+                            j.get("kind") in ("storage","memory") for j in running.values()):
+                        ceiling = trial_review.capacity(base,config["slots"],sum("kind" in j for j in running.values()))
+                        jobs = observed("META review admission",trial_review.claim,db,ceiling) or []
+                        for job in jobs:
+                            try:
+                                running[workers.submit(trial_review.perform,base,job)] = job
+                            except Exception as exc:
+                                raise dispatch.SubmissionError("Claimed META review could not start") from exc
+                        if jobs and config["slots"]==1:
+                            review_turn = False
+                    elif not review_turn and not running:
+                        review_turn = True
                     # Alternate first choice under pressure. A heavy trial waiting
                     # for slots keeps priority as the active cohort drains.
                     reserved = False
@@ -423,6 +452,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         running[future] = job
                         flow_events.emit(base, "start", job)
                         count += 1
+                    review_reserved = reserved
                     if not reserved:
                         observed("Research admission", comparisons.fill, db, workers, running, config["slots"])
                 # Observe existing futures and the META monitor without extra
@@ -440,6 +470,16 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     done, _ = wait(running, timeout=0.2, return_when=FIRST_COMPLETED)
                     for future in done:
                         job = running[future]
+                        if job.get("review_task"):
+                            try:
+                                trial_review.complete(db,job,future)
+                            except sqlite3.OperationalError as exc:
+                                if not resilience.busy(exc):
+                                    raise
+                                resilience.incident(base,"META review commit",exc)
+                                continue
+                            del running[future]
+                            continue
                         if "kind" in job:
                             try:
                                 comparisons.complete(db,job,future)
