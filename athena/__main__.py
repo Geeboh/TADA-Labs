@@ -190,6 +190,36 @@ def dashboard(base, args, shutdown):
                     thread.join()
 
 
+def doctor(base, *, read_only=False):
+    """Validate an existing ledger without acquiring its writer admission lock."""
+    workspace.guard(workspace.ROOT)
+    path = base / "director.db"
+    if not read_only and not path.exists():
+        # A new installation still needs its initial schema. Never migrate or
+        # backfill an existing ledger as part of a live candidate's preflight.
+        with workspace.exclusive(base):
+            if not path.exists():
+                with closing(ledger.initialize(base)):
+                    pass
+    with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=15)) as db:
+        db.row_factory = sqlite3.Row
+        # Integrity, engine pins and evidence must describe the same committed
+        # snapshot, even while another connection publishes new results in WAL.
+        db.execute("BEGIN")
+        cfg = ledger.settings(db)
+        if cfg["engine"] != research.engine():
+            raise ValueError("engine revision changed")
+        if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise ValueError("ledger corruption")
+        frontier.check_runtime(db)
+        exchange.check_runtime(db)
+        for lab, revision in db.execute("SELECT lab,revision FROM labs WHERE revision!=''"):
+            if workspace.check_tree(base / "trees" / lab, lab) != revision:
+                raise ValueError(f"{lab} revision changed")
+        show({"gitGuard": True, "engine": cfg["engine"], "evidence": sum(1 for _ in ledger.records(db)),
+              "active": workspace.active(base), "store": str(base)})
+
+
 def main():
     args = cli()
     cmd = args.command
@@ -215,14 +245,22 @@ def main():
         from . import intelligence
         show(intelligence.dashboard(base))
         return
-    if cmd == "doctor" and args.read_only:
-        connection = sqlite3.connect((base / "director.db").as_uri() + "?mode=ro", uri=True)
-        connection.row_factory = sqlite3.Row
-    elif cmd in ("status", "history", "rules", "brief", "configure") and (base / "director.db").is_file():
+    if cmd == "doctor":
+        doctor(base, read_only=args.read_only)
+        return
+    if cmd in ("status", "history", "rules", "brief", "configure", "pause", "resume", "stop") and (base / "director.db").is_file():
         connection = ledger.connect(base)
     else:
         connection = ledger.initialize(base)
     with closing(connection) as db:
+        # Existing mode controls must reach the priority transaction directly;
+        # they must not compete to run migrations or backfill science first.
+        if cmd in ("pause", "stop"):
+            ledger.control(db, {"mode": "paused" if cmd == "pause" else "stopped"})
+            return
+        if cmd == "resume" and workspace.active(base):
+            ledger.control(db, {"mode": "running"})
+            return
         cfg = ledger.settings(db)
         if getattr(args, "lab", None) and not db.execute(
                 "SELECT 1 FROM labs WHERE lab=?", (args.lab,)).fetchone():
@@ -230,7 +268,7 @@ def main():
         if cmd == "dashboard":
             with workspace.exclusive(base, "dashboard"):
                 dashboard(base, args, shutdown)
-        elif cmd == "start" or (cmd == "resume" and not workspace.active(base)):
+        elif cmd in ("start", "resume"):
             limit = getattr(args, "limit", None)
             if limit is not None and limit <= 0:
                 raise ValueError("limit must be positive")
@@ -242,8 +280,6 @@ def main():
                            for x in state["labs"] if x["mode"] == "active"]})
             if any(x["failed"] or x["blocked"] for x in state["labs"]):
                 return 2
-        elif cmd in ("pause", "resume", "stop"):
-            ledger.control(db, {"mode": {"pause": "paused", "resume": "running", "stop": "stopped"}[cmd]})
         elif cmd == "status":
             show(ledger.status(db, base))
         elif cmd == "pages":
@@ -262,19 +298,6 @@ def main():
             from . import rules, relationship_lab
             db.execute("BEGIN")
             show(rules.report(db, base) if args.replay is None else relationship_lab.replay(db, args.replay))
-        elif cmd == "doctor":
-            workspace.guard(workspace.ROOT)
-            if cfg["engine"] != research.engine():
-                raise ValueError("engine revision changed")
-            if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
-                raise ValueError("ledger corruption")
-            frontier.check_runtime(db)
-            exchange.check_runtime(db)
-            for lab, revision in db.execute("SELECT lab,revision FROM labs WHERE revision!=''"):
-                if workspace.check_tree(base / "trees" / lab, lab) != revision:
-                    raise ValueError(f"{lab} revision changed")
-            show({"gitGuard": True, "engine": cfg["engine"], "evidence": sum(1 for _ in ledger.records(db)),
-                  "active": workspace.active(base), "store": str(base)})
         elif cmd == "flag":
             ledger.control(db, {"topic": args.topic, "level": args.level})
         elif cmd == "configure":
@@ -326,4 +349,7 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except (ValueError, OSError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
+        if resilience.busy(exc):
+            sys.exit("ATHENA · Ledger busy; retry after the writer finishes. "
+                     "For a managed dashboard use athena shutdown to request a drain without SQLite.")
         sys.exit(f"ATHENA · {exc}")
