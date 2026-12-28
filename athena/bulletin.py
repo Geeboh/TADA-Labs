@@ -48,7 +48,7 @@ def _count(value):
     return f"{value:,}"
 
 
-def render(stats: dict, updated: str, reviewed: int, preliminary: int = 0) -> bytes:
+def render(stats: dict, updated: str, reviewed: int, preliminary: int = 0, studies: int = 0) -> bytes:
     """Render a standalone snapshot alongside the separately reviewed edition."""
     stamp = datetime.fromisoformat(updated)
     if stamp.utcoffset() != timedelta(0):
@@ -88,6 +88,8 @@ Counts change when a new snapshot is published.</p></section>
 <p>Explore results as experiments finish. These synthetic examples have been replayed
 and are awaiting independent review. Each comparison shows the exact cases tested.</p>
 <p><a href="preliminary/index.html">Explore {_count(preliminary)} preliminary {'finding' if preliminary == 1 else 'findings'} →</a></p>
+<p><a href="studies/index.html">Explore {_count(studies)} preliminary structural studies →</a></p>
+<p>These separately labelled studies compare reversible representations and are not accepted trials.</p>
 </section>
 <div class="check"><section><h2>Reviewed trials</h2>
 <p>Completed trials include work awaiting review. The reviewed edition contains only

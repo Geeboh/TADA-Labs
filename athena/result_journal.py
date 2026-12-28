@@ -160,14 +160,30 @@ class Journal:
                     raise JournalError("Unexpected journal directory entry")
 
     def retire(self, path, record):
-        """Remove a verified segment only after its sink acknowledges durability."""
-        if self.read(path) != record:
-            raise JournalError("Journal segment changed before acknowledgement")
+        self.retire_many([(path,record)])
+
+    @instrument.measured("Journal retirement")
+    def retire_many(self, records):
+        """Verify every acknowledged segment before deletion; sync each touched partition once."""
+        records=list(records)
+        if len({path for path,_ in records})!=len(records):
+            raise JournalError("Duplicate journal retirement")
+        for path,record in records:
+            if self.read(path)!=record:
+                raise JournalError("Journal segment changed before acknowledgement")
+        touched=set()
         try:
-            path.unlink()
-            sync_directory(path.parent)
+            for path,_ in records:
+                path.unlink()
+                touched.add(path.parent)
         except OSError as exc:
             raise JournalError("Cannot retire projected receipt") from exc
+        finally:
+            try:
+                for parent in sorted(touched):
+                    sync_directory(parent)
+            except OSError as exc:
+                raise JournalError("Cannot sync projected receipt retirement") from exc
 
 
 def open_existing(base):
@@ -405,6 +421,7 @@ def project_many(journal,db,receipts,engine,*,defer_analysis=False):
     archive=Store(journal.base)
     verified=[]
     archived={}
+    began=time.monotonic()
     try:
         for entry in receipts:
             path=entry.path if isinstance(entry,Prepared) else entry
@@ -427,6 +444,8 @@ def project_many(journal,db,receipts,engine,*,defer_analysis=False):
         keys=iter(archive.put_many((path,encode(record)) for path,record,_ in verified if path not in archived)
                   if any(path not in archived for path,_,_ in verified) else [])
         verified=[(*item,archived[item[0]] if item[0] in archived else next(keys)) for item in verified]
+        instrument.emit("Projection validation and archive",time.monotonic()-began)
+        began=time.monotonic()
         narrow=defer_analysis and getattr(db,"concurrent",False) and all(
             body.get("kind","trial")=="review" or
             (body.get("kind","trial")=="study" and body["job"]["kind"]=="phase") or
@@ -444,6 +463,7 @@ def project_many(journal,db,receipts,engine,*,defer_analysis=False):
                     db.execute("INSERT OR IGNORE INTO evidence_objects VALUES(?,?)",(record["key"],object_sha))
                 if db.execute("SELECT object_sha256 FROM evidence_objects WHERE key=?",(record["key"],)).fetchone()[0]!=object_sha:
                     raise JournalError("Conflicting archive reference")
+        instrument.emit("Projection SQL transaction",time.monotonic()-began)
     except (JournalError,sqlite3.Error):
         raise
     except Exception as exc:
@@ -454,12 +474,14 @@ def project_many(journal,db,receipts,engine,*,defer_analysis=False):
             instrument.emit("Journal META review committed" if kind=="review" else "Journal scientific result committed",
                             0,job=kind!="review")
     outstanding=set()
+    retiring=[]
     for (path,record,prepared,object_sha),(_,deferred) in zip(verified,applied):
         if deferred:
             outstanding.add(path)
             continue
         instrument.emit("Receipt projection wait",time.monotonic()-prepared.finished)
-        journal.retire(path,record)
+        retiring.append((path,record))
+    journal.retire_many(retiring)
     return outstanding
 
 

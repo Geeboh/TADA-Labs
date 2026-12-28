@@ -210,11 +210,13 @@ def report(db, base):
         AND NOT EXISTS (SELECT 1 FROM rule_evidence e WHERE e.trial=t.id)""").fetchone()[0]
     # Empirical comparisons are not foundational identities: label and
     # separate them within Notable, never promote to Groundbreaking.
+    from . import explain
     for finding in discovery_frontier.library_findings(db):
+        plain=dict(explain.study(finding))
         groups["Notable"]["rules"].append(dict(id="study/"+finding["id"],
             title=finding["title"],formula="Measured directional effect: "+format(finding["mean_directional_effect"],".1%"),
-            variables="Paired synthetic measurements of "+finding["objective"]+" under distinct sizes/stress conditions.",
-            implication="Prioritise independent replication, scale and transfer testing.",
+            variables=plain["What is it?"]+" "+plain["What does it do?"],
+            implication=plain["Why does it matter?"]+" "+plain["What should happen next?"],
             boundary="Preliminary empirical relationship based on ledger aggregates and bounded representative remeasurement, not a mathematical identity or independent acceptance. "
                      +str(finding["counterexamples"])+" opposite-direction observations; "
                      +str(finding["observed_tradeoffs"])+" observed objective tradeoffs.",

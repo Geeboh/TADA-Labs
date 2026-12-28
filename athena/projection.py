@@ -3,8 +3,9 @@ from contextlib import closing
 from hashlib import sha256
 import sqlite3
 import time
+import threading
 
-from . import execution, frontier, ledger, meta, resilience, result_journal
+from . import execution, frontier, ledger, meta, resilience, result_journal, instrument
 
 
 def lane(job):
@@ -26,12 +27,60 @@ class Native:
         self.last_fault={}
         self.completed={}
         self.conflicts={}
+        self.sessions={}
+        self.reuse=False
+
+    def __enter__(self):
+        self.reuse=True
+        return self
+
+    def __exit__(self,*args):
+        # Owner must exit after the worker executors have joined.
+        self.reuse=False
+        for db in self.sessions.values():
+            db.close()
+        self.sessions.clear()
+
+    def connect(self):
+        began=time.monotonic()
+        db=ledger.connect(self.base,timeout=1)
+        db.admission_seconds=1
+        instrument.emit("Projection connection setup",time.monotonic()-began)
+        return db
+
+    @staticmethod
+    def verify_session(db):
+        # Reuse only the connection, not a transaction or unchecked catalog.
+        # The connection retains both local and server authority locks.
+        began=time.monotonic()
+        if db.in_transaction:
+            raise ValueError("Projection session retained a transaction")
+        current=db.raw.execute("SELECT source_sha256,contract_sha256,catalog_sha256,authority_id FROM athena_native_manifest").fetchall()
+        if current!=[(db.source_sha256,db.contract_sha256,db.catalog_sha256,db.authority_id)]:
+            raise ValueError("Native projection manifest changed")
+        if db.raw.execute("SHOW fsync").fetchone()[0]!="on" or db.raw.execute("SHOW synchronous_commit").fetchone()[0]!="on":
+            raise ValueError("Native durability setting changed")
+        db.verify_contract()
+        instrument.emit("Projection session verification",time.monotonic()-began)
 
     def work(self,batch,defer):
-        with closing(ledger.connect(self.base,timeout=1)) as db:
-            db.admission_seconds=1
-            return result_journal.project_many(self.journal,db,[entry for _,entry in batch],
-                                               self.engine,defer_analysis=defer)
+        entries=[entry for _,entry in batch]
+        if not self.reuse:
+            with closing(self.connect()) as db:
+                return result_journal.project_many(self.journal,db,entries,self.engine,defer_analysis=defer)
+        key=threading.get_ident()
+        db=self.sessions.get(key)
+        try:
+            if db is None:
+                db=self.sessions[key]=self.connect()
+            else:
+                self.verify_session(db)
+            return result_journal.project_many(self.journal,db,entries,self.engine,defer_analysis=defer)
+        except BaseException:
+            self.sessions.pop(key,None)
+            if db is not None:
+                db.close()
+            raise
 
     def poll(self,primary,analysis):
         now=time.monotonic()

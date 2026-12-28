@@ -147,6 +147,50 @@ def backfill_merit(db):
         db.execute("UPDATE discovery_merit_cursor SET pos=? WHERE id=1",(rows[-1]["seq"],))
 
 
+def secondary_leads(db,job,control,candidate):
+    """The signature deduplicates objectives, so learn from measured secondary costs too."""
+    p=d.validate(job["params"])
+    if (set(control)!=set(d.OBJECTIVES) or set(candidate)!=set(d.OBJECTIVES)
+            or any(type(v) is not int or not 0<v<1<<24 for v in (*control.values(),*candidate.values()))):
+        return
+    def effect(k):
+        return abs(control[k]-candidate[k])/max(control[k],candidate[k])
+    metrics=[k for k in d.OBJECTIVES if k!=p["objective"] and effect(k)>=.2]
+    if not metrics:
+        return
+    # Budget two leads from the strongest unexamined cost; the ordinary
+    # exploration share still runs and the signature prevents re-running aliases.
+    metric=max(metrics,key=lambda k:(effect(k),k))
+    receipt=dict(source(job),values=[control[metric],candidate[metric]],objective=metric)
+    for stress in (p["stress"]-1,p["stress"]+1):
+        if 0<=stress<=7:
+            _lead(db,d.recipe(p["family"],p["size"],stress,metric,p["a"],p["b"]),
+                  "Challenge substantial secondary objective", [receipt],job["id"])
+
+
+@resilience.transaction
+def history_step(db):
+    """Durable bounded learning independently of queue demand, including history."""
+    from . import work_queue as q
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT mode FROM director").fetchone()[0]!="running":
+            return
+        if db.execute("SELECT paused FROM labs WHERE lab='FRA-01'").fetchone()[0]:
+            return
+        backfill_merit(db)
+        name="secondary-objectives-v1"
+        db.execute("INSERT OR IGNORE INTO discovery_scan(name) VALUES(?)",(name,))
+        cursor=db.execute("SELECT cursor FROM discovery_scan WHERE name=?",(name,)).fetchone()[0]
+        rows=db.execute("""SELECT m.rowid seq,m.control,m.candidate,j.* FROM discovery_measurements m
+            JOIN research_jobs j ON j.id=m.job WHERE m.rowid>? AND j.state='done' AND j.report=m.report
+            ORDER BY m.rowid LIMIT 32""",(cursor,)).fetchall()
+        for row in rows:
+            secondary_leads(db,q.unpack(row),json.loads(row["control"]),json.loads(row["candidate"]))
+        if rows:
+            db.execute("UPDATE discovery_scan SET cursor=? WHERE name=?",(rows[-1]["seq"],name))
+
+
 def learn(db,job,row,decision):
     """Called inside the same transaction as verified result acceptance."""
     if job["topic"]!=d.TOPIC:
@@ -155,6 +199,7 @@ def learn(db,job,row,decision):
     db.execute("INSERT INTO discovery_measurements VALUES(?,?,?,?)",
                (job["id"],row["id"],json.dumps(row["arms"][0]["values"]),json.dumps(row["arms"][1]["values"])))
     record_merit(db,dict(job,report=row["id"]),row["arms"][0]["values"],row["arms"][1]["values"])
+    secondary_leads(db,dict(job,report=row["id"]),row["arms"][0]["values"],row["arms"][1]["values"])
     receipt=dict(source(job),report=row["id"] if row else job.get("report"),values=decision["values"])
     for motive,candidate in d.proposals(p,decision,row["arms"]):
         _lead(db,candidate,motive,[receipt],job["id"])
@@ -320,7 +365,7 @@ def meta(db,slots,queued):
 
 
 @resilience.transaction
-def refill(db,slots,pins):
+def refill(db,slots,pins,*,history=True):
     from . import work_queue as q
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -358,7 +403,8 @@ def refill(db,slots,pins):
             learn_original(db,old_result,[old_result["a"],old_result["b"]],old_result["report"])
         _cross_labs(db)
         cross_geometry(db)
-        backfill_merit(db)
+        if history:
+            backfill_merit(db)
         # Reserve at least half of each replenishment for independent grammar
         # exploration, even if a successful lineage has a large backlog.
         budget=max(0,(target-queued)//2)
@@ -416,18 +462,21 @@ def library_selection(db):
         return []
     return [tuple(row) for row in db.execute("""SELECT group_key,n,signed_sum,wins,losses,tradeoffs
         FROM discovery_merit m WHERE n>=2 AND abs(signed_sum)/n>=.2
-        ORDER BY """+MERIT_SCORE+" DESC,group_key LIMIT 8")]
+        ORDER BY """+MERIT_SCORE+" DESC,group_key LIMIT 24")]
 
 
 def library_findings(db):
     """Local preliminary study findings; remeasure representative witnesses.
 
-    Never put these into the accepted trial register or public export. The
+    Never put these into the accepted trial register. The separate public
+    edition independently sanitizes and recomputes witnesses. The
     score/threshold selects reading material, not universal mathematical laws.
     """
     from . import work_queue as q
     findings=[]
     for group,n,total,wins,losses,tradeoffs in library_selection(db):
+        if len(findings)>=8:
+            break
         samples=[]
         seen=set()
         # Independently reconstruct a bounded set of recent, distinct inputs.

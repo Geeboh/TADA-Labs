@@ -40,7 +40,7 @@ class DirectorTests(unittest.TestCase):
             self.assertEqual(len(list(ledger.records(db))), 6)
 
     def test_continuous_science_runs_while_another_lab_is_provisioning(self):
-        waiting, release, stop, worked = Event(), Event(), Event(), Event()
+        waiting, release, stop, worked, published = Event(), Event(), Event(), Event(), Event()
 
         def prepare(base, lab):
             if lab == "FRA-01":
@@ -59,12 +59,14 @@ class DirectorTests(unittest.TestCase):
               patch.object(director.intelligence.Observer, "tick"),
               patch.object(director.intelligence.Observer, "collect"),
               patch.object(director.relationship_lab.Service, "tick"),
-              patch.object(director.pages, "due", return_value=False),
+              patch.object(director.pages, "due", return_value=True),
+              patch.object(director.pages, "refresh", side_effect=lambda base: published.set()),
               ThreadPoolExecutor(1) as pool):
             running = pool.submit(director.run, self.root, continuous=True, shutdown=stop)
             try:
                 self.assertTrue(waiting.wait(5), "peer never entered provisioning")
                 self.assertTrue(worked.wait(3), "ready lab starved by unrelated provisioning")
+                self.assertTrue(published.wait(3), "public edition starved by unrelated provisioning")
                 deadline = time.monotonic() + 5
                 while time.monotonic() < deadline:
                     if self.db.execute("SELECT count(*) FROM trials WHERE lab='LAB-001' AND state='done'").fetchone()[0]:
@@ -74,6 +76,31 @@ class DirectorTests(unittest.TestCase):
                     self.fail("ready lab did not commit evidence during peer provisioning")
                 self.assertFalse(release.is_set())
                 self.assertFalse(running.done())
+            finally:
+                stop.set()
+                release.set()
+                running.result(timeout=15)
+
+    def test_publication_runs_when_admission_blocked_and_never_duplicates(self):
+        published, release, stop = Event(), Event(), Event()
+        def publish(base):
+            published.set()
+            if not release.wait(8):
+                raise RuntimeError("fixture deadline")
+            return True
+        with (patch.object(director.result_journal,"admission_ready",return_value=False),
+              patch.object(director.intelligence.Observer,"tick"),
+              patch.object(director.intelligence.Observer,"collect"),
+              patch.object(director.pages,"due",return_value=True),
+              patch.object(director.pages,"refresh",side_effect=publish) as refresh,
+              patch.object(director,"prepare_ready") as provision,
+              ThreadPoolExecutor(1) as pool):
+            running=pool.submit(director.run,self.root,continuous=True,shutdown=stop)
+            try:
+                self.assertTrue(published.wait(5),"public edition blocked by admission")
+                time.sleep(.2)
+                self.assertEqual(refresh.call_count,1)
+                provision.assert_not_called()
             finally:
                 stop.set()
                 release.set()

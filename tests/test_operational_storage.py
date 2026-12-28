@@ -323,7 +323,7 @@ with closing(intelligence.readonly(Path(sys.argv[2]))) as db:
                     service=projection.Native(base,journal,engine,window,lambda job:None)
                     f.refill(db,64,{})
                     deadline=time.monotonic()+120
-                    with ThreadPoolExecutor(4) as projectors, ThreadPoolExecutor(1) as analysis:
+                    with service, ThreadPoolExecutor(4) as projectors, ThreadPoolExecutor(1) as analysis:
                         def tick():
                             service.poll(projectors,analysis)
                             self.assertLessEqual(execution.debt(db),192)
@@ -372,6 +372,7 @@ with closing(intelligence.readonly(Path(sys.argv[2]))) as db:
                         while window.pending or window.analysis:
                             tick()
                             time.sleep(.01)
+                    self.assertEqual(service.sessions,{})
                     self.assertEqual(execution.outstanding(db),0)
                     self.assertEqual(db.execute("SELECT count(*) FROM projected_receipts").fetchone()[0],192)
                     self.assertEqual(db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],144)
@@ -391,6 +392,42 @@ with closing(intelligence.readonly(Path(sys.argv[2]))) as db:
                     self.assertEqual(db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],145)
                     self.assertEqual(db.execute("SELECT count(*) FROM projected_receipts").fetchone()[0],193)
                     self.assertFalse(entry.path.exists())
+                    ledger.control(db,{"mode":"stopped"})
+            finally:
+                if schema:
+                    with psycopg.connect(dsn) as conn:
+                        conn.execute("DROP SCHEMA IF EXISTS "+postgres_ledger.schema_name(schema)+" CASCADE")
+
+    def test_native_retroactive_learning_and_publication(self):
+        import psycopg
+        from athena import discovery as d, discovery_frontier as f, pages
+        dsn=os.environ["ATHENA_TEST_POSTGRES_DSN"]
+        schema=None
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            self.install_driver(base,psycopg)
+            with closing(ledger.initialize(base)) as source:
+                work_queue.seed(source)
+                with source:
+                    for size in (256,512,1024):
+                        p=d.recipe("multichannel",size,0,"Bs",[size,["xor"]],[size,["xor","planes"]])
+                        key=work_queue.add(source,d.TOPIC,p)
+                        source.execute("UPDATE research_jobs SET state='done',report=?,finished=1 WHERE id=?",("PRIVATE",key))
+                        a,_,_=d.measure(p,"A")
+                        b,_,_=d.measure(p,"B")
+                        source.execute("INSERT INTO discovery_measurements VALUES(?,?,?,?)",
+                                       (key,"PRIVATE",json.dumps(a),json.dumps(b)))
+            try:
+                schema=operational_storage.migrate(base,dsn,backup_confirmed=True)["schema"]
+                with closing(ledger.connect(base)) as db:
+                    ledger.control(db,{"mode":"running"})
+                    f.history_step(db)
+                    self.assertGreater(db.execute("SELECT cursor FROM discovery_scan WHERE name='secondary-objectives-v1'").fetchone()[0],0)
+                    root=b'<p class="lede">Original</p>'
+                    files=pages.edition(db,{"index.html":root,"research.html":root},"2026-12-29T00:00:00Z")
+                    self.assertTrue(json.loads(files["athena/studies/register.json"])["study_findings"])
+                    self.assertNotIn(b"PRIVATE",b"".join(files.values()))
+                    self.assertEqual(db.execute("SELECT count(*) FROM trials WHERE review!='pending'").fetchone()[0],0)
                     ledger.control(db,{"mode":"stopped"})
             finally:
                 if schema:

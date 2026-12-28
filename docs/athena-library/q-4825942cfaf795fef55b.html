@@ -91,6 +91,7 @@ ATHENA / Documentation</a><span class="tag">Accepted findings</span></header>
 <div class="row"><span class="tag accepted">Accepted · Mixed</span>
 <span class="digest">LAB-001-00000</span></div>
 <p class="lede">Synthetic 4 × 4, step 1. Unchanged input — 8 B saved. Flip the final high bit — 1 B extra. Both restored exactly.</p>
+<div class="plain-language"><h2>What is it?</h2><p>This experiment tests whether changing a small part of synthetic data affects how much space is needed to store it exactly.</p><h2>What does it do?</h2><p>For the recorded case “4 × 4 · step 1 · unchanged”, the reference was 22 B raw and the comparison was 14 B predicted. 8 B saved. Final strip uses 2 bits per residual. See the other cases below.</p><h2>Why does it matter?</h2><p>A successful result under these conditions is a reason to test on new data, not a guarantee of savings. A negative or mixed result is also useful: it shows where an approach should not be assumed to work.</p><h2>What should happen next?</h2><p>FRA-01 · Repeat the size and step under your predictor. Check exact recovery and count all bytes before transferring the result.</p></div>
 <div class="play"><nav hidden><label>Choose a recorded case<select><option>4 × 4 · step 1 · unchanged</option><option>4 × 4 · step 1 · last high bit flipped</option></select></label>
 <button>Try another case</button></nav><div aria-live="polite"><section><span class="tag">4 × 4 · step 1 · unchanged</span>
 <div class="metrics"><div><strong>22 B raw</strong><small>Reference</small></div>

@@ -20,6 +20,14 @@ The director admits initial questions before deeper ones and periodically makes 
 
 Each build has its own study identities. The director can recover a finished report after an interruption and rechecks initial next-phase topics after a day. It retains earlier reports on disk. Parallel comparisons establish structural measurements such as bytes, logical visits or undetected errors. Timings collected under concurrent load need isolated confirmation.
 
+## Learning from completed measurements
+
+Every DISCOVERY comparison measures complete framed bytes, selective-read work and unrecovered bytes under an explicit fault model, even when it was commissioned for only one objective. ATHENA learns from substantial secondary effects and creates up to two neighbouring stress-condition challenges for the strongest unselected objective. Semantic deduplication prevents repeating an identical comparison. The historical sweep persists a cursor and reconsiders retained verified measurements in bounded transactions while the director runs, even with a full research reservoir. It shares a single native scientific derivation executor with result analysis and reservoir replenishment to limit conflicting writers; isolated timing studies still take precedence. Existing promise-based admission, exploration share, evidence linkage and negative-result controls remain in effect.
+
+The local Foundational Rules view explains structural findings as preliminary evidence, not identities. The public structural edition independently reconstructs representative witnesses and exposes plain-English implications and limitations. Manual review remains an explicit individual decision. The `athena review-queue --escalated` packet also lists advisory themes by laboratory, reported effect and age; these counts are not a bulk decision and do not replace the original chronological packet.
+
+The native result projector reuses a bounded session per worker thread only while the director owns the active authority. Manifest, durability and catalog checks run again before each reused batch, failures discard the session, and all sessions close after workers drain. Acknowledged journal receipt retirement synchronizes each touched partition once per batch. The observer separates connection setup, session verification, validation/archive, SQL transaction and retirement latency. Private instrumentation uses WAL and retries a failed sample on the next observation without silently draining another sample first.
+
 ## Database architecture and performance
 
 The director currently uses SQLite WAL, with one permitted writer at any instant per database. The research programme examines both tuning and changes to how departments submit their writes.

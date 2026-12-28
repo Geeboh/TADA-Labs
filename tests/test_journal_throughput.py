@@ -176,7 +176,7 @@ class JournalThroughput(unittest.TestCase):
         self.assertEqual(q.occupied(self.db),1)
         self.journal.retire(bad,self.journal.read(bad))
         receipt=self.measurement(job)
-        with patch.object(self.journal,"retire",side_effect=journal.JournalError("crash")):
+        with patch.object(self.journal,"retire_many",side_effect=journal.JournalError("crash")):
             with self.assertRaises(journal.JournalError):
                 journal.project(self.journal,self.db,receipt.path,self.engine)
         self.assertEqual(q.occupied(self.db),0)

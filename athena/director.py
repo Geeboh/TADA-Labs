@@ -1,6 +1,6 @@
 """Bounded research epochs with concurrent workers and a separate editorial queue."""
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
-from contextlib import closing, ExitStack
+from contextlib import closing, ExitStack, nullcontext
 import json
 import os
 import re
@@ -192,8 +192,11 @@ def review_queue(db, limit=32, lab=None, *, verify=False, after=None, escalated=
                 item["replay"] = "held"
                 item["reason"] = type(exc).__name__
         items.append(item)
-    return dict(authority="Independent reviewer must decide and supply evidence note",
+    packet=dict(authority="Independent reviewer must decide and supply evidence note",
                 reviews=items,next_after=items[-1]["id"] if items else None)
+    if escalated:
+        packet["themes"]=trial_review.themes(db,lab)
+    return packet
 
 
 def review_batch(base, entries):
@@ -567,14 +570,16 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             window.inflight=()
 
         rendered, next_edition, previous_selection = -1, 0, None
+        next_publication_check=0
         # Provisioning, experiments and documentation have independent lifetimes.
-        with (comparisons, ThreadPoolExecutor(1) as setup, ThreadPoolExecutor(64) as workers,
+        with (comparisons, parallel if parallel else nullcontext(), ThreadPoolExecutor(1) as setup, ThreadPoolExecutor(64) as workers,
               ThreadPoolExecutor(1) as editor, ThreadPoolExecutor(1) as analyst, ThreadPoolExecutor(1) as knowledge,
               ThreadPoolExecutor(4 if parallel else 1) as projector, ThreadPoolExecutor(1) as derivations,
               ThreadPoolExecutor(1) as planning, ThreadPoolExecutor(1) as reservoir,
+              ThreadPoolExecutor(1) as publisher,
               intelligence.Observer(base, continuous) as observer):
             if parallel:
-                comparisons.maintenance_pool=reservoir
+                comparisons.maintenance_pool=derivations
                 comparisons.native_projector=parallel
             if ready is not None:
                 ready.set()
@@ -619,6 +624,25 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         previous_selection=generation
                     rendered = generation
                     next_edition = time.monotonic() + (15 if continuous else max(3, generation / 100))
+                # Public documentation is a separate service. Its cadence must
+                # not depend on a free research slot, provisioning, an improvement
+                # study, or successful receipt projection. Preserve the existing
+                # running-only policy and yield to isolated timing comparisons.
+                if publication is not None and publication.done():
+                    if publication.exception() is not None:
+                        observed("Publication",publication.result)
+                    publication=None
+                if (continuous and mode=="running" and not full and publication is None
+                        and time.monotonic()>=next_publication_check
+                        and not comparisons.review_drain
+                        and not any(j.get("kind") in ("storage","memory") for j in running.values())):
+                    next_publication_check=time.monotonic()+5
+                    if (observed("Publication planning",pages.due,db)
+                            and shutil.disk_usage(base).free>=512<<20):
+                        publication=publisher.submit(pages.refresh,base)
+                comparisons.publication_active=publication is not None and not publication.done()
+                if (continuous and not full and shutil.disk_usage(base).free>=512<<20):
+                    comparisons.history_tick(derivations if parallel else reservoir,mode,running)
                 journal_ready=not journal_writes or result_journal.admission_ready(base)
                 if mode=="running" and not journal_ready:
                     comparisons.hold="Result journal disk reserve: waiting for free space"
@@ -663,16 +687,9 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                             resilience.incident(base, "Improvement", study.exception())
                             observed("Improvement recovery", interrupted_improvement, db)
                         study = None
-                        if publication and publication.done():
-                            if publication.exception() is not None:
-                                resilience.incident(base, "Publication", publication.exception())
-                            publication = None
                         ticket = observed("Improvement planning", improvement.due, db)
                         if ticket is not None:
                             study = setup.submit(improvement.study, base, ticket)
-                        elif (continuous and (publication is None or publication.done())
-                              and observed("Publication planning", pages.due, db) and shutil.disk_usage(base).free >= 512 << 20):
-                            publication = setup.submit(pages.refresh, base)
                         next_check = time.monotonic() + 1
                     ready = {k for k, v in prepared.items() if v}
                     # A finite budget needs a common start. Continuous science

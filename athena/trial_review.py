@@ -9,6 +9,7 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import resource
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -300,6 +301,42 @@ def apply_result(db,job,state,reason):
     db.execute("""UPDATE meta_trial_reviews SET state=?,reason=?,finished=?
         WHERE trial=? AND digest=? AND policy=? AND state='running' AND attempts=?""",
         (state,reason,time.time() if state!="queued" else None,job["id"],job["digest"],job["policy"],job["attempt"]))
+
+def themes(db,lab=None):
+    """Group current escalations without interpreting or changing individual decisions."""
+    args=[POLICY]
+    restriction=""
+    if lab:
+        restriction=" AND t.lab=?"
+        args.append(lab)
+    rows=db.execute("""SELECT t.lab,q.reason,count(*),min(q.enqueued)
+        FROM meta_trial_reviews q JOIN trials t ON q.trial=t.id AND q.digest=coalesce(t.digest,'')
+        WHERE q.policy=? AND q.current=1 AND q.state='escalated'
+        AND t.state='done' AND t.review='pending'"""+restriction+" GROUP BY t.lab,q.reason",args)
+    groups={}
+    for lab,reason,count,oldest in rows:
+        match=re.fullmatch(r"Independently verified substantial finding \((\d+)% effect\); scientific assessment required",reason)
+        if match:
+            kind="Substantial measured effect"
+            effect=int(match[1])
+        elif reason=="Independently verified mixed or inconclusive evidence; interpretation required":
+            kind="Mixed or inconclusive evidence"
+            effect=0
+        elif reason=="Specialised protocol replayed; independent scientific assessment required":
+            kind="Specialised protocol"
+            effect=0
+        else:
+            kind="Evidence or verification issue"
+            effect=0
+        group=groups.setdefault((lab,kind),dict(lab=lab,theme=kind,count=0,max_reported_effect_percent=0,oldest=oldest))
+        group["count"]+=count
+        group["max_reported_effect_percent"]=max(group["max_reported_effect_percent"],effect)
+        if oldest is not None and (group["oldest"] is None or oldest<group["oldest"]):
+            group["oldest"]=oldest
+    # Triage is advisory only: operational/evidence issues remain distinct from
+    # scientifically promising observations and all individual authority remains.
+    return sorted(groups.values(),key=lambda g:(-g["max_reported_effect_percent"],g["oldest"] is None,g["oldest"] or 0,g["lab"],g["theme"]))
+
 
 def status(db, *, director_active=True):
     if not available(db):
