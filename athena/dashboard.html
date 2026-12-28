@@ -966,7 +966,23 @@ function flowModel(s) {
     review.hold=s.meta_review.queued ? s.meta_review.blocking_reason : "";
   }
   const laneOf=j=>j.lab || (research.lanes ? studyLane(j) : "ATHENA-RESEARCH");
-  for (const job of work.active) get(laneOf(job)).jobs.push(job);
+  const sample=research.supervision, age=Date.now()/1000-sample?.time;
+  const fresh=s.active && age>=0 && age<20 && Number.isFinite(sample.worker_slots);
+  const wait=new Set(sample?.awaiting_commit_ids || []);
+  const live=Array.isArray(sample?.worker_ids) ? new Set(sample.worker_ids) : null;
+  // The diagram depicts physical workers, not all durable outstanding claims.
+  // Use the same supervision snapshot as the counters; do not invent workers
+  // when a newer ledger read has already changed the roster.
+  for (const lane of lanes.values()) {
+    lane.running=0; lane.slots=0;
+  }
+  if (fresh && live) for (const job of work.active) {
+    if (wait.has(job.id) || !live.has(job.id)) continue;
+    const lane=get(laneOf(job));
+    lane.jobs.push(job);
+    lane.running++;
+    lane.slots+=job.cost || 0;
+  }
   const rows=[...lanes.values()];
   // History is slower. Never add a preview count to its historical total.
   const links=flowRoutes(s.flow?.routes || [],typeof archive==="undefined"?null:archive?.flow);

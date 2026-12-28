@@ -155,3 +155,5 @@ An actual busy failure reduces the next attempt. Scientific commit telemetry
 counts new durable trial/study projections once, independent META receipts are
 reported separately, and replaying an existing acknowledgement adds no credit.
 This changes no owner decision, publication or evidence qualification authority.
+
+See [storage transition and backend qualification](ATHENA-STORAGE-TRANSITION.md) for the staged PostgreSQL and derived DuckDB architecture.

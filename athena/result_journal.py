@@ -349,6 +349,8 @@ def project_many(journal,db,receipts,engine):
         raise JournalError("Invalid journal projection batch")
     if db.execute("PRAGMA synchronous").fetchone()[0]<2:
         raise JournalError("Journal projection requires FULL SQLite synchronous mode")
+    from .evidence_store import Store
+    archive=Store(journal.base)
     verified=[]
     try:
         for entry in receipts:
@@ -359,20 +361,27 @@ def project_many(journal,db,receipts,engine):
             ack=db.execute("SELECT sha256 FROM projected_receipts WHERE key=?",(record["key"],)).fetchone()
             prepared=(entry if isinstance(entry,Prepared) else
                       Prepared(path,record["sha256"],None,time.monotonic()) if ack else prepare(journal,db,path,engine))
-            verified.append((path,record,prepared))
+            # Persist immutable evidence before acknowledging the indexed projection.
+            object_sha=archive.put(encode(record))
+            verified.append((path,record,prepared,object_sha))
         with db:
             db.execute("BEGIN IMMEDIATE")
-            applied=[_apply(db,record,prepared,engine) for path,record,prepared in verified]
+            applied=[]
+            for path,record,prepared,object_sha in verified:
+                applied.append(_apply(db,record,prepared,engine))
+                db.execute("INSERT OR IGNORE INTO evidence_objects VALUES(?,?)",(record["key"],object_sha))
+                if db.execute("SELECT object_sha256 FROM evidence_objects WHERE key=?",(record["key"],)).fetchone()[0]!=object_sha:
+                    raise JournalError("Conflicting archive reference")
     except (JournalError,sqlite3.Error):
         raise
     except Exception as exc:
         raise JournalError("Invalid journal claim or result; receipt retained") from exc
-    for (path,record,prepared),new in zip(verified,applied):
+    for (path,record,prepared,object_sha),new in zip(verified,applied):
         if new:
             kind=record["body"].get("kind","trial")
             instrument.emit("Journal META review committed" if kind=="review" else "Journal scientific result committed",
                             0,job=kind!="review")
-    for path,record,prepared in verified:
+    for path,record,prepared,object_sha in verified:
         instrument.emit("Receipt projection wait",time.monotonic()-prepared.finished)
         journal.retire(path,record)
 

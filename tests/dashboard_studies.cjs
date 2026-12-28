@@ -295,7 +295,11 @@ const live={...snapshot,flow:{routes},labs:snapshot.labs.map(l=>l.lab==="LAB-001
   id:"D-1",topic:"DISCOVERY",atlas:1,state:"running",step:3,total:4,cost:1,
   sources:[{id:"T0",lab:"LAB-001"},{id:"T0",lab:"LAB-001"},{id:"R-1",topic:"BIT-02"}]
 }]}};
+live.research.supervision={...live.research.supervision,worker_ids:["T1",...live.research.active.map(j=>j.id)]};
 const flow=flowModel(live);
+const waiting={...live,research:{...live.research,supervision:{time:Date.now()/1000,worker_slots:0,worker_count:0,worker_ids:[],awaiting_commit_ids:["T1",...live.research.active.map(j=>j.id)]}}};
+assert.equal(flowModel(waiting).rows.reduce((n,l)=>n+l.slots,0),0);
+assert.equal(flowModel(waiting).rows.reduce((n,l)=>n+l.jobs.length,0),0);
 assert.equal(flow.rows.reduce((n,l)=>n+l.slots,0),48);
 assert.equal(flow.rows.reduce((n,l)=>n+l.running,0),47);
 assert.equal(flow.rows.reduce((n,l)=>n+l.queued,0),7);

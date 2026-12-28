@@ -83,3 +83,31 @@ jobs:
           output="$(python -B projects/LAB-001/research/adaptive-terrain-predictors/tada_predictor_probe.py --full)"
           printf '%s\n' "$output"
           grep -Fxq '280 exact round trips' <<< "$output"
+
+  storage-fixtures:
+    name: PostgreSQL and DuckDB storage contract
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: athena-fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install isolated optional storage dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/athena-storage"
+          "$RUNNER_TEMP/athena-storage/bin/python" -m pip install -r requirements-storage.txt
+      - name: Qualify both fixture backends and exact exports
+        env:
+          ATHENA_TEST_POSTGRES_DSN: postgresql://postgres:athena-fixture-only@127.0.0.1:5432/postgres
+        run: |
+          "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_storage_transition.py -v

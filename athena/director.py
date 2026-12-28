@@ -463,14 +463,41 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 flow_events.emit(base, "retry" if state == "queued" else state, job)
                 del running[future]
 
-        def project_pending():
+        projection_task=None
+        projection_batch=None
+        projection_started=None
+
+        def project_worker(batch):
+            # A separate, thread-owned connection. Only this service projects
+            # receipts; scheduling continues using its original connection.
+            with closing(l.connect(base)) as sink:
+                sink.execute("PRAGMA busy_timeout=150")
+                sink.admission_seconds=.15
+                result_journal.project_many(journal,sink,[entry for _,entry in batch],engine)
+
+        def project_pending(projector=None):
             nonlocal next_frontier
-            if not window.pending:
+            nonlocal projection_task, projection_batch, projection_started
+            if projection_task is not None:
+                if not projection_task.done():
+                    return
+                task,batch,began=projection_task,projection_batch,projection_started
+                projection_task=projection_batch=projection_started=None
+            elif not window.pending:
                 return
-            batch=window.batch(projection.select(len(window.pending)))
-            began=time.monotonic()
+            else:
+                batch=window.batch(projection.select(len(window.pending)))
+                began=time.monotonic()
+                if projector is not None:
+                    projection_task=projector.submit(project_worker,batch)
+                    projection_batch,projection_started=batch,began
+                    return
+                task=None
             try:
-                result_journal.project_many(journal,db,[entry for _,entry in batch],engine)
+                if task is not None:
+                    task.result()
+                else:
+                    result_journal.project_many(journal,db,[entry for _,entry in batch],engine)
             except sqlite3.OperationalError as exc:
                 if not resilience.busy(exc):
                     raise
@@ -490,11 +517,14 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         # Provisioning, experiments and documentation have independent lifetimes.
         with (comparisons, ThreadPoolExecutor(1) as setup, ThreadPoolExecutor(64) as workers,
               ThreadPoolExecutor(1) as editor, ThreadPoolExecutor(1) as analyst, ThreadPoolExecutor(1) as knowledge,
+              ThreadPoolExecutor(1) as projector,
               intelligence.Observer(base, continuous) as observer):
             if ready is not None:
                 ready.set()
             while True:
                 instrument.heartbeat()
+                if projection_task is not None and projection_task.done():
+                    project_pending(projector)
                 if running:
                     collect([future for future in running if future.done()],running)
                 if shutdown and shutdown.is_set() and l.settings(db)["mode"] != "stopped":
@@ -652,7 +682,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     improvement=bool(study and not study.done()),
                     publishing=bool(publication and not publication.done()))
                 if continuous:
-                    project_pending()
+                    project_pending(projector)
                 elif window.pending:
                     project_pending()
                 if running:
