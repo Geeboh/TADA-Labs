@@ -110,6 +110,40 @@ def site_packages(env):
     return path
 
 
+def tighten_generated_modes(env):
+    """Some Python distributions copy template modes after writing files.
+    Tighten only artifacts in the fresh, still-unpublished private tree.
+    Refuse foreign, nonregular, or hardlinked objects; never chmod links.
+    Reuse/qualification never calls this repair function.
+    """
+    private(env.parent,create=False)
+    if env.is_symlink(): raise ValueError("Linked managed environment root")
+    def fail(error): raise error
+    def tighten(path):
+        original=path.lstat()
+        if original.st_uid!=os.getuid():
+            raise ValueError("Foreign-owned generated environment artifact: "+str(path))
+        if stat.S_ISLNK(original.st_mode): return
+        directory=stat.S_ISDIR(original.st_mode)
+        if not directory and (not stat.S_ISREG(original.st_mode) or original.st_nlink!=1):
+            raise ValueError("Unsafe generated environment artifact: "+str(path))
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC|
+                   (os.O_DIRECTORY if directory else 0))
+        try:
+            info=os.fstat(fd)
+            if (info.st_dev,info.st_ino)!=(original.st_dev,original.st_ino) or info.st_uid!=os.getuid() or (
+                    not directory and (not stat.S_ISREG(info.st_mode) or info.st_nlink!=1)):
+                raise ValueError("Generated environment artifact changed: "+str(path))
+            mode=stat.S_IMODE(info.st_mode)
+            if mode&0o022:
+                os.fchmod(fd,mode&~0o022)
+                if os.fstat(fd).st_mode&0o022: raise ValueError("Cannot secure generated artifact: "+str(path))
+        finally: os.close(fd)
+    tighten(env)
+    for parent,dirs,files in os.walk(env,followlinks=False,onerror=fail):
+        for name in (*dirs,*files): tighten(Path(parent)/name)
+
+
 def validate_tree(env):
     """Before executing or publishing a generation, reject writable or
     foreign-owned artifacts and links outside the owned tree, except its
@@ -173,7 +207,8 @@ def ensure(base,storage=False,*,install_system=False):
         try:
             # Build at the final path: venv scripts contain absolute paths.
             venv.EnvBuilder(with_pip=False,symlinks=True).create(env)
-            env.chmod(0o700)
+            tighten_generated_modes(env)
+            private(env,create=False)
             validate_tree(env)
             if storage:
                 command=[str(env/"bin/python"),"-I","-m","ensurepip","--default-pip"]
@@ -185,6 +220,7 @@ def ensure(base,storage=False,*,install_system=False):
                     subprocess.run(["apt-get","install","-y","--no-install-recommends",
                                     f"python{sys.version_info.major}.{sys.version_info.minor}-venv"],check=True,timeout=900)
                     subprocess.run(command,env=clean_env(),check=True,timeout=120)
+                tighten_generated_modes(env)
                 validate_tree(env)
                 links=[]
                 if os.environ.get("ATHENA_WHEELHOUSE"):
@@ -196,6 +232,7 @@ def ensure(base,storage=False,*,install_system=False):
                 subprocess.run([str(env/"bin/python"),"-I","-m","pip","--isolated","install",
                                 "--disable-pip-version-check","--no-input","--only-binary=:all:",*links,*PINS],
                                env=clean_env(),check=True,timeout=600)
+                tighten_generated_modes(env)
                 validate_tree(env)
                 subprocess.run([str(env/"bin/python"),"-I","-m","pip","--isolated","check"],
                                env=clean_env(),check=True,timeout=60)

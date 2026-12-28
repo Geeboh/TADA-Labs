@@ -87,7 +87,11 @@ identity, creates a completely new private generation, removes inherited
 POSIX access/default ACLs **only on that new owned generation directory**
 before populating it, enforces umask `0077` during construction, validates
 the generated tree before executing or publishing it, and restores the
-calling umask. The existing site-packages checks are retained and now
+calling umask. Python distributions can also copy a group-writable template
+mode independently of umask (observed in CI's Conda Python). Fresh, still
+unpublished owned files and directories are tightened before every execution
+boundary; symlinks are never chmodded and hardlinked/foreign artifacts are
+refused. Reuse only validates, never repairs previously published content. The existing site-packages checks are retained and now
 check every directory component without following symlinks. Refusal to
 clear an inherited ACL, unsafe artifacts or external links fails closed.
 

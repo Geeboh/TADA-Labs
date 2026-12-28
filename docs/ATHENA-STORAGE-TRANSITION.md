@@ -250,7 +250,8 @@ engines or start an unverified ledger. Reverse transfer remains
 On filesystems with default POSIX ACLs, a restrictive shell umask alone
 may still produce group-writable dependency directories. Managed
 environment permission contract 2 isolates the newly created generation
-before installing packages and verifies the tree before using it. It
+before installing packages, tightens modes on fresh owned artifacts (including
+copied activation templates) and verifies the tree before using it. It
 never changes the parent ACL or weakens the site-packages security
 check. Older generation directories and receipts are preserved but not
 reused by the hardened contract. After updating, repeat

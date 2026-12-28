@@ -94,6 +94,39 @@ class EnvironmentLifecycle(unittest.TestCase):
             self.assertEqual(old_receipt.read_bytes(),old_receipt_bytes)
             self.assertEqual(environment.read_ready(base,False),fresh)
 
+    def test_copied_template_group_write_removed_only_before_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            original=environment.venv.EnvBuilder.create
+            def copy_template_mode(builder,path):
+                original(builder,path)
+                # Mirrors Conda/CPython template copymode overriding umask.
+                (Path(path)/"bin"/"activate").chmod(0o664)
+            with patch.object(environment.venv.EnvBuilder,"create",copy_template_mode):
+                env=environment.ensure(base)
+            activate=env/"bin"/"activate"
+            self.assertEqual(activate.stat().st_mode&0o777,0o644)
+            activate.chmod(0o664)
+            with self.assertRaisesRegex(ValueError,"Unsafe managed environment artifact"):
+                environment.ensure(base)
+            self.assertEqual(activate.stat().st_mode&0o777,0o664)
+
+    def test_fresh_generation_never_chmods_external_or_hardlinked_artifact(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            external=base/"external"
+            external.write_text("unchanged")
+            external.chmod(0o664)
+            original=environment.venv.EnvBuilder.create
+            def linked(builder,path):
+                original(builder,path)
+                os.link(external,Path(path)/"bin"/"copied")
+            with patch.object(environment.venv.EnvBuilder,"create",linked):
+                with self.assertRaisesRegex(ValueError,"Unsafe generated environment artifact"):
+                    environment.ensure(base)
+            self.assertIsNone(environment.read_ready(base,False))
+            self.assertEqual(external.stat().st_mode&0o777,0o664)
+
     def test_new_generation_permission_drift_fails_before_execution(self):
         with tempfile.TemporaryDirectory() as tmp:
             env=environment.ensure(Path(tmp))
