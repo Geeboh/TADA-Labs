@@ -2,6 +2,7 @@
 """Install from an existing Geeboh/TADA-Labs checkout. No checkout or system Python changes."""
 import argparse
 import fcntl
+import http.client
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,10 @@ import time
 HERE = Path(__file__).resolve().parent
 LINK = Path.home() / ".local" / "bin" / "athena"
 ENV = dict(os.environ, NO_COLOR="1")
+DASHBOARD_PORT = 8789
+STARTUP_TIMEOUT = 30
+SUPERVISED_STARTUP_TIMEOUT = 120
+STARTUP_STOP_TIMEOUT = 10
 
 
 def output(root, *args):
@@ -183,11 +188,15 @@ def selected_address(version, mode):
     return output(version, sys.executable, "-B", "-S", "-m", "athena.network", mode)
 
 
-def remember(state, mode):
+def record(state, name, value):
     with tempfile.TemporaryDirectory(dir=state) as tmp:
-        path = Path(tmp) / "network"
-        path.write_text(mode + "\n", encoding="ascii")
-        os.replace(path, state / "dashboard.network")
+        path = Path(tmp) / "record"
+        path.write_text(value + "\n", encoding="ascii")
+        os.replace(path, state / name)
+
+
+def remember(state, mode):
+    record(state, "dashboard.network", mode)
 
 
 def policy(state, enabled):
@@ -210,11 +219,11 @@ def drain(state, address, *, managed=False):
             pass
         # Older managed installations always listen on loopback.
         endpoint = state / "dashboard.url"
-        previous = endpoint.read_text().strip() if endpoint.is_file() else "http://127.0.0.1:8789/"
-        if previous != f"http://{address}:8789/":
+        previous = endpoint.read_text().strip() if endpoint.is_file() else f"http://127.0.0.1:{DASHBOARD_PORT}/"
+        if previous != f"http://{address}:{DASHBOARD_PORT}/":
             with socket.socket() as probe:
                 probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                probe.bind((address, 8789))
+                probe.bind((address, DASHBOARD_PORT))
         print("Draining the managed dashboard. Foreground sessions require Ctrl+C.",
               flush=True)
         marker.touch()
@@ -233,13 +242,28 @@ def drain(state, address, *, managed=False):
         raise RuntimeError("Dashboard still active. Wait for a managed drain or close the foreground session.")
 
 
+def dashboard_responds(address, timeout):
+    # A fresh readiness line is necessary but not sufficient: the actual
+    # listener must be servicing HTTP. Do not use proxies or redirects.
+    connection = http.client.HTTPConnection(address, DASHBOARD_PORT, timeout=timeout)
+    try:
+        connection.request("GET", "/")
+        with connection.getresponse() as response:
+            return response.status == 200
+    except (OSError, http.client.HTTPException):
+        return False
+    finally:
+        connection.close()
+
+
 def launch(version, state, address, *, supervised=False):
     log = state / "dashboard.log"
     if log.is_symlink():
         raise ValueError("Linked log file")
     with log.open("ab") as out:
         offset = out.tell()
-        command = [sys.executable, "-B", "-S", "-m", "athena", "dashboard", "--start", "--managed"]
+        command = [sys.executable, "-B", "-S", "-m", "athena", "dashboard", "--start", "--managed",
+                   "--port", str(DASHBOARD_PORT)]
         if supervised:
             command.append("--handover")
         if address != "127.0.0.1":
@@ -247,23 +271,113 @@ def launch(version, state, address, *, supervised=False):
         child = subprocess.Popen(command,
                                  cwd=version, start_new_session=True, stdin=subprocess.DEVNULL,
                                  stdout=out, stderr=out)
-    with log.open("rb") as stream:
-        stream.seek(offset)
-        for _ in range(1200 if supervised else 300):
-            line = stream.readline()
-            if line.strip() == f"http://{address}:8789/".encode():
-                if address != "127.0.0.1":
-                    print("LAN access enabled. Anyone who can reach this service on the private network has full controls.")
-                print("ATHENA dashboard", line.decode().strip())
-                return
-            if child.poll() is not None:
-                raise RuntimeError(f"Dashboard startup failed. See {log}")
-            time.sleep(.1)
-    if supervised:
-        child.terminate()
-        child.wait()
-        raise RuntimeError("Timed out waiting for the new dashboard")
-    print(f"Startup is still in progress. See {log}")
+    try:
+        deadline = time.monotonic() + (SUPERVISED_STARTUP_TIMEOUT if supervised else STARTUP_TIMEOUT)
+        with log.open("rb") as stream:
+            stream.seek(offset)
+            ready = False
+            expected = f"http://{address}:{DASHBOARD_PORT}/"
+            while time.monotonic() < deadline:
+                if child.poll() is not None:
+                    raise RuntimeError(f"Dashboard startup failed. See {log}")
+                if not ready:
+                    offset = stream.tell()
+                    line = stream.readline()
+                    if not line.endswith(b"\n"):
+                        # A concurrent writer can leave a partial line at EOF.
+                        stream.seek(offset)
+                    elif line.strip() == expected.encode():
+                        ready = True
+                    else:
+                        continue
+                if ready:
+                    remaining = deadline - time.monotonic()
+                    if (remaining > 0 and dashboard_responds(address, min(.5, remaining))
+                            and time.monotonic() < deadline and child.poll() is None):
+                        if address != "127.0.0.1":
+                            print("LAN access enabled. Anyone who can reach this service on the private network has full controls.")
+                        print("ATHENA dashboard", expected)
+                        return
+                time.sleep(.1)
+        raise RuntimeError(f"Timed out waiting for the new dashboard. See {log}")
+    except BaseException:
+        # Do not leave an unconfirmed process starting after its version has
+        # been rolled back. SIGTERM requests ATHENA's normal graceful shutdown.
+        if child.poll() is None:
+            child.terminate()
+            try:
+                child.wait(timeout=STARTUP_STOP_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+        else:
+            child.wait()
+        raise
+
+
+def running_dashboard(state):
+    with (state / "dashboard.lock").open("a") as running:
+        try:
+            fcntl.flock(running, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return False
+        except BlockingIOError:
+            return True
+
+
+def activate(link, previous, current, target, state, options, mode, address,
+             *, restart_address=None):
+    """Commit a manual selection only after requested startup succeeds."""
+    marker = state / "shutdown"
+    disabled = (state / "updates.off").exists()
+    stopped = marker.exists()
+    attempted_start = False
+    try:
+        policy(state, options.auto_update)
+        if link is not None:
+            link.parent.mkdir(parents=True, exist_ok=True)
+            switch(link, target)
+        if address is not None:
+            marker.unlink(missing_ok=True)
+            attempted_start = True
+            launch(target.parent, state, address)
+    except (Exception, KeyboardInterrupt) as error:
+        # The previous-release pointer is not modified until startup succeeds.
+        # Restore ownership even if restarting the old process subsequently fails.
+        try:
+            if link is not None:
+                if current:
+                    switch(link, current)
+                else:
+                    link.unlink(missing_ok=True)
+            if options.auto_update is not None:
+                policy(state, not disabled)
+            if link is not None and current and current != target and attempted_start:
+                # The restored automatic updater must not immediately retry
+                # the same failed revision. A manual retry remains possible.
+                try:
+                    record(state, "updates.failed", target.parent.name)
+                except OSError as hold_error:
+                    print(f"ATHENA · Could not record failed revision: {hold_error}", flush=True)
+            if restart_address is not None and current:
+                marker.unlink(missing_ok=True)
+                launch(current.parent, state, restart_address)
+            elif stopped:
+                marker.touch()
+            else:
+                marker.unlink(missing_ok=True)
+        except Exception as recovery:
+            raise RuntimeError(f"Activation failed: {error}; recovery failed: {recovery}") from recovery
+        if link is not None:
+            print("ATHENA · Previous release restored" if current else
+                  "ATHENA · Failed first-install launcher removed", flush=True)
+        raise
+    if link is not None:
+        if current and current != target:
+            switch(previous, current)
+    if address is not None:
+        remember(state, mode)
+    if link is not None:
+        print(f"Installed {target.parent.name} at {link}")
 
 
 def main(args):
@@ -363,20 +477,24 @@ def main(args):
                            cwd=target.parent, check=True)
         if not target:
             raise ValueError("Install ATHENA first")
+        address = None
+        restart_address = None
         if starting:
             address = selected_address(target.parent, mode)
+            # The old running service may use a different network preference
+            # from this request. Preserve the actual endpoint across a rollback.
+            if current and running_dashboard(state) and not marker.exists():
+                endpoint = state / "dashboard.url"
+                match = re.fullmatch(rf"http://([0-9.]+):{DASHBOARD_PORT}/",
+                                     endpoint.read_text().strip() if endpoint.is_file() else "")
+                if match:
+                    restart_address = match[1]
+                else:
+                    old_mode = preference.read_text().strip() if preference.is_file() else "local"
+                    restart_address = selected_address(current.parent, old_mode)
             drain(state, address)
-        policy(state, options.auto_update)
-        if cmd != "launch":
-            LINK.parent.mkdir(parents=True, exist_ok=True)
-            if current and current != target:
-                switch(previous, current)
-            switch(LINK, target)
-            print(f"Installed {target.parent.name} at {LINK}")
-        if starting:
-            marker.unlink(missing_ok=True)
-            launch(target.parent, state, address)
-            remember(state, mode)
+        activate(None if cmd == "launch" else LINK, previous, current, target,
+                 state, options, mode, address, restart_address=restart_address)
 
 
 if __name__ == "__main__":

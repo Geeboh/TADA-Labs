@@ -1,0 +1,46 @@
+# ATHENA manual installation and recovery — STD-LCM-01 assessment
+
+**Disposition:** manual activation regression qualified in an isolated artifact fixture; **release readiness unproven**.
+
+## 2026-12-28 — manual activation repair
+
+Baseline: Geeboh/TADA-Labs main at `f6fa255786393690fb1cedd022e5416c3f61ae41` (tree `f0dbef33ca8551a64ef3bac596f8cd6c2b96d361`). The baseline source snapshot was compared against every Git blob identity in that tree before editing. No parent TADA data or production ATHENA state was accessed.
+
+Before this repair, manual install/update with `--start` switched the launcher and previous-release link before starting the dashboard. An exited child left the selected revision active; a child that exceeded the wait window could produce a successful installer exit. Manual activation now waits for a fresh readiness announcement and an HTTP 200 on the selected dashboard listener while the new child is alive. An expired deadline or exit is a failure. It terminates/reaps the unconfirmed child (forced termination after a bounded grace period if required), restores the previous launcher or removes a failed first-install launcher, preserves the previous-release pointer and restores the update preference. If a previously running service was drained, the installer attempts to restart it at its prior address. Failure to recover is reported explicitly. The failed revision is recorded for the existing automatic updater so it will not immediately retry it; manual retry remains possible.
+
+## Executed artifact/lifecycle checks
+
+Command (Linux, CPython 3.12; four worker processes, disk fixtures):
+
+```sh
+ATHENA_QUALIFICATION_WORKERS=4 ATHENA_QUALIFICATION_TMPFS=disk \
+  python3 -B -S -m athena.qualification
+```
+
+Result: **503 passed, 1 skipped, 0 failed, 504 expected**; 82 suites. The skip is the existing hosted GitHub Actions private-interface LAN case, which is not applicable outside that runner. All seven manual lifecycle cases passed.
+
+| Required assessment | Executed assertion | Result |
+| --- | --- | --- |
+| Clean installation | Empty ledger and launcher path; materialize source blobs, start staged dashboard, confirm HTTP, assert selected launcher and no previous release | PASS (fixture) |
+| Repeat installation | Materialize identical artifact again, drain and start dashboard, keep release identity and previous history | PASS (fixture) |
+| State-preserving upgrade | Switch between separately materialized revision identities; compare SQLite logical dump, queued records, research settings and evidence bytes; preserve previous launcher and get HTTP | PASS (fixture) |
+| Failed upgrade — child exits | Real candidate subprocess exits nonzero; active launcher, rollback history, update preference and prior HTTP service restored; reject success message | PASS (fixture) |
+| Failed upgrade — unconfirmed startup | Real candidate emits the expected URL but never answers HTTP and ignores SIGTERM; timeout, forced termination/reaping, failed-revision hold, old launcher and HTTP restored; preserve evidence | PASS (fixture) |
+| Failed first install — exit and timeout | No launcher or previous-release pointer remains; candidate child reaped; user state and preference retained | PASS (fixture, two cases) |
+| Failed update while stopped / failed recovery | Restore old launcher without starting intentionally stopped service; separately report failure to restart old service and never reactivate candidate | PASS (fixture, two cases) |
+| Explicit rollback and removal | Select previous materialized revision; remove only owned launcher, retaining both release trees and byte-identical user evidence and logical SQLite state | PASS (fixture) |
+
+The artifact fixture in `tests/test_manual_lifecycle.py` invokes the actual installer and its real `materialize`, `launch`, `drain` and activation functions. It supplies deterministic Git blob transport and two fixture revision identities; the staged source, dashboard HTTP server and assets, locks, child exit/timeout, SQLite database and file transitions are real. OMP, production Git ref transport, the CLI doctor's branch/engine checks, nested full qualification, and live research dispatch are isolated at explicit test boundaries. Full offline qualification runs separately. The fixture does not claim these revisions are published Git commits or represent a migration between independently released historical schemas. No GitGuard check was fabricated on the real host; OMP was unavailable in the qualification workspace.
+
+## Outstanding release-artifact gates
+
+Before claiming release/integration readiness, record a second lifecycle assessment in a disposable isolated checkout on a supported host with real Bash GitGuard enabled, using the exact reviewed release SHA and its actual previously shipped artifact. Use a separate user/state root; never run destructive tests against a live ATHENA installation or shared TADA data.
+
+1. Record the candidate and prior commit IDs, artifact hashes, Python/OMP versions, both GitGuard settings, available free space and test start/end times.
+2. Run an actual clean install and repeat install through the release installer with real guarded fetch, offline qualification and doctor; verify HTTP, launcher identities, and logs.
+3. Seed durable pending and reviewed research, configuration, per-lab pauses and evidence; run a compatible state-preserving upgrade with a live director and compare logical records and artifact/evidence hashes (allow only documented operational transitions).
+4. Inject candidate startup exit and unconfirmed startup in the disposable release fixture; verify nonzero status, restored prior version, previous pointer, prior service availability, guard settings and ledger integrity. Assess interruption, child cleanup (including any detached workers), timeout/drain and recovery with active research. Test incompatible schema/engine releases are rejected; launcher rollback is not arbitrary data/schema rollback.
+5. Run actual explicit rollback, then drain and uninstall. Verify retained state/evidence, installed version directories and owned worktrees; reinstall from the retained data and confirm recovery.
+6. Run remote CI for the exact candidate head and retain the independent review and post-merge verification per repository governance.
+
+**No production rollout, release designation, integration or authorization exception follows from this fixture pass.** The charter's project lifecycle requirement remains open until applicable release-host and project-specific assessments are recorded.
