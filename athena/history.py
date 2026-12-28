@@ -4,19 +4,19 @@ from datetime import UTC, datetime
 from statistics import median
 
 from .workspace import portfolio
-from . import reflection, improvement, frontier, exchange
+from . import reflection, improvement, frontier, exchange, flow
 
 
-def report(db):
+def report(db, *, flow_index=None):
     """Read one consistent snapshot, including when called inside another transaction."""
     db.execute("SAVEPOINT history_snapshot")
     try:
-        return _report(db)
+        return _report(db, flow_index)
     finally:
         db.execute("RELEASE history_snapshot")
 
 
-def _report(db):
+def _report(db, flow_index):
     """Attribute terminal work to its UTC finish day, and matched transfers to the sender."""
     def blank(lab, name):
         return dict(lab=lab, name=name, done=0, failed=0, accepted=0, negative=0,
@@ -24,19 +24,21 @@ def _report(db):
 
     labs = {lab: blank(lab, entry["name"]) for lab, entry in portfolio(db).items()}
     overall = blank("ALL", "All laboratories")
-    periods = {}
+    periods, routes = {}, {}
     pairs, spans, edges = defaultdict(set), defaultdict(list), defaultdict(list)
     started = db.execute("SELECT min(started) FROM (SELECT started FROM trials UNION ALL SELECT started FROM prior_attempts)").fetchone()[0]
     # A proposal alone is not a checked transfer. Both runs must have completed.
     rows = db.execute("""
         SELECT t.lab,t.state,t.review,t.started,t.finished,t.allocated,
-               json_extract(t.result,'$.question'),json_extract(t.result,'$.outcome'),p.lab
-        FROM trials AS t LEFT JOIN trials AS p ON p.id=t.parent AND p.number=t.number
-             AND p.lab<>t.lab AND p.state='done'
+               json_extract(t.result,'$.question'),json_extract(t.result,'$.outcome'),
+               CASE WHEN p.number=t.number AND p.state='done' THEN p.lab END,p.lab,t.parent,t.id
+        FROM trials AS t LEFT JOIN trials AS p ON p.id=t.parent AND p.lab<>t.lab
         WHERE t.state IN ('done','failed')
-        UNION ALL SELECT lab,'failed',NULL,started,finished,allocated,NULL,NULL,NULL
+        UNION ALL SELECT lab,'failed',NULL,started,finished,allocated,NULL,NULL,NULL,NULL,NULL,NULL
         FROM prior_attempts""")
-    for lab, state, review, begin, end, slots, question, outcome, sender in rows:
+    for lab, state, review, begin, end, slots, question, outcome, sender, origin, parent, job in rows:
+        if origin:
+            flow.add(routes, origin, lab, state, parent, job)
         stats = labs[lab]
         stats[state] += 1
         if state == "done":
@@ -78,5 +80,7 @@ def _report(db):
             active += delta
             stats["peak"] = max(stats["peak"], active)
     signals = db.execute("SELECT lab,reason,source,target,time FROM signals ORDER BY time DESC,source,target")
-    return dict(exchange=exchange.report(db), methods=frontier.report(db), improvement=improvement.report(db), reflection=reflection.report(db), overall=overall, labs=list(labs.values()), periods=[periods[k] for k in sorted(periods)],
+    complete = (flow_index or flow.DiscoveryIndex()).terminal(db, labs, routes)
+    return dict(flow=dict(routes=list(routes.values()), complete=complete),
+                exchange=exchange.report(db), methods=frontier.report(db), improvement=improvement.report(db), reflection=reflection.report(db), overall=overall, labs=list(labs.values()), periods=[periods[k] for k in sorted(periods)],
                 signals=[dict(r) for r in signals], started=started)

@@ -9,7 +9,7 @@ from typing import NamedTuple
 from . import research as r, interests, documentation, funding, trends, reflection, improvement, frontier, pages
 from .science import LABS
 from . import resilience, experiment, operating_policy
-from . import work_queue, maintenance, exchange, fieldwork, highlights, rules, extraction
+from . import work_queue, maintenance, exchange, fieldwork, highlights, rules, extraction, flow
 from .workspace import PORTFOLIO, active, assigned_branch, portfolio
 
 ADAPTERS = tuple(k for k, v in PORTFOLIO.items() if v["mode"] in ("active", "eligible"))
@@ -327,10 +327,11 @@ def fail(db, job, error):
         db.execute("BEGIN IMMEDIATE")
         reflection.incident(db, job["lab"], job["id"], error)
         from subprocess import TimeoutExpired
-        retry = isinstance(error, TimeoutExpired) and job["attempts"] < 1
+        state = "queued" if isinstance(error, TimeoutExpired) and job["attempts"] < 1 else "failed"
         db.execute("UPDATE trials SET state=?,error=?,finished=? WHERE id=?",
-                   ("queued" if retry else "failed", str(error)[:500], time.time(), job["id"]))
+                   (state, str(error)[:500], time.time(), job["id"]))
         event(db, f"{job['id']} failed · {str(error)[:300]}")
+        return state
 
 
 @resilience.transaction
@@ -425,4 +426,5 @@ def status(db, base):
         url = documentation.discovery_page(item["lab"], item["question"], item["id"])
         if (base / "library" / url.split("#")[0]).is_file():
             item["page"] = url
+    response["flow"] = flow.live(db, response)
     return response

@@ -14,7 +14,7 @@ import time
 
 from . import ledger as l, dispatch, research, workspace as w, editions, reflection, improvement, frontier, pages, exchange, fieldwork, highlights, discoveries, extraction, relationship_lab, resilience, intelligence, instrument, experiment
 
-from . import result_journal
+from . import result_journal, flow_events
 
 WORKER = Path(__file__).with_name("worker.py")
 
@@ -147,6 +147,7 @@ def review(base, identity, decision, note):
                           (decision, note, identity, row["digest"])).rowcount:
             raise ValueError("review already recorded")
         l.event(db, f"{identity} · {decision} · {row['digest']}")
+    flow_events.emit(base, decision, row)
     render(base, reviewed=True)
     if not w.active(base):
         render(base)
@@ -194,7 +195,7 @@ def prepare_ready(base, db, prepared, pending, setup):
 
 
 def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=None, session=None):
-    with w.exclusive(base), closing(l.initialize(base)) as db:
+    with w.exclusive(base), closing(l.initialize(base)) as db, flow_events.recording(base):
         engine = l.settings(db)["engine"]
         if engine != research.engine():
             raise ValueError("engine changed. Keep earlier evidence and run with its pinned revision")
@@ -348,9 +349,21 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         else:
                             future = workers.submit(perform, prepared[job["lab"]], job, engine)
                         running[future] = job
+                        flow_events.emit(base, "start", job)
                         count += 1
                     if not reserved:
                         observed("Research admission", comparisons.fill, db, workers, running, config["slots"])
+                # Observe existing futures and the META monitor without extra
+                # processes or ledger transactions. These are outside the pool.
+                flow_events.services(base,
+                    meta=bool(observer.thread and observer.thread.is_alive()),
+                    extraction=bool(side.pending and not side.pending.done()),
+                    provisioning=bool((pending and not pending[1].done()) or
+                                      (phase.future and not phase.future.done()) or
+                                      (observer.pending and not observer.pending.done())),
+                    editorial=bool(edition and not edition.done()),
+                    improvement=bool(study and not study.done()),
+                    publishing=bool(publication and not publication.done()))
                 if running:
                     done, _ = wait(running, timeout=0.2, return_when=FIRST_COMPLETED)
                     for future in done:
@@ -373,6 +386,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                             if job["number"] > frontier.OFFSET:
                                 next_frontier = 0
                             successes["Result commit"] = time.time()
+                            state = "done"
                         except sqlite3.OperationalError as exc:
                             if not resilience.busy(exc):
                                 raise
@@ -389,11 +403,14 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                                         'queued' ELSE 'failed' END, error=? WHERE id=?""", (str(exc), job["id"]))
                                     reflection.incident(db, job["lab"], job["id"], exc)
                                     l.event(db, f"{job['id']} held · {exc}")
+                                # Trial claims expose the pre-increment attempts counter.
+                                state = "queued" if job["attempts"] + 1 < 3 else "failed"
                                 prepared[job["lab"]] = None
                                 with db:
                                     db.execute("UPDATE labs SET blocked=? WHERE lab=?", (str(exc), job["lab"]))
                             else:
-                                l.fail(db, job, exc)
+                                state = l.fail(db, job, exc)
+                        flow_events.emit(base, "retry" if state == "queued" else state, job)
                         del running[future]
                     continue
                 if mode == "stopped" or full:

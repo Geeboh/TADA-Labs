@@ -55,6 +55,24 @@ class DashboardTests(unittest.TestCase):
     def post(self, change, code=200):
         return json.loads(self.request("/api/control", code, json.dumps(change), self.headers))
 
+    def test_research_diagram_is_self_contained_and_shares_existing_polls(self):
+        from athena import flow_events
+        html = self.request("/").decode()
+        for asset in ("flow.js", "flow.css", "transfers.js"):
+            self.assertNotIn("/*" + asset + "*/", html)
+        self.assertIn("const researchCycle =", html)
+        self.assertIn("function drawTransfers(", html)
+        self.assertIn("@keyframes cycle-current", html)
+        self.assertNotIn("<script src=", html)
+        with flow_events.recording(self.base):
+            flow_events.emit(self.base, "start", {"id": "LAB-001-00001", "lab": "LAB-001", "cost": 2})
+            status = json.loads(self.request("/api/status"))
+            self.assertTrue(status["motion"]["active"])
+            self.assertEqual(status["motion"]["events"][0]["slots"], 2)
+            self.assertIn("routes", status["flow"])
+            self.assertEqual(status["labs"][0]["busy"], 0)
+            self.assertTrue(json.loads(self.request("/api/history"))["flow"]["complete"])
+
     def test_study_status_separate_from_trial_counts_and_control_health(self):
         from athena import study_overview
         html = self.request("/").decode()

@@ -5,7 +5,7 @@ import json
 import shutil
 import time
 
-from . import memory_research as memory, next_phase as phase, research_worker, resilience
+from . import memory_research as memory, next_phase as phase, research_worker, resilience, flow_events
 from . import storage_research as storage, timed_studies, work_queue as queue, workspace as w, discovery_frontier
 
 
@@ -57,18 +57,26 @@ class Research(ExitStack):
                 if job["kind"]!="phase":
                     retry = False
             else:
-                queue.finish(db,job,values,reason,children,row["id"],evidence=row)
-                return
-        queue.finish(db,job,None,reason,[],failed=True,retry=retry)
+                return queue.finish(db,job,values,reason,children,row["id"],evidence=row)
+        return queue.finish(db,job,None,reason,[],failed=True,retry=retry)
 
     def complete(self, db, job, future):
         if job["kind"]!="phase":
             self.next_check = 0
         error = future.exception()
         # Keep private exception details out of the network-facing ledger.
-        self.record(db,job,None if error else future.result(),
-                    "Worker failed · "+type(error).__name__ if error else "Comparison interrupted or deferred",
-                    retry=True)
+        # A fast comparison can run all four arms between ledger flushes.
+        self._collect_steps()
+        state = self.record(db,job,None if error else future.result(),
+                            "Worker failed · "+type(error).__name__ if error else "Comparison interrupted or deferred",
+                            retry=True)
+        flow_events.emit(self.base,"retry" if state=="queued" else state,job)
+
+    def _collect_steps(self):
+        while not self.steps.empty():
+            step, job = self.steps.get()
+            self.pending.append((step,job["id"],job["stamp"]))
+            flow_events.emit(self.base,"step",job,step=step)
 
     def flush(self, db, running):
         if not self.session:
@@ -76,8 +84,7 @@ class Research(ExitStack):
         if self.lock and not any("kind" in job for job in running.values()):
             self.close()
             self.lock = None
-        while not self.steps.empty():
-            self.pending.append(self.steps.get())
+        self._collect_steps()
         if self.pending or self.hold != self.previous:
             queue.progress(db,self.pending,self.hold)
             self.pending.clear()
@@ -103,7 +110,7 @@ class Research(ExitStack):
     def _start(self, workers, running, jobs):
         for job in jobs:
             def progress(step, job=job):
-                self.steps.put((step,job["id"],job["stamp"]))
+                self.steps.put((step,job))
             args = (self.base,job,self.lock,progress)
             if job["kind"]=="phase":
                 future = workers.submit(research_worker.perform,*args)
@@ -112,6 +119,7 @@ class Research(ExitStack):
                 future = workers.submit(timed_studies.perform,*args,self.session)
                 self.admitted = 0
             running[future] = job
+            flow_events.emit(self.base,"start",job)
 
     def fill(self, db, workers, running, slots, *, share=False):
         if not self.session:
