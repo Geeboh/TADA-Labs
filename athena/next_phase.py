@@ -14,7 +14,7 @@ import zlib
 
 from . import maintenance, memory_research, qualification_study as q, workspace as w
 from .deep_dive import _save_json
-from . import phase_database, phase_resources, phase_math, phase_storage, phase_knowledge, phase_atlas
+from . import phase_database, phase_resources, phase_math, phase_storage, phase_knowledge, phase_atlas, phase_geometry
 
 TOPICS = {
     "exact-reuse": ("CE", "Eliminate repeated exact computation", "compute", "STD-KTR-01: ATHENA, TADA"),
@@ -28,7 +28,7 @@ TOPICS = {
     "local-recovery": ("ER", "Eliminate unrelated recovery work", "touched", "SISYPHUS, PHOENIX"),
 }
 LEGACY_TOPICS = dict(TOPICS)
-EXTENSIONS = (phase_database, phase_math, phase_storage, phase_resources, phase_atlas)
+EXTENSIONS = (phase_database, phase_math, phase_storage, phase_resources, phase_atlas, phase_geometry)
 for module in EXTENSIONS:
     TOPICS.update(module.TOPICS)
 
@@ -187,6 +187,11 @@ def compare(topic, arms):
     try:
         if topic not in TOPICS or [a["arm"] for a in arms]!=list("ABBA"):
             return rejected("Incomplete matched comparison")
+        geometry = topic in phase_geometry.TOPICS
+        if geometry and not phase_geometry.consistent(topic, arms):
+            return rejected("Geometry contract or deterministic observation changed")
+        if not geometry and any(a.get("profile")==phase_geometry.PROFILE for a in arms):
+            return rejected("Mismatched geometry comparison")
         atlas = topic in phase_atlas.TOPICS
         if atlas and not phase_atlas.consistent(topic, arms):
             return rejected("Atlas contract or deterministic observation changed")
@@ -216,6 +221,9 @@ def compare(topic, arms):
         known=[k for k in COSTS if all(a["cost"][k] is not None for a in arms)]
         worse=[k for k in known if any((arms[j]["cost"][k]<arms[i]["cost"][k] if k=="R" else
                   arms[j]["cost"][k]>arms[i]["cost"][k]) for i,j in ((0,1),(3,2)))]
+        if geometry:
+            worse += [k for k in work_keys if all(a["work"][k] is not None for a in arms)
+                      and any(arms[j]["work"][k]>arms[i]["work"][k] for i,j in ((0,1),(3,2)))]
         return dict(supported=min(gains)>0,gain=min(gains),metric=metric,
                     reason="Repeatable structural saving; receiving qualification required" if min(gains)>0 else "No repeatable structural saving",
                     tradeoffs=worse,unknown=[k for k in COSTS if k not in known],

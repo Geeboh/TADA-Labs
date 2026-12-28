@@ -11,13 +11,33 @@ from . import next_phase as n, phase_atlas as atlas, workspace as w
 
 
 def sources():
-    files = [m.__file__ for m in (*atlas.MODULES, atlas, n, n.phase_knowledge)]
+    files = [m.__file__ for m in (*atlas.MODULES, atlas, n, n.phase_knowledge, n.phase_geometry)]
     from pathlib import Path
     result = {}
     for path in map(Path, [*files, __file__, w.ROOT/"athena/deep_dive_guard.py"]):
         body = path.read_bytes()
         result[path.relative_to(w.ROOT).as_posix()] = dict(bytes=len(body),sha256=hashlib.sha256(body).hexdigest())
     return result
+
+
+def qualified_software(root, historical_raw):
+    """Preserve the immutable offline book; qualify a separately pinned engine."""
+    historical=json.loads(historical_raw)["software"]
+    manifest=json.loads((root/"docs/representation/uro-engine-replay.json").read_bytes())
+    if manifest["historical_evidence_sha256"]!=hashlib.sha256(historical_raw).hexdigest():
+        raise ValueError("Replay manifest names different evidence")
+    software=manifest["software"]
+    additions={"athena/phase_geometry.py"}
+    changes={"athena/next_phase.py","athena/atlas_replay.py"}
+    if set(software)!=set(historical)|additions:
+        raise ValueError("Replay source set changed")
+    if any(software[k]!=historical[k] for k in historical.keys()-changes):
+        raise ValueError("Historical replay kernel changed")
+    for name,identity in software.items():
+        body=(root/name).read_bytes()
+        if identity!=dict(bytes=len(body),sha256=hashlib.sha256(body).hexdigest()):
+            raise ValueError("Source differs from qualified replay engine at "+name)
+    return software
 
 
 def measure(topic, lock):
@@ -76,8 +96,10 @@ def main():
         result = replay([args.topic] if args.topic else topics, lock)
     if args.check:
         folder = w.ROOT / "docs/representation"
-        current = json.loads((folder/"uro/evidence.json").read_bytes())
-        expected = current
+        historical = (folder/"uro/evidence.json").read_bytes()
+        current = json.loads(historical)
+        software = qualified_software(w.ROOT,historical)
+        expected = dict(current,software=software)
         if not uro:
             # Keep the original evidence immutable. Verify its study rows under
             # the separately recorded, current engine and unchanged v1 kernels.
@@ -89,7 +111,7 @@ def main():
                 name = module.__name__.replace(".", "/") + ".py"
                 if expected["software"][name] != current["software"][name]:
                     raise SystemExit("Original kernel changed: "+name)
-            expected["software"] = current["software"]
+            expected["software"] = software
             print("Checking frozen v1 results with the URO edition engine")
         if args.topic:
             expected["studies"] = {args.topic:expected["studies"][args.topic]}

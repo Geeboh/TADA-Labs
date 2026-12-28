@@ -81,7 +81,11 @@ def seed(db):
     with db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("INSERT OR IGNORE INTO research_state(revision) VALUES(?)",(w.ROOT.name,))
-        for topic in phase.TOPICS:
+        # Finite first wave, not a permanent admission override. Existing
+        # merit credit, lab pinning, FIFO and exploration quotas are unchanged.
+        first = (list(phase.phase_database.TOPICS) + list(phase.phase_geometry.TOPICS)
+                 + list(phase.phase_geometry.PRIORITY))
+        for topic in dict.fromkeys(first+list(phase.TOPICS)):
             add(db,topic,{})
 
 

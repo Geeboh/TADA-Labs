@@ -168,6 +168,11 @@ def learn_original(db,job,values,report):
     # Only named and relevant approaches are mapped. An observed cost direction
     # guides a question, never proves a transfer across scientific contracts.
     hints={
+        "RAD-14":("terrain","zigzag"),"BIT-06":("imagery","planes"),
+        "URO-41":("periodic","delta"),"URO-61":("terrain","delta"),
+        "URO-95":("multichannel","delta"),"URO-134":("terrain","planes"),
+        "URO-13":("periodic","xor"),"URO-20":("multichannel","xor"),
+        "BIT-11":("sparse","xor"),"URO-116":("terrain","delta"),
         "BIT-02":("periodic","delta"),"BIT-03":("sparse","planes"),"BIT-13":("terrain","delta"),
         "RAD-02":("terrain","zigzag"),"RAD-09":("imagery","reverse"),
         "URO-01":("multichannel","delta"),"URO-03":("imagery","delta"),
@@ -230,6 +235,42 @@ def _cross_labs(db):
                     _lead(db,p,"Cross-lab disagreement on matched question",sources,None)
         except (KeyError,TypeError,ValueError):
             continue
+
+
+# Named cross-evidence hypotheses. These are fresh grammar experiments,
+# not proof that either source algorithm transfers. Preserve both receipts.
+GEOMETRY_RELATIONS = (
+    (("URO-41","AMG-dimensions","AMG-folding"),"periodic","delta","Bs"),
+    (("URO-61","AMG-seams","AMG-invariance"),"imagery","delta","Bs"),
+    (("URO-95","URO-134","AMG-access"),"multichannel","planes","touched"),
+    (("RAD-14","BIT-06"),"terrain","zigzag","Bs"),
+    (("URO-13","URO-20","BIT-11","AMG-resilience"),"sparse","xor","unrecovered"),
+    (("URO-116","AMG-folding"),"multichannel","delta","Bs"),
+    (("AMG-certainty","AMG-access"),"periodic","planes","touched"),
+)
+
+def cross_geometry(db):
+    # At most one latest verified root receipt per named topic in this
+    # installed revision; no scan of the historical ledger in the writer.
+    topics=dict.fromkeys(t for group,*_ in GEOMETRY_RELATIONS for t in group)
+    sources={}
+    for t in topics:
+        row=db.execute("""SELECT * FROM research_jobs WHERE revision=? AND topic=?
+                        AND kind='phase' AND depth=0 AND state='done' AND report IS NOT NULL
+                        ORDER BY finished DESC LIMIT 1""",(w.ROOT.name,t)).fetchone()
+        if row and row["a"] is not None and row["b"] is not None:
+            sources[t]=dict(row)
+    for group,family,op,metric in GEOMETRY_RELATIONS:
+        if not all(t in sources for t in group):
+            continue
+        rows=[sources[t] for t in group]
+        adverse=any(r["b"]>=r["a"] for r in rows)
+        p=d.recipe(family,1024,2 if adverse else 6,metric,[128,[op]],
+                   [64,[op,"planes" if op!="planes" else "delta"]])
+        # Do not imply a storage, fault or query benefit from the source
+        # results. Test a new compound representation under its own oracle.
+        _lead(db,p,"AMG cross-evidence: "+"/".join(group)+(" (adverse included)" if adverse else ""),
+              [source(r) for r in rows],rows[0]["id"])
 
 
 def systematic(position):
@@ -316,6 +357,7 @@ def refill(db,slots,pins):
             old_result=q.unpack(old_result)
             learn_original(db,old_result,[old_result["a"],old_result["b"]],old_result["report"])
         _cross_labs(db)
+        cross_geometry(db)
         backfill_merit(db)
         # Reserve at least half of each replenishment for independent grammar
         # exploration, even if a successful lineage has a large backlog.
