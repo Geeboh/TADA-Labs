@@ -5,18 +5,23 @@ fixture boundaries. The launcher, locks, version directories, SQLite ledger,
 HTTP server/assets, startup subprocesses, and rollback are real.
 """
 from contextlib import closing, redirect_stdout
+import fcntl
 import hashlib
 from io import StringIO
 from pathlib import Path
 import runpy
 import socket
+import sqlite3
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import Mock, patch
 
 from athena import ledger
+from athena import __main__ as cli
 
 SOURCE = Path(__file__).resolve().parents[1]
 OLD, NEW, EARLIER = "a" * 40, "b" * 40, "c" * 40
@@ -66,6 +71,7 @@ class ManualLifecycleTests(unittest.TestCase):
         self.ref = OLD
         self.behavior = {}
         self.children = []
+        self.doctor_commands = []
         self.addCleanup(self.stop_children)
         with socket.socket() as listener:
             listener.bind(("127.0.0.1", 0))
@@ -124,8 +130,11 @@ class ManualLifecycleTests(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, stdout=batch)
         if command[:3] == ["omp", "bash", "-c"]:
             return subprocess.CompletedProcess(command, 0)
-        if command[-1] == "doctor":
-            with closing(ledger.initialize(self.base)) as db:
+        if "doctor" in command:
+            self.doctor_commands.append(command)
+            connection = (sqlite3.connect((self.base / "director.db").as_uri()+"?mode=ro", uri=True)
+                          if command[-1] == "--read-only" else ledger.initialize(self.base))
+            with closing(connection) as db:
                 self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
             return subprocess.CompletedProcess(command, 0)
         raise AssertionError(command)
@@ -187,6 +196,88 @@ class ManualLifecycleTests(unittest.TestCase):
         self.assertTrue((self.versions / NEW / "athena-install").is_file())
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.qualification.call_count, 4)
+
+    def test_live_writer_does_not_block_read_only_doctor_or_upgrade(self):
+        self.successful("install", OLD)
+        self.assertEqual(self.doctor_commands[-1][-1], "doctor")
+        self.seed_user_state()
+        with closing(ledger.connect(self.base)) as writer:
+            writer.execute("BEGIN IMMEDIATE")
+            # Run the real candidate CLI read-only doctor under the writer.
+            with patch.object(cli.workspace, "home", return_value=self.base), \
+                    patch.object(cli.workspace, "guard"), \
+                    patch.object(sys, "argv", ["athena", "doctor", "--read-only"]), \
+                    patch.object(ledger, "initialize", side_effect=AssertionError("unexpected schema write")):
+                cli.main()
+            self.successful("update", NEW)
+            self.assertEqual(self.doctor_commands[-1][-2:], ["doctor", "--read-only"])
+            writer.rollback()
+
+    def test_read_only_doctor_on_additive_legacy_schema(self):
+        self.seed_user_state()
+        with closing(ledger.connect(self.base)) as db:
+            with db:
+                db.execute("DROP TABLE method_rounds")
+                db.execute("DROP TABLE field_labs")
+        with patch.object(cli.workspace, "home", return_value=self.base), \
+                patch.object(cli.workspace, "guard"), \
+                patch.object(sys, "argv", ["athena", "doctor", "--read-only"]):
+            cli.main()
+        with closing(ledger.connect(self.base)) as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM sqlite_master WHERE name='method_rounds'").fetchone())
+
+    def test_legacy_doctor_requires_explicit_offline_transition(self):
+        self.seed_user_state()
+        legacy = self.root / "legacy"
+        (legacy / "athena").mkdir(parents=True)
+        (legacy / "athena/__main__.py").write_text("# no read-only option")
+        target = legacy / "athena-install"
+        with self.assertRaisesRegex(ValueError, "explicit offline"):
+            self.app["candidate_doctor"](self.base, target)
+        with (self.base / "director.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with self.assertRaisesRegex(ValueError, "independent director"):
+                self.app["candidate_doctor"](self.base, target, explicit_legacy=True)
+        self.app["candidate_doctor"](self.base, target, explicit_legacy=True)
+        self.assertEqual(self.doctor_commands[-1][-1], "doctor")
+
+    def test_failed_preflight_does_not_drain_or_activate(self):
+        self.successful("install", OLD)
+        self.ref = NEW
+        original = self.command
+        def command(args, **kw):
+            if args[-1] == "--read-only":
+                raise subprocess.CalledProcessError(1, args)
+            return original(args, **kw)
+        with patch.object(subprocess, "run", side_effect=command):
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.app["main"](["update", "--start"])
+        self.assertEqual(self.link.resolve(), self.versions / OLD / "athena-install")
+        self.assertFalse((self.base / "shutdown").exists())
+        self.assertIsNone(self.children[-1][1].poll())
+
+    def test_managed_drain_progress_waits_beyond_foreground_limit(self):
+        self.seed_user_state()
+        (self.base / "dashboard.session").write_text("a"*32)
+        lock = (self.base / "dashboard.lock").open("a")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        def release():
+            time.sleep(.45)
+            lock.close()
+        thread = threading.Thread(target=release)
+        thread.start()
+        try:
+            with patch.dict(self.scope, {"FOREGROUND_DRAIN_TIMEOUT": .1,
+                                         "MANAGED_DRAIN_TIMEOUT": 3,
+                                         "DRAIN_PROGRESS_SECONDS": .1}):
+                self.app["drain"](self.base, "127.0.0.1")
+        finally:
+            thread.join()
+        out = self.stdout.getvalue()
+        self.assertIn("Draining ·", out)
+        self.assertIn("no running ledger claims", out)
+        self.assertIn("Dashboard drained", out)
+        self.assertTrue((self.base / "shutdown").exists())
 
     def failed_update(self, behavior, message):
         self.successful("install", OLD)

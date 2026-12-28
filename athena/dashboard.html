@@ -101,7 +101,7 @@ button:disabled{cursor:default;opacity:.5}
 #studyRevision{font-size:12px}
 #studies nav{align-items:center;gap:6px 16px}
 #studyStatus{padding:9px 12px;border-left:3px solid var(--orange);background:#fae8d6;margin:10px 0;font-size:14px}
-#studyStatus:empty{display:none}
+#studyStatus:empty,#studyReview[hidden]{display:none}
 #studyFilter{gap:9px;padding:13px 0 10px}
 #studyFilter input[type=search]{max-width:250px;margin:0;padding:8px 12px;font-size:14px}
 #studyFilter .choices{display:flex;gap:5px;flex-wrap:wrap}
@@ -352,6 +352,7 @@ footer{color:var(--soft);font-size:14px}
 <input id="studySearch" type="search" aria-label="Filter displayed research" placeholder="Find a topic, lab or job" maxlength="100">
 </div>
 <p id="studyStatus" class="warning" role="status"></p>
+<div id="studyReview" class="row foot" hidden><span id="studyReviewSummary" class="muted"></span><a href="/athena#meta" class="more">Trial review and escalations →</a></div>
 <div id="studyGrid" role="region" aria-label="Research progress" tabindex="0">
 <table aria-labelledby="studyHeading">
 <thead><tr><th scope="col">State and origin</th><th scope="col">Question and method</th><th scope="col">Progress or outcome</th></tr></thead>
@@ -860,17 +861,26 @@ function showStudies(s) {
   if (totals.interrupted) notes.push("Worker claims awaiting recovery · "+totals.interrupted+".");
   if (r?.hold && s.active) notes.push(r.hold);
   const supervision=r?.supervision;
-  if (s.active && supervision && Date.now()/1000-supervision.time<20 &&
-      supervision.idle_with_eligible_seconds>=10)
-    notes.push("META: free slots with eligible technical work for "+Math.round(supervision.idle_with_eligible_seconds)+"s. "+
-      (supervision.hold || "Inspect admission/commit latency.")+
-      (Number.isFinite(supervision.resource_slots) ? " Resource ceiling: "+supervision.resource_slots+" technical slots." : ""));
-  if (s.meta_review?.escalated) notes.push(s.meta_review.escalated.toLocaleString()+" META escalations need independent scientific judgement. Use athena review-queue --escalated.");
-  if (s.meta_review?.examples?.length) notes.push(s.meta_review.examples.map(x=>x.id+": "+x.reason).join(" · "));
-  if (s.meta_review?.queued) notes.push(s.meta_review.queued.toLocaleString()+" trials awaiting bounded autonomous verification · "+s.meta_review.blocking_reason+". "+s.meta_review.completed_last_5_minutes+" receipts in the last 5 min.");
+  const age=Date.now()/1000-supervision?.time;
+  if (s.active && supervision && age>=0 && age<20 && supervision.idle_with_eligible_seconds>=10){
+    const delay=supervision.unexplained_seconds>=10;
+    const ceiling=Number.isFinite(supervision.resource_slots)&&Number.isFinite(s.slots)
+      ? " · Headroom supports "+Math.min(supervision.resource_slots,s.slots)+" of "+s.slots+" configured slots" : "";
+    notes.push("META: "+(delay?"Unexplained dispatch delay for "+Math.round(supervision.unexplained_seconds)+"s":
+      "Eligible work waiting "+Math.round(supervision.idle_with_eligible_seconds)+"s")+
+      " · "+(supervision.hold || "Inspect admission/commit latency")+ceiling+".");
+  }
+  const review=s.meta_review;
+  $("studyReview").hidden=!review;
+  if(review){
+    const count=k=>Number.isFinite(review[k])?review[k].toLocaleString():"—";
+    put($("studyReviewSummary"),"Trial review · "+count("queued")+" queued · "+(s.active?count("running")+" verifying":count("running")+" claims awaiting recovery")+" · "+
+      count("escalated")+" escalated · "+count("completed_last_5_minutes")+" receipts / 5 min"+
+      (review.blocking_reason?" · "+review.blocking_reason:""));
+  }
   if (waiting && paused) notes.push("Lab controls show paused and blocked queues.");
   if (empty && waiting) notes.push("No work is queued. Check the latest outcomes and follow-up decisions.");
-  put($("studyStatus"),notes.join(" "));
+  put($("studyStatus"),notes.join(" · "));
   const revision=/^[0-9a-f]{40}$/.test(r?.revision) ? "Build "+r.revision.slice(0,8) : "Source checkout";
   put($("studyRevision"),r ? revision+(Number.isFinite(r.peak) ? " · Peak "+r.peak+" slots" : "") : "");
   const initial=work.topics.filter(j=>isAtlas(j) && !isUro(j)), pilots=work.topics.filter(isUro);

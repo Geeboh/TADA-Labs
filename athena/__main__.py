@@ -224,9 +224,11 @@ def main():
         show(intelligence.dashboard(base))
         return
     if cmd == "doctor" and args.read_only:
-        connection = sqlite3.connect((base / "director.db").as_uri() + "?mode=ro", uri=True)
+        connection = sqlite3.connect((base / "director.db").as_uri() + "?mode=ro", uri=True, timeout=15)
         connection.row_factory = sqlite3.Row
-    elif cmd in ("status", "history", "rules", "brief", "configure", "review-queue") and (base / "director.db").is_file():
+        connection.execute("PRAGMA query_only=ON")
+        connection.execute("BEGIN")
+    elif cmd in ("status", "history", "rules", "brief", "configure", "review-queue", "pause", "resume", "stop") and (base / "director.db").is_file():
         connection = ledger.connect(base)
     else:
         connection = ledger.initialize(base)
@@ -276,12 +278,28 @@ def main():
                 raise ValueError("engine revision changed")
             if db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise ValueError("ledger corruption")
-            frontier.check_runtime(db)
+            # Additive tables may not yet exist on a pre-methods ledger.
+            # Absence is safe only if no corresponding work was ever recorded.
+            tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "method_rounds" in tables:
+                frontier.check_runtime(db)
+            elif db.execute("SELECT 1 FROM trials WHERE lab=? LIMIT 1", (frontier.LAB,)).fetchone():
+                raise ValueError("missing method runtime evidence")
+            if "field_labs" not in tables and db.execute("SELECT 1 FROM labs WHERE lab GLOB 'FIELD-*'").fetchone():
+                raise ValueError("missing field runtime evidence")
             exchange.check_runtime(db)
             for lab, revision in db.execute("SELECT lab,revision FROM labs WHERE revision!=''"):
                 if workspace.check_tree(base / "trees" / lab, lab) != revision:
                     raise ValueError(f"{lab} revision changed")
-            show({"gitGuard": True, "engine": cfg["engine"], "evidence": sum(1 for _ in ledger.records(db)),
+            # Verify every stored trial without depending on newly added
+            # review/metadata tables. The digest and identity checks match records().
+            evidence = 0
+            for row in db.execute("SELECT id,lab,number,result,digest FROM trials WHERE state='done'"):
+                result = json.loads(row["result"])
+                if research.digest(result) != row["digest"] or (result["lab"], result["case"]) != (row["lab"], row["number"]):
+                    raise ValueError(f"invalid evidence for {row['id']}")
+                evidence += 1
+            show({"gitGuard": True, "engine": cfg["engine"], "evidence": evidence,
                   "active": workspace.active(base), "store": str(base)})
         elif cmd == "flag":
             ledger.control(db, {"topic": args.topic, "level": args.level})

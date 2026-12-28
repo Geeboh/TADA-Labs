@@ -204,6 +204,28 @@ assert.match(ui.studyStatus.textContent,/unavailable.*No work is queued/);
 display("overview","",{...empty,research:{revision:"local",hold:"No pin",done:0,followups:0}});
 assert.match(ui.studyStatus.textContent,/No pin/);
 
+// Host-scale backlog must not obscure the research activity table.
+const crowded={...snapshot,slots:64,meta_review:{queued:65314,running:16,escalated:26,
+  examples:Array.from({length:12},(_,i)=>({id:"LAB-001-"+i,reason:"Substantial finding needs independent judgement"})),
+  completed_last_5_minutes:112,blocking_reason:"Shared execution pool occupied"},
+  research:{...snapshot.research,supervision:{time:Date.now()/1000,idle_with_eligible_seconds:675,
+    unexplained_seconds:25,resource_slots:1195}}};
+display("queue","",crowded);
+assert.match(ui.studyStatus.textContent,/Unexplained dispatch delay.*64 of 64 configured slots/);
+assert.doesNotMatch(ui.studyStatus.textContent,/1195|Substantial finding|65,314/);
+assert.match(ui.studyReviewSummary.textContent,/65,314 queued.*16 verifying.*26 escalated.*112 receipts/);
+assert.ok(ui.studyRows.children.length>0);
+display("queue","",{...crowded,active:false});
+assert.match(ui.studyReviewSummary.textContent,/16 claims awaiting recovery/);
+assert.doesNotMatch(ui.studyReviewSummary.textContent,/16 verifying/);
+assert.ok(html.includes('href="/athena#meta" class="more">Trial review and escalations'));
+display("overview","",{...crowded,research:{...crowded.research,supervision:{...crowded.research.supervision,unexplained_seconds:0,hold:"Timing comparison"}}});
+assert.match(ui.studyStatus.textContent,/Eligible work waiting.*Timing comparison/);
+display("overview","",{...crowded,research:{...crowded.research,supervision:{...crowded.research.supervision,time:Date.now()/1000-40}}});
+assert.doesNotMatch(ui.studyStatus.textContent,/dispatch delay/);
+display("overview","",snapshot);
+assert.equal(ui.studyReview.hidden,true);
+
 // A direct Intelligence link must display the register before the first history scan.
 const script = fs.readFileSync(path.join(__dirname,"../athena/intelligence.html"),"utf8").split("<script>")[1].split("</script>")[0];
 new vm.Script(script);
