@@ -40,7 +40,9 @@ class LanInstallerTests(unittest.TestCase):
             options["stdout"].flush()
             return Mock(poll=lambda: None)
         out = StringIO()
-        with patch.object(subprocess, "Popen", side_effect=fake), redirect_stdout(out):
+        with (patch.object(subprocess, "Popen", side_effect=fake),
+              patch.dict(self.variables, dashboard_responds=Mock(return_value=True)),
+              redirect_stdout(out)):
             self.app["launch"](self.version, self.state, "10.20.30.4")
         self.assertIn("http://10.20.30.4:8789/", out.getvalue())
         self.assertNotIn("127.0.0.1", out.getvalue())
