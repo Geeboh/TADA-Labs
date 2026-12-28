@@ -377,6 +377,60 @@ class AutonomousReviewTests(TestCase):
                 running.result(timeout=25)
         self.assertEqual(meta.occupied(self.db),0)
 
+    def test_async_projection_does_not_idle_admission_while_receipts_wait(self):
+        from athena import result_journal
+        with self.db:
+            self.db.execute("UPDATE labs SET enabled=0")
+            self.db.executemany("""INSERT INTO trials(id,lab,number,state,review,finished,digest,result)
+                VALUES(?,'FRA-01',?,'done','pending',?,'fixture','{"outcome":"Negative"}')""",
+                ((f"async-{i:06}",200000+i,i) for i in range(220)))
+        entered,release,stop=Event(),Event(),Event()
+        lock=Lock()
+        starts=[0]
+        first_count=[0]
+        project=result_journal.project_many
+        def review_worker(base,job):
+            with lock:
+                starts[0]+=1
+            return "escalated","synthetic async dispatch receipt"
+        def slow_project(*args,**kwargs):
+            if not entered.is_set():
+                with lock:
+                    first_count[0]=starts[0]
+                entered.set()
+                if not release.wait(15):
+                    raise TimeoutError("fixture projection deadline")
+            return project(*args,**kwargs)
+        with (patch.object(meta,"capacity",side_effect=lambda base,slots,*a,elastic=False,**kw:slots if elastic else meta.protected_share(slots)),
+              patch.object(meta,"perform",review_worker),
+              patch.object(result_journal,"project_many",side_effect=slow_project),
+              patch.object(director,"render"),
+              patch.object(director.intelligence.Observer,"tick"),
+              patch.object(director.intelligence.Observer,"collect"),
+              patch.object(director.relationship_lab.Service,"tick"),
+              patch.object(director.frontier,"commission",return_value=False),
+              patch.object(director.exchange,"advance"),
+              patch.object(director.pages,"due",return_value=False),
+              patch.object(director.improvement,"due",return_value=None),
+              ThreadPoolExecutor(1) as pool):
+            running=pool.submit(director.run,self.base,continuous=True,shutdown=stop)
+            try:
+                self.assertTrue(entered.wait(10))
+                deadline=time.monotonic()+8
+                while time.monotonic()<deadline and starts[0]<first_count[0]+32:
+                    time.sleep(.03)
+                self.assertGreaterEqual(starts[0],first_count[0]+32,
+                    "new work must be admitted while projector has not returned")
+                self.assertLessEqual(meta.occupied(self.db),192)
+            finally:
+                stop.set()
+                release.set()
+                running.result(timeout=30)
+        self.assertEqual(meta.occupied(self.db),0)
+        self.assertEqual(list(result_journal.Journal(self.base).pending()),[])
+        self.assertEqual(self.db.execute("SELECT count(*) FROM evidence_objects").fetchone()[0],
+                         self.db.execute("SELECT count(*) FROM projected_receipts").fetchone()[0])
+
     def test_external_qualification_blocks_new_review_admission(self):
         self.finish("LAB-001",research.sweep(2,0))
         with self.db:

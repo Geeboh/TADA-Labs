@@ -144,6 +144,7 @@ class Research(ExitStack):
                           oldest_commit_wait_seconds=round(max((now-r.finished for r in receipts),default=0),3),
                           time=time.time(),used=used,slots=cfg["slots"],queued=queued,
                           worker_slots=used, worker_count=len(executing),
+                          worker_ids=[("META-REVIEW:"+j["id"] if j.get("review_task") else j["id"]) for j in executing],
                           awaiting_commit_slots=pending_slots, awaiting_commit_ids=waiting_ids,
                           durable_claim_slots=sum(j["cost"] for j in running.values())+sum(j["cost"] for j,_ in projected_wait),
                           projection_receipts=len(receipts), backlog_capacity=3*cfg["slots"] if window is not None else cfg["slots"],
