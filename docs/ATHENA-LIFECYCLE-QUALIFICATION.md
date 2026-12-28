@@ -72,3 +72,41 @@ The live host must still satisfy GitGuard, service/version prerequisites,
 backup capacity, actual database and evidence checks, and sustained throughput
 qualification. No claim of a successful live OS provision or migration follows
 from fixture evidence. Backups remain local unless separately copied off-device.
+
+## Inherited ACL environment repair
+
+Host report: on the local ATHENA installation, both venv
+`site-packages` directories were mode `0775` with extended ACLs even
+though the launcher's shell umask was `0077`. Pip succeeded; storage
+setup rejected the unsafe directories before migration, and storage
+status remained SQLite.
+
+A POSIX default ACL can determine child permissions instead of the
+process umask. The updated installer uses a new permission-contract
+identity, creates a completely new private generation, removes inherited
+POSIX access/default ACLs **only on that new owned generation directory**
+before populating it, enforces umask `0077` during construction, validates
+the generated tree before executing or publishing it, and restores the
+calling umask. Python distributions can also copy a group-writable template
+mode independently of umask (observed in CI's Conda Python). Fresh, still
+unpublished owned files and directories are tightened before every execution
+boundary; symlinks are never chmodded and hardlinked/foreign artifacts are
+refused. Reuse only validates, never repairs previously published content. The existing site-packages checks are retained and now
+check every directory component without following symlinks. Refusal to
+clear an inherited ACL, unsafe artifacts or external links fails closed.
+
+Existing environments from the older contract remain untouched and
+unselected by the new contract; they are not made trustworthy by chmod
+or reused. Parent permissions, parent ACLs, old receipts, research and
+database authority are not modified. A failed build is never published.
+A normal guarded update and repeated `athena storage setup --start`
+create the new environment and resume the existing storage workflow.
+
+The regression uses actual Linux POSIX ACL inheritance and verifies mode
+`0775` despite umask `0077`, unchanged parent ACLs, new private
+site-packages, preserved legacy generations, unsafe artifact rejection,
+failure before execution, and a real PostgreSQL/DuckDB migration fixture
+on an ACL-bearing environment root. The storage CI job requires POSIX
+ACL support; it cannot silently skip the inherited-ACL regression.
+Host filesystem-specific behavior remains subject to actual host
+qualification. No host ACLs or research were modified remotely.
