@@ -19,7 +19,7 @@ import sys
 import tempfile
 import time
 
-from . import maintenance, qualification_study, workspace as w
+from . import decision_centre as dc, maintenance, qualification_study, workspace as w
 
 DEFAULT_MODELS = ("openai-codex/gpt-6-luna", "openai-codex/gpt-6-astra")
 MODELS = tuple(os.environ.get("ATHENA_DEEP_DIVE_MODELS",",".join(DEFAULT_MODELS)).split(","))
@@ -60,7 +60,10 @@ def _folder(base):
 def _load(folder, identity):
     if not isinstance(identity,str) or not KEY.fullmatch(identity):
         raise ValueError("Invalid opportunity identifier")
-    return deepcopy(qualification_study.read_report(folder/(identity+".json")))
+    try:
+        return deepcopy(qualification_study.read_report(folder/(identity+".json")))
+    except (RecursionError,TypeError,ValueError):
+        return None
 
 
 def _save_json(folder,name,row):
@@ -80,25 +83,114 @@ def _save_json(folder,name,row):
 
 
 def _save(folder,row):
+    # Fail closed rather than writing a record the bounded reader cannot recover.
+    if len(json.dumps(row,ensure_ascii=True,allow_nan=False).encode("ascii")) > qualification_study.LIMIT:
+        raise ValueError("Decision record reached its durable size limit; preserve it for maintenance")
     _save_json(folder,row["id"]+".json",row)
 
 
-def _rows(base):
+def _valid_record(row, identity):
+    try:
+        return _validate_record(row,identity)
+    except (ValueError,TypeError,OverflowError,RecursionError,KeyError):
+        return False
+
+
+def _validate_record(row, identity):
+    if not isinstance(row,dict) or row.get("id")!=identity:
+        return False
+    # JSON that cannot be safely returned is unreadable evidence, not a reason
+    # to take down the institutional dashboard or discard the source.
+    json.dumps(row,allow_nan=False)
+    scope=row.get("scope")
+    if not isinstance(scope,dict) or not all(isinstance(scope.get(k),str) for k in ("lab","question")):
+        return False
+    if any(type(scope.get(k)) is not int or scope[k]<0 for k in dc.COUNT_FIELDS):
+        return False
+    if "labs" in scope and (not isinstance(scope["labs"],list) or not scope["labs"]
+                            or any(not isinstance(x,str) for x in scope["labs"])):
+        return False
+    if row.get("status") not in ("Proposed","Approved","Running","Completed",*dc.REOPENABLE):
+        return False
+    if type(row.get("revision")) is not int or row.get("mode") not in ("auto","manual"):
+        return False
+    if not isinstance(row.get("reason"),str) or any(type(row.get(k)) not in (float,int)
+            or not math.isfinite(row[k]) for k in ("snapshot","created","updated")):
+        return False
+    for k in ("settings","defaults"):
+        if not isinstance(row.get(k),dict) or set(row[k])!=FIELDS:
+            return False
+        settings=row[k]
+        if (not all(isinstance(settings[x],str) for x in ("model","max_model"))
+                or type(settings["seconds"]) is not int or type(settings["cost"]) not in (int,float)
+                or not math.isfinite(settings["cost"])):
+            return False
+    if "assessment" in row:
+        a=row["assessment"]
+        if (not isinstance(a,dict) or type(a.get("snapshot")) not in (int,float)
+                or not math.isfinite(a["snapshot"]) or type(a.get("eligible")) is not bool
+                or a.get("score") is not None and type(a["score"]) is not int
+                or not isinstance(a.get("peers"),list)
+                or any(not isinstance(p,dict) or not isinstance(p.get("lab"),str) for p in a["peers"])
+                or a.get("current") is not None and not isinstance(a["current"],dict)):
+            return False
+        c=a.get("current")
+        if a["eligible"] and (not c or not all(k in c for k in ("id","scope","defaults","reason","score"))
+                              or not isinstance(c["scope"],dict) or not isinstance(c["defaults"],dict)
+                              or not all(isinstance(c["scope"].get(k),str) for k in ("lab","question"))
+                              or any(type(c["scope"].get(k)) is not int or c["scope"][k]<0 for k in dc.COUNT_FIELDS)
+                              or set(c["defaults"])!=FIELDS or c["id"]!=identity):
+            return False
+    if "decision_history" in row and (not isinstance(row["decision_history"],list) or
+            any(not isinstance(e,dict) or not isinstance(e.get("action"),str) for e in row["decision_history"])):
+        return False
+    if row["status"] in ("Approved","Running"):
+        approval=row.get("approval")
+        if (not isinstance(approval,dict) or not isinstance(approval.get("scope"),dict)
+                or approval["scope"]!=scope or not isinstance(approval.get("settings"),dict)
+                or set(approval["settings"])!=FIELDS or type(row.get("approved")) not in (int,float)
+                or not math.isfinite(row["approved"])):
+            return False
+    return True
+
+
+def _recover(base):
     folder=base/"deep-dives"
-    if folder.is_symlink() or not folder.is_dir():
-        return []
-    return [r for p in sorted(folder.glob("*.json")) if KEY.fullmatch(p.stem)
-            and (r:=_load(folder,p.stem)) and r.get("id")==p.stem]
+    if folder.is_symlink():
+        raise ValueError("Linked deep-dive archive")
+    if not folder.is_dir():
+        return [], []
+    rows, unreadable = [], []
+    for p in sorted(folder.glob("*.json")):
+        if not KEY.fullmatch(p.stem):
+            continue
+        row = _load(folder,p.stem)
+        if _valid_record(row,p.stem):
+            rows.append(row)
+        else:
+            unreadable.append(p.stem)
+    return rows, unreadable
 
 
-def proposals(snapshot):
+def _rows(base):
+    return _recover(base)[0]
+
+
+def tracked_questions(base):
+    return {r["scope"]["question"] for r in _rows(base) if r["status"] in ("Proposed", *dc.REOPENABLE)}
+
+
+def proposals(snapshot, *, all_topics=False):
     # Use measured historical topic statistics, never a model call or a claim
     # of scientific significance. Mixed outcomes are especially useful for
     # identifying boundary conditions, and exhausted sweeps with findings may
     # motivate a different method rather than further repetitions.
     result=[]
     groups=defaultdict(list)
-    for t in snapshot.get("history",{}).get("topics",[]):
+    history = snapshot.get("history",{})
+    topics = history.get("topics",[]) + (history.get("decision_topics",[]) if all_topics else [])
+    topics = {(t["lab"],t["question"]):t for t in topics}
+    for t in topics.values():
         if t.get("lab") in ("METHODS","ATHENA-META","ATHENA-ENGINEERING") or t.get("done",0)<12:
             continue
         groups[t["question"]].append(t)
@@ -128,7 +220,8 @@ def proposals(snapshot):
         key=sha256(("cross-lab\0"+question+"\0"+",".join(labs)).encode()).hexdigest()[:24]
         result.append(dict(id=key,scope=scope,score=85,defaults=defaults(scope),
                            reason="The same recorded question has materially different positive-outcome ratios across labs. Investigate conditions, not causation from aggregate counts."))
-    return sorted(result,key=lambda r:(-r["score"],r["id"]))[:LIMIT]
+    ordered=sorted(result,key=lambda r:(-r["score"],r["id"]))
+    return ordered if all_topics else ordered[:LIMIT]
 
 
 def refresh(base,snapshot,now=None):
@@ -138,45 +231,115 @@ def refresh(base,snapshot,now=None):
         return
     folder=_folder(base)
     with w.exclusive(base,"deep-dive-state",wait=True):
-        seen=set()
-        for proposal in proposals(snapshot):
-            identity=proposal["id"];seen.add(identity)
-            row=_load(folder,identity)
-            if row and row["status"] not in ("Proposed","Obsolete"):
-                continue # never overwrite an approval, denial or completed history
-            if row and generated<=row.get("snapshot",0):
+        rows, unreadable = _recover(base)
+        existing={r["id"]:r for r in rows}
+        shortlist={p["id"]:p for p in proposals(snapshot)}
+        candidates={p["id"]:p for p in proposals(snapshot,all_topics=True)}
+        # Retrospective assessment uses the full tracked question supplements,
+        # not the top-12 admission list. It never changes a disposition.
+        for identity,row in existing.items():
+            if row["status"] not in ("Proposed", *dc.REOPENABLE):
                 continue
-            settings=row["settings"] if row and row["mode"]=="manual" else proposal["defaults"]
-            # Archived opportunities remain archived until genuinely re-observed.
-            if row and row["status"]=="Obsolete" and generated<=row.get("archived_snapshot",0):
+            if generated<=max(row.get("snapshot",0),row.get("assessment",{}).get("snapshot",0)):
                 continue
-            # The revision freezes the proposal; a newly recorded snapshot alone
-            # doesn't invalidate a user editing unchanged science and settings.
-            revision=(row or {}).get("revision",0)
-            if not row or any(row.get(k)!=proposal[k] for k in ("scope","reason","defaults")) or row["status"]!="Proposed":
-                revision+=1
-            _save(folder,dict(proposal,status="Proposed",mode=row["mode"] if row else "auto",
-                             settings=settings,created=row["created"] if row else now, updated=now,
-                             snapshot=generated,revision=revision,
-                             previous_archives=((row or {}).get("previous_archives",[])+
-                                 ([row["archived"]] if row and row["status"]=="Obsolete" else []))[-32:]))
-        for row in _rows(base):
-            if (row["status"]=="Proposed" and row["id"] not in seen and generated>row["snapshot"]
-                    and now-row["updated"]>=TTL):
-                _save(folder,dict(row,status="Obsolete",archived=now,archived_snapshot=generated,
-                                  revision=row["revision"]+1,detail="No longer in the current evidence-based shortlist"))
+            row.setdefault("decision_history",dc.history(row))
+            current=candidates.get(identity)
+            # A newly correlated lab must not invalidate the original frozen
+            # cross-lab scope. Re-screen that exact historical subset.
+            if not current and row["scope"].get("labs"):
+                members=set(row["scope"]["labs"])
+                subset=[t for t in dc.question_topics(snapshot,row["scope"]["question"]) if t["lab"] in members]
+                current=next((p for p in proposals({"history":{"topics":subset}},all_topics=True)
+                              if p["id"]==identity),None)
+            assessment=dc.assess(row,snapshot,current)
+            previous=row.get("assessment",{})
+            # Coalesce timestamp-only refreshes: material change is immediate;
+            # unchanged evidence gets a durable freshness update every 5 min.
+            meaningful=("label","eligible","current","peers","complete_tracking","counts","baseline","delta")
+            if previous and all(previous.get(k)==assessment.get(k) for k in meaningful) and generated-previous.get("snapshot",0)<300:
+                if not (row["status"]=="Proposed" and not current and now-row["updated"]>=TTL):
+                    continue
+            if row["status"]=="Proposed" and current and assessment["eligible"]:
+                changed=any(row.get(k)!=current[k] for k in ("scope","reason","defaults"))
+                settings=row["settings"] if row["mode"]=="manual" else current["defaults"]
+                if changed:
+                    row["revision"]+=1
+                row.update(current,settings=settings,updated=now,snapshot=generated)
+            elif (row["status"]=="Proposed" and not row.get("reopened")
+                  and not current and now-row["updated"]>=TTL):
+                dc.transition(row,"Archived by evidence screen",now,status="Obsolete",archived=now,
+                              archived_snapshot=generated,revision=row["revision"]+1,
+                              detail="No longer in the current evidence-based shortlist")
+            # Material changes to the current decision context invalidate stale
+            # browser forms, but timestamps alone do not.
+            if row["status"] in dc.REOPENABLE or row["status"]=="Proposed":
+                meaningful=("label","eligible","current","peers","complete_tracking")
+                if any(previous.get(k)!=assessment.get(k) for k in meaningful):
+                    row["revision"]+=1
+            row["assessment"]=assessment
+            try:
+                _save(folder,row)
+            except ValueError:
+                # A full record remains intact and visible; other proposals proceed.
+                continue
+        for identity,proposal in shortlist.items():
+            if identity in existing or identity in unreadable:
+                continue
+            row=dict(proposal,status="Proposed",mode="auto",settings=proposal["defaults"],
+                     created=now,updated=now,snapshot=generated,revision=1,decision_history=[])
+            row["assessment"]=dc.assess(row,snapshot,proposal)
+            dc.transition(row,"Proposal created",now)
+            _save(folder,row)
+
+
+def _summary(row,base=None):
+    # Keep unbounded decision journals out of every dashboard poll.
+    result={k:v for k,v in row.items() if k!="decision_history"}
+    if row.get("assessment"):
+        result["assessment"]={k:v for k,v in row["assessment"].items() if k!="current"}
+        result["assessment"]["recommend"]=bool(result["assessment"].get("eligible") and
+            row["status"] in dc.REOPENABLE and result["assessment"].get("label") in
+            ("Strengthened","Cross-lab lead","Still valuable"))
+    result["has_report"]=bool(row.get("has_report"))
+    if base is not None:
+        path=base/"deep-dives"/("report-"+row["id"]+".json")
+        result["retained_report"]=path.is_file() and not path.is_symlink()
+        result["report_conflict"]=result["retained_report"] and row["status"]!="Completed"
+    result["briefing"]=dc.briefing(row)
+    result["decision_count"]=len(row["decision_history"]) if "decision_history" in row else 1
+    return result
 
 
 def dashboard(base):
-    rows=sorted(_rows(base),key=lambda r:(-r.get("score",0),-r.get("updated",0)))
+    rows, unreadable = _recover(base)
+    def priority(r):
+        a=r.get("assessment",{})
+        return (not a.get("recommend",False),-(a.get("score") or 0),-r.get("updated",0),r["id"])
+    rows=sorted(rows,key=priority)
+    known={r["id"] for r in rows}
+    folder=base/"deep-dives"
+    orphans=sorted(p.stem[7:] for p in folder.glob("report-*.json") if KEY.fullmatch(p.stem[7:])
+                   and p.stem[7:] not in known)
     active=[r for r in rows if r["status"] in ("Proposed","Approved","Running")]
-    history=sorted((r for r in rows if r["status"] not in ("Proposed","Approved","Running")),
-                   key=lambda r:-r.get("archived",r.get("updated",0)))
-    def summary(row):
-        return dict(row,has_report=bool(row.get("has_report")))
-    return dict(models=list(MODELS),active=[summary(r) for r in active],archive=[summary(r) for r in history[:100]],archived_total=len(history),
+    archive=[r for r in rows if r["status"] not in ("Proposed","Approved","Running")]
+    return dict(models=list(MODELS),active=[_summary(r,base) for r in active],
+                archive=[_summary(r,base) for r in archive],archived_total=len(archive),
+                recovery=dict(readable=len(rows),unreadable=unreadable,orphan_reports=orphans,
+                    legacy=sum("decision_history" not in r or any(e["action"]=="Legacy record recovered" for e in r["decision_history"]) for r in rows),
+                    boundary="Only retained local opportunity files can be recovered. Earlier overwritten or deleted decisions cannot be reconstructed."),
                 cost_notice="OMP stops new requests at the USD threshold; a request already in flight may exceed it. Cost is not a hard provider billing cap.",
                 time_notice="The approved wall-time deadline includes model preflight. No retries or fallback model. Results are unverified research proposals.")
+
+
+def decision(base,identity):
+    folder=base/"deep-dives"
+    if folder.is_symlink():
+        raise ValueError("Linked deep-dive archive")
+    row=_load(folder,identity)
+    if not _valid_record(row,identity):
+        return None
+    return dict(id=identity,briefing=dc.briefing(row),assessment=row.get("assessment"),
+                history=dc.history(row))
 
 
 def report(base,identity):
@@ -184,28 +347,57 @@ def report(base,identity):
     if folder.is_symlink():
         raise ValueError("Linked deep-dive archive")
     row=_load(folder,identity)
-    if not row or row["status"]!="Completed" or not row.get("has_report"):
+    if not _valid_record(row,identity):
         return None
     content=qualification_study.read_report(folder/("report-"+identity+".json"))
     if not content or not isinstance(content.get("report"),str):
         return None
-    return dict(id=identity,report=content["report"])
+    return dict(id=identity,report=content["report"],unconfirmed=row["status"]!="Completed")
 
 
 def control(base,change,now=None):
     now=time.time() if now is None else now
-    if not isinstance(change,dict) or not set(change)<= {"id","revision","action","settings","mode"}:
+    if not isinstance(change,dict) or not set(change)<= {"id","revision","action","settings","mode","reason"}:
         raise ValueError("Invalid deep-dive control")
     action=change.get("action")
-    if action not in ("save","reset","approve","deny"):
+    if action not in ("save","reset","approve","deny","defer","revise","reopen"):
         raise ValueError("Unknown deep-dive action")
+    reason=change.get("reason","")
+    if not isinstance(reason,str) or len(reason)>500:
+        raise ValueError("Decision explanation must be at most 500 characters")
     folder=_folder(base)
     with w.exclusive(base,"deep-dive-state",wait=True):
         row=_load(folder,change.get("id"))
-        if not row or (row["status"]!="Proposed" and not (action=="deny" and row["status"]=="Approved")) or type(change.get("revision")) is not int or change["revision"]!=row["revision"]:
+        if not _valid_record(row,change.get("id")) or type(change.get("revision")) is not int or change["revision"]!=row["revision"]:
             raise ValueError("Opportunity changed; refresh and review it again")
-        if now-row["updated"]>TTL and action not in ("deny","reset"):
-            raise ValueError("Opportunity is stale; wait for ATHENA to refresh its evidence")
+        status=row["status"]
+        if not (status=="Proposed" and action!="reopen" or
+                status=="Approved" and action=="deny" or
+                status in dc.REOPENABLE and action=="reopen"):
+            raise ValueError("This decision is no longer available; refresh and review it again")
+        # Materialize immutable legacy context before modifying the current row.
+        journal=dc.history(row)
+        row["decision_history"]=journal
+        if action=="reopen":
+            current=row.get("assessment",{}).get("current")
+            assessment=row.get("assessment",{})
+            fresh=0<=now-assessment.get("snapshot",0)<=3600
+            # Reopening never authorizes execution. A stale or unmatched
+            # opportunity can be reconsidered but cannot be approved yet.
+            if current and fresh:
+                row.update(current,settings=current["defaults"],mode="auto",snapshot=assessment["snapshot"],updated=now)
+            row.update(status="Proposed",reopened=True)
+            for k in ("approval","approved","archived","started","elapsed","detail","has_report"):
+                row.pop(k,None)
+        if action=="approve":
+            report_path=folder/("report-"+row["id"]+".json")
+            if report_path.exists() or report_path.is_symlink():
+                raise ValueError("A prior report is retained; preserve and reconcile it before another approval")
+            if not 0<=now-row["updated"]<=TTL:
+                raise ValueError("Opportunity is stale; wait for ATHENA to refresh its evidence")
+            a=row.get("assessment",{})
+            if not a.get("eligible") or not 0<=now-a.get("snapshot",0)<=3600 or (a.get("current") or {}).get("scope")!=row["scope"]:
+                raise ValueError("Proposal needs a fresh exact-scope evidence assessment")
         if action in ("save","approve"):
             mode=change.get("mode")
             if mode not in ("auto","manual"):
@@ -216,14 +408,24 @@ def control(base,change,now=None):
             row.update(mode=mode,settings=settings)
         if action=="reset":
             row.update(mode="auto",settings=row["defaults"])
-        if action=="deny":
-            row.update(status="Denied",archived=now)
+        if action in ("deny","defer","revise"):
+            row.update(status={"deny":"Denied","defer":"Deferred","revise":"Revision requested"}[action],archived=now)
+            if reason:
+                row["detail"]=reason
         if action=="approve":
-            row.update(status="Approved",approved=now,approval=dict(scope=row["scope"],settings=row["settings"],
+            row.update(status="Approved",approved=now,approval=dict(scope=deepcopy(row["scope"]),settings=deepcopy(row["settings"]),
                         revision=row["revision"],mode=row["mode"],reason=row["reason"]))
-        row.update(revision=row["revision"]+1)
+        row["revision"]+=1
+        journal.append(dc.event(row,action,now,reason))
+        if action=="approve":
+            # No approval may consume the remaining capacity needed for the
+            # running and terminal events. Approved/running rows are not refreshed.
+            event_size=len(json.dumps(dc.event(row,"Worker finished",now),ensure_ascii=True).encode("ascii"))
+            row_size=len(json.dumps(row,ensure_ascii=True).encode("ascii"))
+            if row_size+3*(event_size+4096)>qualification_study.LIMIT:
+                raise ValueError("Decision journal needs maintenance before another approval")
         _save(folder,row)
-        return row
+        return _summary(row,base)
 
 
 def live(base,session):
@@ -340,17 +542,22 @@ def work(base,session,now=None):
         with w.exclusive(base,"deep-dive-state",wait=True):
             for row in _rows(base):
                 if row["status"]=="Running":
-                    _save(folder,dict(row,status="Interrupted",archived=now,detail="Previous worker stopped; no automatic retry"))
+                    _save(folder,dc.transition(row,"Worker interrupted",now,status="Interrupted",archived=now,revision=row["revision"]+1,detail="Previous worker stopped; no automatic retry"))
             approved=sorted((r for r in _rows(base) if r["status"]=="Approved"),key=lambda r:r["approved"])
             if not approved:
                 return
             row=approved[0]
+            retained=folder/("report-"+row["id"]+".json")
+            if retained.exists() or retained.is_symlink():
+                _save(folder,dc.transition(row,"Retained prior report",now,status="Interrupted",archived=now,
+                    revision=row["revision"]+1,detail="Prior report retained without a confirmed terminal state; no automatic retry"))
+                return
             if now-row["approved"]>TTL:
-                _save(folder,dict(row,status="Expired approval",archived=now))
+                _save(folder,dc.transition(row,"Approval expired",now,status="Expired approval",archived=now,revision=row["revision"]+1))
                 return
             if not live(base,session):
                 return
-            row.update(status="Running",started=now)
+            dc.transition(row,"Worker consumed approval",now,status="Running",started=now,revision=row["revision"]+1)
             _save(folder,row)
         try:
             if not live(base,session):
@@ -362,7 +569,7 @@ def work(base,session,now=None):
         with w.exclusive(base,"deep-dive-state",wait=True):
             if result.get("has_report"):
                 _save_json(folder,"report-"+row["id"]+".json",dict(report=answer))
-            _save(folder,dict(row,**result,archived=time.time(),elapsed=max(0,time.time()-now)))
+            _save(folder,dc.transition(row,"Worker finished",time.time(),**result,archived=time.time(),revision=row["revision"]+1,elapsed=max(0,time.time()-now)))
 
 
 def main(session):

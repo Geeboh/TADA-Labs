@@ -122,7 +122,7 @@ def _topic(lab, question):
                 families=set(), example=None, sweep=0)
 
 
-def _report(db):
+def _report(db, tracked_questions=()):
     bins, interval = _bins(db)
     specs = workspace.portfolio(db)
     states = {lab: dict(enabled=bool(enabled), paused=bool(paused), blocked=bool(blocked))
@@ -262,6 +262,9 @@ def _report(db):
     return dict(totals=totals, labs=labs, directions=directions, interval=interval, series=series,
                 links=sorted(links.values(), key=lambda x: (-x["sent"], x["source"], x["target"])),
                 topics=sorted(topics.values(), key=lambda x: (-x["done"], x["lab"], x["question"]))[:64],
+                decision_questions=sorted(tracked_questions),
+                decision_topics=sorted((t for t in topics.values() if t["question"] in tracked_questions),
+                                       key=lambda t: (t["question"], t["lab"])),
                 lineage=list(reversed(lineage)), terminal=list(reversed(terminal)),
                 methods=_methods(db, admitted), notes=[
                     "Ideas use completed root trials as a proxy. Original idea creation dates were not recorded.",
@@ -275,10 +278,10 @@ def _report(db):
                 ])
 
 
-def report(db):
+def report(db, *, tracked_questions=()):
     """One consistent snapshot, also inside an existing read-only transaction."""
     db.execute("SAVEPOINT institutional_history")
     try:
-        return _report(db)
+        return _report(db, frozenset(tracked_questions))
     finally:
         db.execute("RELEASE institutional_history")

@@ -202,6 +202,12 @@ with w.exclusive(base,"deep-dive-worker") as lock:
                 conn.close()
         code,page=request("/athena")
         self.assertEqual(code,200)
+        self.assertIn(b"Research Decision Centre",page)
+        code,raw=request("/api/deep-dives/"+self.item["id"]+"/decision")
+        self.assertEqual(code,200)
+        proposal=json.loads(raw)
+        self.assertEqual(proposal["briefing"]["technical"]["scope"],self.item["scope"])
+        self.assertEqual(proposal["history"][0]["action"],"Proposal created")
         token=re.search(rb'"X-Athena":"([0-9a-f]{64})"',page)[1].decode()
         body=json.dumps(dict(id=self.item["id"],revision=self.item["revision"],action="approve",
                              mode="auto",settings=self.item["settings"]))
