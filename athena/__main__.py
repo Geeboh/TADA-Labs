@@ -27,7 +27,7 @@ def cli():
     diagnostics.add_argument("--seconds", type=int, choices=range(121), default=30, metavar="0-120",
                              help="sample every five seconds for this long, or 0 for a snapshot")
     storage=subs.add_parser("storage",help="inspect or transfer the stopped ledger authority")
-    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts","indexes","profile"])
+    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts","indexes","profile","archive-convert","archive-audit"])
     storage.add_argument("--sample",type=int,choices=range(1,4097),default=None,metavar="1-4096",
                          help="profile only: maximum completed trial rows (default 512)")
     storage.add_argument("--backup-confirmed",action="store_true")
@@ -99,7 +99,7 @@ def cli():
         p.error("--without-status-projection requires storage indexes")
     if args.command=="storage" and args.sample is not None and args.action!="profile":
         p.error("--sample requires storage profile")
-    if args.command=="storage" and args.action=="profile" and (args.start or args.backup_confirmed):
+    if args.command=="storage" and args.action in ("profile","archive-audit","archive-convert") and (args.start or args.backup_confirmed):
         p.error("storage profile is read-only")
     return args
 
@@ -262,6 +262,26 @@ def main():
     base = workspace.home()
     if cmd=="storage":
         from . import backend, operational_storage
+        if args.action=="archive-convert":
+            from . import evidence_conversion
+            workspace.guard(workspace.ROOT)
+            show(evidence_conversion.convert(base))
+            return
+        if args.action=="archive-audit":
+            from . import evidence_conversion
+            if backend.name(base)!="postgresql":
+                raise ValueError("Offline archive requires PostgreSQL authority")
+            workspace.guard(workspace.ROOT)
+            with closing(ledger.connect(base,read_only=True,statement_timeout=120)) as db:
+                db.execute("BEGIN")
+                epoch=evidence_conversion.generation(db)
+                if not epoch:
+                    raise ValueError("No offline evidence archive")
+                with evidence_conversion.archive(base,db,epoch) as archive:
+                    if not archive.sealed():
+                        raise ValueError("Incomplete offline evidence archive")
+                    show({"archive_entries_verified":archive.audit()})
+            return
         if args.action=="profile":
             from . import evidence_profile
             show(evidence_profile.profile(base,args.sample or 512))

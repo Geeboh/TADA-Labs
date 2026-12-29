@@ -370,6 +370,11 @@ def verify(base, db, *, full=False, cached=True):
         db.execute("BEGIN")
     if not (hasattr(db, "stream") and cached and getattr(db,"read_only",False) and getattr(db,"_snapshot",False)):
         return _check(db, None, full=True)
+    if not full and hasattr(db,"raw"):
+        from . import evidence_conversion
+        result=evidence_conversion.qualify(base,db)
+        if result is not None:
+            return result
     # Failure to open a private cache cannot authorize any record. Retain
     # ordinary full verification instead; do not repair/delete unsafe files.
     with closing_cache(base, db) as cache:

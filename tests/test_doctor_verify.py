@@ -176,3 +176,75 @@ class NativeDoctor(unittest.TestCase):
             writer.execute("UPDATE receipt_objects SET record=? WHERE key=?",(self.receipt(0)[2],self.receipt(0)[0]))
         (self.base/"doctor-proofs-v1").chmod(0o755)
         self.assertEqual(self.verify(),(2,2,0))
+
+    def test_offline_conversion_resume_and_incremental_qualification(self):
+        from athena import evidence_conversion as a
+        self.seed(130)
+        import psycopg
+        def clean_aux():
+            with psycopg.connect(self.dsn) as db:
+                db.execute("DROP SCHEMA IF EXISTS "+a.aux(self.schema)+" CASCADE")
+        self.addCleanup(clean_aux)
+        original=a.Archive.save
+        calls=0
+        def interrupted(archive,*args):
+            nonlocal calls
+            calls+=1
+            if calls==66:
+                raise RuntimeError("conversion interrupted")
+            return original(archive,*args)
+        with patch.object(a.Archive,"save",interrupted):
+            with self.assertRaisesRegex(RuntimeError,"conversion interrupted"):
+                a.convert(self.base)
+        with self.assertRaisesRegex(ValueError,"conversion incomplete"):
+            self.verify()
+        with closing(sqlite3.connect(self.base/"evidence-conversion-v1"/"archive.db")) as cache:
+            key,data=cache.execute("SELECT digest,data FROM objects LIMIT 1").fetchone()
+            with cache:
+                cache.execute("UPDATE objects SET data=X'00' WHERE digest=?",(key,))
+            with self.assertRaises((ValueError,__import__("zlib").error)):
+                a.convert(self.base)
+            with cache:
+                cache.execute("UPDATE objects SET data=? WHERE digest=?",(data,key))
+        result=a.convert(self.base)
+        self.assertEqual(result["evidence"],130)
+        self.assertEqual(result["receipts"],130)
+        self.assertGreaterEqual(result["resumed_proofs"],64)
+        with patch.object(a.Archive,"save",side_effect=AssertionError("historical payload fetched")):
+            self.assertEqual(self.verify(),(130,130,260))
+        with closing(ledger.connect(self.base,read_only=True)) as db:
+            db.execute("BEGIN")
+            with a.archive(self.base,db,a.generation(db)) as archive:
+                self.assertEqual(archive.audit(),260)
+        # Change only actual source bytes, retaining the claimed digest.
+        with closing(ledger.connect(self.base)) as db,db:
+            db.execute("UPDATE trials SET result='{}' WHERE id='verify-0'")
+        with self.assertRaises(ValueError):
+            self.verify()
+        data={"lab":"LAB-001","case":90000000,"values":list(range(256))}
+        with closing(ledger.connect(self.base)) as db,db:
+            db.execute("UPDATE trials SET result=? WHERE id='verify-0'",(research.dump(data),))
+        self.assertEqual(self.verify(),(130,130,259))
+        self.assertEqual(self.verify(),(130,130,260))
+        # Receipt acknowledgement is always verified, separately from proof reuse.
+        with closing(ledger.connect(self.base)) as db,db:
+            db.execute("UPDATE projected_receipts SET sha256='bad' WHERE key=?",(self.receipt(0)[0],))
+        with self.assertRaisesRegex(ValueError,"acknowledgement"):
+            self.verify()
+        with closing(ledger.connect(self.base)) as db,db:
+            db.execute("UPDATE projected_receipts SET sha256=? WHERE key=?",(self.receipt(0)[1],self.receipt(0)[0]))
+        self.assertEqual(self.verify(full=True),(130,130,0))
+        with psycopg.connect(self.dsn) as raw:
+            with self.assertRaises(psycopg.Error),raw.transaction():
+                raw.execute("DELETE FROM "+a.aux(self.schema)+".versions")
+        with closing(ledger.connect(self.base,read_only=True)) as db:
+            db.execute("BEGIN")
+            with a.archive(self.base,db,a.generation(db)) as archive:
+                with archive.db:
+                    archive.db.execute("UPDATE objects SET data=X'00' WHERE digest=(SELECT object FROM entries LIMIT 1)")
+                with self.assertRaises((ValueError,__import__("zlib").error)):
+                    archive.audit()
+                with archive.db:
+                    archive.db.execute("DELETE FROM entries WHERE sequence=(SELECT min(sequence) FROM entries)")
+                with self.assertRaisesRegex(ValueError,"inventory"):
+                    archive.audit()
