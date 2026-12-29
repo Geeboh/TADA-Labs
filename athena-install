@@ -3,10 +3,12 @@
 import argparse
 import fcntl
 import http.client
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import selectors
 import signal
 import socket
@@ -28,6 +30,7 @@ STARTUP_STOP_TIMEOUT = 10
 DRAIN_PROGRESS_SECONDS = 5
 FOREGROUND_DRAIN_TIMEOUT = 90
 MANAGED_DRAIN_TIMEOUT = 900
+INSTALLER_HANDOFF = 1
 
 
 def output(root, *args):
@@ -180,6 +183,52 @@ def materialize(root, versions, ref):
         else:
             stage.rename(path)
     return path / "athena-install"
+
+
+def load_installer(path):
+    return runpy.run_path(str(path))
+
+
+def stage_candidate(root, versions, ref, *, explicit_legacy=False):
+    """Bootstrap the selected Git object's standalone installer, not the old one.
+
+    The caller owns guarded fetch, installation/session locks and selection.
+    No moving ref is used after resolving it. An explicit legacy selection
+    stages with this installer's safeguards, rather than weakening them.
+    """
+    sha = git(root, "rev-parse", "--verify", ref + "^{commit}")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("Invalid candidate commit")
+    entry = git(root, "ls-tree", sha, "--", "athena-install")
+    match = re.fullmatch(r"100(?:644|755) blob ([0-9a-f]{40})\tathena-install", entry)
+    if not match:
+        raise ValueError("Unexpected candidate installer entry")
+    oid = match[1].encode("ascii")
+    batch = subprocess.run(["git","cat-file","--batch"],cwd=root,env=ENV,check=True,
+                           input=oid+b"\n",stdout=subprocess.PIPE).stdout
+    header, sep, payload = batch.partition(b"\n")
+    if (not sep or not payload.endswith(b"\n") or
+            header != oid+b" blob "+str(len(payload)-1).encode("ascii")):
+        raise ValueError("Incomplete candidate installer blob")
+    source = payload[:-1]
+    if hashlib.sha1(b"blob "+str(len(source)).encode("ascii")+b"\0"+source).hexdigest() != match[1]:
+        raise ValueError("Candidate installer blob differs from Git")
+    with tempfile.TemporaryDirectory(dir=versions) as scratch:
+        bootstrap = Path(scratch)/"athena-install"
+        bootstrap.write_bytes(source)
+        app = load_installer(bootstrap)
+        if app.get("INSTALLER_HANDOFF") != INSTALLER_HANDOFF:
+            if not explicit_legacy:
+                raise ValueError("Candidate lacks the installer handoff contract; explicit offline revision selection required")
+            target = materialize(root, versions, sha)
+            return target, None
+        print(f"ATHENA · Using candidate installer {sha[:12]}",flush=True)
+        target = app["materialize"](root, versions, sha)
+    expected = versions/sha/"athena-install"
+    if (target != expected or target.parent.is_symlink() or target.is_symlink()
+            or not target.is_file() or target.read_bytes() != source):
+        raise ValueError("Materialized candidate installer differs from Git")
+    return target, load_installer(target)
 
 
 def compatible(state, target):
@@ -542,7 +591,7 @@ def running_dashboard(state):
             return True
 
 
-def require_drained_journal(state):
+def require_drained_journal(state, *, authority_version=None):
     """An exact-runtime receipt must not be orphaned by activation/rollback."""
     root = state / "result-journal-v1"
     if root.is_symlink() or (root.exists() and any(root.glob("*/*.json"))):
@@ -562,27 +611,33 @@ with closing(ledger.connect(Path(sys.argv[1]),read_only=True,timeout=.2,statemen
     db.execute("BEGIN")
     storage_transition.assert_receipts_drained(db)
 """
+        # A fresh bootstrap can run from stdin, a stale checkout or /tmp.
+        # Always use the pinned installed authority runtime when supplied.
+        version = HERE if authority_version is None else authority_version
         try:
-            subprocess.run([runtime_python(state,HERE),"-B","-S","-c",check,str(state)],
-                           cwd=HERE,check=True,timeout=20,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+            subprocess.run([runtime_python(state,version),"-B","-S","-c",check,str(state)],
+                           cwd=version,check=True,timeout=20,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         except (OSError,subprocess.SubprocessError) as exc:
             raise RuntimeError("Native receipt drain could not be verified; restart the pinned current runtime before switching.") from exc
 
 
-def guarded_switch(state, link, target):
+def guarded_switch(state, link, target, *, authority_version=None):
     """Exclude other director ownership from receipt check through selection."""
     with (state/"director.lock").open("a") as lock:
         try:
             fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise RuntimeError("Director still active; drain the pinned runtime before switching releases") from exc
-        require_drained_journal(state)
+        require_drained_journal(state,authority_version=authority_version)
         switch(link,target)
 
 
 def activate(link, previous, current, target, state, options, mode, address,
-             *, restart_address=None):
+             *, restart_address=None, switch_guard=None, recovery_launch=None):
     """Commit a manual selection only after requested startup succeeds."""
+    # The calling runtime retains its authority boundary and recovery launcher.
+    switch_guard = switch_guard or guarded_switch
+    recovery_launch = recovery_launch or launch
     marker = state / "shutdown"
     disabled = (state / "updates.off").exists()
     stopped = marker.exists()
@@ -592,7 +647,7 @@ def activate(link, previous, current, target, state, options, mode, address,
         if link is not None:
             link.parent.mkdir(parents=True, exist_ok=True)
             if current!=target:
-                guarded_switch(state,link,target)
+                switch_guard(state,link,target)
                 changed=True
             else:
                 switch(link,target)
@@ -606,9 +661,9 @@ def activate(link, previous, current, target, state, options, mode, address,
         try:
             if link is not None and changed:
                 if current:
-                    guarded_switch(state,link,current)
+                    switch_guard(state,link,current)
                 else:
-                    require_drained_journal(state)
+                    require_drained_journal(state,authority_version=target.parent)
                     link.unlink(missing_ok=True)
             if options.auto_update is not None:
                 policy(state, not disabled)
@@ -621,7 +676,7 @@ def activate(link, previous, current, target, state, options, mode, address,
                     print(f"ATHENA · Could not record failed revision: {hold_error}", flush=True)
             if restart_address is not None and current:
                 marker.unlink(missing_ok=True)
-                launch(current.parent, state, restart_address)
+                recovery_launch(current.parent, state, restart_address)
             elif stopped:
                 marker.touch()
             else:
@@ -722,6 +777,7 @@ def main(args):
         mode = options.network or (preference.read_text().strip() if preference.is_file() else "local")
         starting = cmd == "launch" or getattr(options, "start", False)
         target = current
+        candidate_app = None
         if cmd in ("install", "update", "rollback"):
             check(root)
             if cmd == "rollback":
@@ -737,16 +793,24 @@ def main(args):
                     "refs/heads/main:refs/remotes/origin/main "
                     "refs/heads/research/fra-01:refs/remotes/origin/research/fra-01"],
                     cwd=root, env=ENV, check=True)
-            target = materialize(root, versions, ref)
+            if cmd == "rollback":
+                target = materialize(root, versions, ref)
+            else:
+                target, candidate_app = stage_candidate(root, versions, ref, explicit_legacy=bool(options.revision))
             print("ATHENA · Checking compatibility, branch pins and evidence",flush=True)
             compatible(state, target)
-            candidate_doctor(state, target, explicit_legacy=cmd == "rollback" or bool(options.revision))
+            if candidate_app is not None:
+                candidate_app["compatible"](state,target)
+                candidate_app["candidate_doctor"](state,target,explicit_legacy=bool(options.revision))
+            else:
+                candidate_doctor(state, target, explicit_legacy=cmd == "rollback" or bool(options.revision))
         if not target:
             raise ValueError("Install ATHENA first")
         address = None
         restart_address = None
         if starting:
-            address = selected_address(target.parent, mode)
+            select = candidate_app["selected_address"] if candidate_app is not None else selected_address
+            address = select(target.parent, mode)
             # The old running service may use a different network preference
             # from this request. Preserve the actual endpoint across a rollback.
             if current and running_dashboard(state) and not marker.exists():
@@ -758,9 +822,22 @@ def main(args):
                 else:
                     old_mode = preference.read_text().strip() if preference.is_file() else "local"
                     restart_address = selected_address(current.parent, old_mode)
-            drain(state, address)
+            (candidate_app["drain"] if candidate_app is not None else drain)(state, address)
+        # The fetched installer controls candidate startup, but the calling
+        # runtime still guards authority selection and restarts the old service.
+        def select_guarded(state,link,selection):
+            if selection == target and candidate_app is not None:
+                compatible(state,target)
+                candidate_app["compatible"](state,target)
+            guarded_switch(state,link,selection,authority_version=current.parent if current else target.parent)
+        if candidate_app is not None:
+            candidate_app["activate"](LINK, previous, current, target, state, options, mode, address,
+                                      restart_address=restart_address, switch_guard=select_guarded,
+                                      recovery_launch=launch)
+            return
         activate(None if cmd == "launch" else LINK, previous, current, target,
-                 state, options, mode, address, restart_address=restart_address)
+                 state, options, mode, address, restart_address=restart_address,
+                 switch_guard=select_guarded)
 
 
 if __name__ == "__main__":

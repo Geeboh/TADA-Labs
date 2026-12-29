@@ -38,6 +38,7 @@ class MaintenanceTests(unittest.TestCase):
         self.app = runpy.run_path(str(Path(__file__).resolve().parents[1] / "athena-install"))
         self.app.update(LINK=self.link, materialize=Mock(return_value=self.target), drain=Mock(side_effect=lambda *a,**kw:director_lock.close()),
                         selected_address=Mock(return_value=IP), launch=Mock())
+        self.app["stage_candidate"]=Mock(return_value=(self.target,self.app))
         self.enterContext(patch.object(m.w, "ROOT", self.current.parent))
         self.enterContext(patch.object(m.runpy, "run_path", return_value=self.app))
         self.git = self.enterContext(patch.object(m.w, "git", return_value=NEW))
@@ -57,10 +58,24 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual((self.versions / "previous").resolve(), self.current)
         self.assertEqual(m.status(self.base)["result"], "Installed and resumed")
 
+    def test_forward_handoff_uses_candidate_lifecycle_not_old_installer(self):
+        candidate=dict(self.app,compatible=Mock(),candidate_doctor=Mock(),
+                       selected_address=Mock(return_value=IP),drain=self.app["drain"],launch=Mock())
+        self.app["stage_candidate"].return_value=(self.target,candidate)
+        self.app["materialize"].side_effect=AssertionError("obsolete staging")
+        self.app["candidate_doctor"]=Mock(side_effect=AssertionError("obsolete doctor"))
+        self.app["selected_address"].side_effect=AssertionError("obsolete address selection")
+        self.app["launch"].side_effect=AssertionError("obsolete launch")
+        m.upgrade(self.base,self.session)
+        self.app["stage_candidate"].assert_called_once_with(self.base.parent.parent,self.versions,NEW)
+        candidate["candidate_doctor"].assert_called_once_with(self.base,self.target)
+        candidate["launch"].assert_called_once_with(self.target.parent,self.base,IP,supervised=True)
+        self.assertEqual(self.link.resolve(),self.target)
+
     def test_previous_guard_blocks_permissive_legacy_candidate(self):
         candidate=dict(self.app,compatible=Mock())
         self.app["compatible"]=Mock(side_effect=ValueError("native backend incompatible"))
-        with patch.object(m.runpy,"run_path",side_effect=[self.app,candidate]):
+        with patch.dict(self.app,{"stage_candidate":Mock(return_value=(self.target,candidate))}):
             with self.assertRaisesRegex(ValueError,"native backend incompatible"):
                 m.upgrade(self.base,self.session)
         candidate["compatible"].assert_not_called()
@@ -91,7 +106,7 @@ class MaintenanceTests(unittest.TestCase):
     def test_nothing_to_install_and_head_changed_during_staging(self):
         self.candidate.return_value = None
         m.upgrade(self.base, self.session)
-        self.app["materialize"].assert_not_called()
+        self.app["stage_candidate"].assert_not_called()
         self.candidate.return_value = NEW
         self.git.return_value = "c" * 40
         m.upgrade(self.base, self.session)
@@ -110,7 +125,7 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(self.link.resolve(), self.current)
 
     def test_failure_to_qualify_cannot_stop_current_version(self):
-        for action in (self.app["materialize"], self.doctor):
+        for action in (self.app["stage_candidate"], self.doctor):
             action.side_effect = subprocess.CalledProcessError(1, ["check"])
             with self.assertRaises(subprocess.CalledProcessError):
                 m.upgrade(self.base, self.session)

@@ -110,3 +110,38 @@ on an ACL-bearing environment root. The storage CI job requires POSIX
 ACL support; it cannot silently skip the inherited-ACL regression.
 Host filesystem-specific behavior remains subject to actual host
 qualification. No host ACLs or research were modified remotely.
+
+
+## Forward installer handoff (protocol 1)
+
+A pre-handoff manual launcher could terminate a progressing native Doctor
+after 600 seconds even when the selected release had already replaced that
+deadline with a progress watchdog. The managed updater had already delegated
+Doctor/startup but still staged and qualified using the installed installer.
+
+The forward-update transport now resolves one full fetched commit, checks
+the standalone installer Git blob framing and digest, loads it in a private
+temporary directory and delegates materialization to that installer. The
+materialized installer must match the selected Git bytes. Protocol 1 is a
+stable standalone bootstrap interface: preserve `INSTALLER_HANDOFF = 1`,
+`materialize(root, versions, sha)` with explicit paths (no reliance on
+bootstrap siblings), and the returned staged installer lifecycle functions.
+The candidate owns qualification, Doctor and candidate launch policies;
+manual activation receives the calling runtime's guarded selection and
+recovery callbacks. A fresh bootstrap runs the native receipt-drain check
+from the pinned installed authority (or the verified candidate on first
+installation), not from the possibly stale checkout or temporary installer
+location. The automatic supervisor retains its session/CI/pin
+eligibility and existing failure quarantine. Older explicit pins and
+rollback keep the calling installer's compatibility boundary. Unpinned
+forward updates without the contract fail closed rather than silently
+reverting to obsolete limits.
+
+Regression fixtures distinguish candidate and installed staging, Doctor,
+drain, activation and launch functions; exercise a separately loaded Git
+blob; reject a modified installer before execution and missing handoff
+contracts; and retain failed startup recovery, pending receipt, active
+director, opt-out and changed-head tests. The hosted/fixture qualification
+does not establish performance on the live 105,800-trial authority. A
+one-time fresh official bootstrap is required for a launcher that predates
+this protocol and cannot finish its own upgrade.
