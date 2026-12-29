@@ -58,6 +58,11 @@ class Research(ExitStack):
         self.native_projector = None
         self.maintenance_pool = None
         self.refill_task = None
+        self.refill_seconds = 0.0
+        self.refill_added = 0
+        self.refill_turns = 0
+        self.reservoir_queued = None
+        self.reservoir_watermark = 0
         self.history_task = None
         self.next_history = 0
         self.publication_active = False
@@ -192,7 +197,10 @@ class Research(ExitStack):
                           pinned=sorted(k for k,v in self.pins.items() if v),
                           timing_credit_seconds=round(self.throughput.credit,1),
                           idle_with_eligible_seconds=round(now-self.low_since,1) if low else 0,
-                          hold=hold, storage_timing_deferred=self.storage_deferred)
+                          hold=hold, storage_timing_deferred=self.storage_deferred,
+                          reservoir_queued=self.reservoir_queued,reservoir_watermark=self.reservoir_watermark,
+                          refill_seconds=round(self.refill_seconds,3),refill_added=self.refill_added,
+                          refill_active=self.refill_task is not None,history_active=self.history_task is not None)
             unexplained = low and not hold and self.resource_slots is not None and self.resource_slots >= cfg["slots"]-nontechnical
             self.unexplained_since = (self.unexplained_since if self.unexplained_since is not None else now) if unexplained else None
             if cfg["mode"]!="running":
@@ -277,11 +285,36 @@ class Research(ExitStack):
         self.storage_deferred = False
         return True
 
-    def refill(self,slots,pins):
+    def refill(self,slots,pins,watermark=None):
         from . import ledger
+        began=time.monotonic()
         with closing(ledger.connect(self.base,timeout=.15)) as db:
             db.admission_seconds=.15
-            discovery_frontier.refill(db,slots,pins,history=False)
+            added=discovery_frontier.refill(db,slots,pins,history=False,
+                    watermark=watermark,chunk=2*slots)
+        return added or 0,time.monotonic()-began
+
+    def collect_refill(self):
+        if self.refill_task is not None and self.refill_task.done():
+            task,self.refill_task=self.refill_task,None
+            try:
+                added,elapsed=task.result()
+                self.refill_added=added
+                self.refill_turns+=1
+                # A decaying high-water estimate prevents a single fast batch
+                # from immediately erasing observed slow replenishment.
+                self.refill_seconds=max(elapsed,.8*self.refill_seconds)
+            except Exception as exc:
+                self.refill_turns+=1
+                self.refill_added=0
+                resilience.diagnostic(self.base,"Discovery reservoir",exc)
+
+    def reservoir_threshold(self,slots):
+        rate=max(0,self.tuning.get("projection_per_min",0))
+        predicted=int(rate/60*(10+self.refill_seconds))
+        # Leave room below the throughput-sensitive target for a useful slice.
+        target=min(8*slots,max(4*slots,int(rate)+slots))
+        return min(target-slots,max(2*slots,slots+predicted))
 
     def learn_history(self, learning_budget=16):
         from . import ledger
@@ -292,12 +325,7 @@ class Research(ExitStack):
         knowledge_learning.step(self.base,learning_budget)
 
     def history_tick(self,pool,mode,running,slots=64,debt=0):
-        if self.refill_task is not None and self.refill_task.done():
-            task,self.refill_task=self.refill_task,None
-            try:
-                task.result()
-            except Exception as exc:
-                resilience.diagnostic(self.base,"Discovery reservoir",exc)
+        self.collect_refill()
         if self.history_task is not None and self.history_task.done():
             task,self.history_task=self.history_task,None
             try:
@@ -306,12 +334,15 @@ class Research(ExitStack):
                 resilience.diagnostic(self.base,"Historical scientific learning",exc)
         if (mode!="running" or self.history_task is not None or self.refill_task is not None
                 or self.review_drain or any(j.get("kind") in ("storage","memory") for j in running.values())
+                or (self.reservoir_queued is not None and self.reservoir_queued<self.reservoir_watermark
+                    and self.refill_turns<4 and (self.refill_turns==0 or self.refill_added>0))
                 or time.monotonic()<self.next_history):
             return
         # Historical work uses its own executor; keep the bounded pacing to
         # avoid contention with the transactional scientific writer.
         self.next_history=time.monotonic()+5*(1+max(self.tuning.get("level",0),min(4,debt//max(1,slots))))
         from . import knowledge_learning
+        self.refill_turns=0
         self.history_task=pool.submit(self.learn_history,knowledge_learning.budget(slots,sum(j.get("cost",1) for j in running.values()),debt))
 
     @instrument.measured("Research admission")
@@ -356,12 +387,9 @@ class Research(ExitStack):
         # Avoid a write transaction just to discover a healthy reservoir.
         # The refill itself rechecks its threshold and the current control mode.
         queued_phase = queue.eligible_count(db,pins)
-        if self.refill_task is not None and self.refill_task.done():
-            task,self.refill_task=self.refill_task,None
-            try:
-                task.result()
-            except Exception as exc:
-                resilience.diagnostic(self.base,"Discovery reservoir",exc)
+        self.reservoir_queued=queued_phase
+        self.reservoir_watermark=self.reservoir_threshold(slots)
+        self.collect_refill()
         if queued_phase < 2*slots and self.maintenance_pool is None:
             discovery_frontier.refill(db,slots,pins,history=False)
         pending = dict(db.execute("""SELECT kind,count(*) FROM research_jobs WHERE
@@ -372,9 +400,9 @@ class Research(ExitStack):
         timing_waiting=bool(self.maintenance_pool is not None and (pending.get("memory") or (pending.get("storage") and
             (not self.storage_deferred or self._storage_ready(db,now)))))
         timing_due=timing_waiting and self.throughput.timing_due(self.admitted,self.WAVE,bool(queued_phase))
-        if (queued_phase<(slots if self.tuning.get("level") else 2*slots) and self.maintenance_pool is not None
+        if (queued_phase<self.reservoir_watermark and self.maintenance_pool is not None
                 and self.refill_task is None and self.history_task is None and not timing_due):
-            self.refill_task=self.maintenance_pool.submit(self.refill,slots,pins)
+            self.refill_task=self.maintenance_pool.submit(self.refill,slots,pins,self.reservoir_watermark)
         if not pending:
             self.review_drain=False
             if self.refill_task is not None:

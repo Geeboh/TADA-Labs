@@ -75,7 +75,18 @@ class PostgreSQLTuning(unittest.TestCase):
         self.assertEqual(result["database_counters"]["reset_epoch"],10)
         self.assertTrue(result["cluster_wal_counters_unavailable"])
         self.assertNotIn("private",json.dumps(result))
-        self.assertEqual(raw.execute.call_count,5)
+        self.assertEqual(raw.execute.call_count,7)
+
+    def test_index_counters_are_numeric_and_allowlisted(self):
+        from athena.pg_indexes import INDEXES
+        raw=Mock()
+        name=INDEXES[0][0]
+        raw.execute.return_value=[(name,12,20,8,2,3),("private",1,2,3,4,5),(INDEXES[1][0],-1,None,"private",0,1)]
+        result=pg_tuning._index_activity(raw)
+        self.assertEqual(result[name],{"idx_scan":12,"idx_tup_read":20,"idx_tup_fetch":8,
+                                       "idx_blks_read":2,"idx_blks_hit":3})
+        self.assertEqual(result[INDEXES[1][0]],{"idx_blks_read":0,"idx_blks_hit":1})
+        self.assertNotIn("private",json.dumps(result))
 
     @unittest.skipUnless(os.environ.get("ATHENA_TEST_POSTGRES_DSN"),"dedicated PostgreSQL fixture required")
     def test_native_preview_and_scoped_counters(self):
@@ -92,11 +103,14 @@ class PostgreSQLTuning(unittest.TestCase):
             with psycopg.connect(dsn,autocommit=True) as raw:
                 raw.execute("SET statement_timeout='2s'")
                 raw.execute("SET default_transaction_read_only=on")
+                raw.execute("SET search_path TO "+schema+",pg_catalog")
                 result=pg_tuning.sample(raw)
                 self.assertIsInstance(result["settings"]["fsync"],bool)
                 self.assertIn("synchronous_commit",result["settings"])
                 self.assertIn("xact_commit",result["database_counters"])
                 self.assertIn("wal_records",result["cluster_wal_counters"])
+                self.assertIn("athena_perf_queue_fifo",result["performance_index_counters"])
+                self.assertIn("research_jobs",result["table_io_counters"])
                 self.assertNotIn(dsn,json.dumps(result))
         finally:
             with psycopg.connect(dsn,autocommit=True) as raw:

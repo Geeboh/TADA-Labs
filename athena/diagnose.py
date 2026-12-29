@@ -11,7 +11,7 @@ import time
 
 from . import backend, drain, environment, ledger, workspace
 
-_LANES = ("study", "study-1", "study-2", "study-3", "trial", "special", "review-0", "review-1", "analysis", "inbox")
+_LANES = ("study", "study-1", "study-2", "study-3", "trial", "special", "review-0", "review-1", "analysis", "analysis-1", "inbox")
 _STAGES = (
     "executor queue", "connection", "verify session", "awaiting director",
     "Check journal segments", "Read receipt acknowledgments", "Verify journal evidence",
@@ -42,6 +42,7 @@ _FIELDS = (
     "backlog_capacity", "sample_interval_seconds", "phase_eligible", "resource_slots", "review_slots",
     "nontechnical_slots", "idle_with_eligible_seconds", "projection_batch_limit", "storage_timing_deferred",
     "unexplained_seconds", "primary_claim_slots", "primary_claim_limit", "durable_admission_headroom", "split_budget",
+    "reservoir_queued", "reservoir_watermark", "refill_seconds", "refill_added", "refill_active", "history_active",
 )
 
 

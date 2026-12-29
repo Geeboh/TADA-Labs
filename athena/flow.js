@@ -361,14 +361,14 @@ const researchCycle = (() => {
     const unavailable=e.unknown?"Execution sample unavailable":!s.active?"Director inactive":"Not observed";
     const f=(k,v)=>Number.isFinite(v)?num(v)+" "+k:"— "+k;
     const native=inbox?"Direct PostgreSQL":s.backend==="postgresql"?"PostgreSQL / journal":"Journal / SQLite";
-    const writers=Object.entries(sample.projection_lanes||{}).filter(([k,v])=>k!=="analysis"&&v.active).length;
+    const writers=Object.entries(sample.projection_lanes||{}).filter(([k,v])=>!k.startsWith("analysis")&&v.active).length;
     const stages=[
       ["intake","Receipt intake",inbox?f("in native inbox",inbox.pending):e.fresh?f("in intake",e.workers.filter(w=>w.stage==="receipt intake").length):"—",
        rate("durable")+" research handoffs",native+" · "+(inbox?f("fallbacks (run)",inbox.fallback)+" · "+f("failed",inbox.failed)+" · "+inbox.stage:unavailable)+" · "+rate("verification_durable")+" review receipts"+timed,inbox?.retrying?gold:cyan],
       ["projection","Result projection",f("receipts",sample.projection_receipts),rate("projected")+" research receipt acks",
        age("oldest_commit_wait_seconds")+" · "+(e.fresh?writers+" native writers active":unavailable)+" · includes replay acknowledgements"+timed,sample.projection_receipts>0?gold:cyan],
       ["derivation","Scientific derivation",f("awaiting",sample.analysis_receipts),rate("derived")+" deferred completed",
-       age("oldest_analysis_wait_seconds")+" · Deferred derivations, separate from review or historical learning"+timed,sample.analysis_receipts>0?gold:mint],
+       age("oldest_analysis_wait_seconds")+" · "+(e.fresh?Object.entries(sample.projection_lanes||{}).filter(([k,v])=>k.startsWith("analysis")&&v.active).length+" active derivation writers":unavailable)+" · Deferred derivations, separate from review or historical learning"+timed,sample.analysis_receipts>0?gold:mint],
       ["review","Trial verification",f("queued",review.queued),f("escalated",review.escalated),
        f("technically verified",review.verified)+" · "+rate("review_projected")+" review receipt acks · "+(review.blocking_reason||"")+" · Escalations require judgement; verification is not acceptance",gold],
       ["results","Recorded results",f("trials",t.done-(r.done||0)),f("studies (build)",r.done),

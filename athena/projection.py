@@ -8,6 +8,27 @@ import threading
 
 ANALYSIS_MAX=16
 
+def is_analysis(name):
+    return name in ("analysis","analysis-1")
+
+def independent_tail(first,remaining):
+    """Only a contiguous, proven-disjoint tail can run beside the FIFO head."""
+    keys=set()
+    for _,entry in first:
+        footprint=getattr(entry,"learning_keys",None)
+        if not footprint or getattr(entry,"record",None) is None:
+            return []
+        keys.update(footprint)
+    tail=[]
+    for item in remaining:
+        entry=item[1]
+        footprint=getattr(entry,"learning_keys",None)
+        if not footprint or getattr(entry,"record",None) is None or keys.intersection(footprint):
+            break
+        tail.append(item)
+    return tail
+
+
 from . import execution, frontier, ledger, meta, resilience, result_journal, instrument, flow_events
 
 
@@ -74,6 +95,8 @@ class Native:
         self.next_warning={}
         self.slow_limit={}
         self.study_lanes=4
+        self.analysis_lanes=2
+        self.analysis_cooldown=0
         self.cooling={}
         self.reuse=False
 
@@ -149,6 +172,8 @@ class Native:
                 self.last_conflict[name]=_sqlstate(exc)
                 budget.observe(now-began,0)
                 self.retry[name]=now+.1
+                if is_analysis(name):
+                    self.analysis_cooldown=now+10
                 if name.startswith("study"):
                     self.cooling.update({execution.identity(job):self.retry[name] for job,_ in batch})
                 if now>=self.last_fault.get(name,0):
@@ -162,7 +187,7 @@ class Native:
             # Shrinking a sync-dominated batch to singletons would multiply
             # durability barriers. Adjust concurrency instead on this path.
             sync_ms=sum(v for k,v in sample["stage_ms"].items() if k.startswith(("Sync ","Link and sync")))
-            if name=="analysis" and elapsed>.5 and sync_ms<elapsed*500:
+            if is_analysis(name) and elapsed>.5 and sync_ms<elapsed*500:
                 # Aim for bounded subsecond writer turns; larger batches
                 # amortise repeated receipt and catalog checks when healthy.
                 self.slow_limit[name]=max(1,int(len(batch)*.4/elapsed))
@@ -171,12 +196,12 @@ class Native:
             elif elapsed<.5 and name in self.slow_limit:
                 self.slow_limit[name]=min(32,2*self.slow_limit[name])
             self.completed[name]=self.completed.get(name,0)+len(batch)
-            backlog=(len(self.window.analysis) if name=="analysis" else
+            backlog=(len(self.window.analysis) if is_analysis(name) else
                      sum(lane(job)==name.split("-")[0] if name.startswith("study") else lane(job)==name
                          for job,_ in self.window.pending.values()))
             budget.observe(elapsed,len(batch),backlog)
             for job,entry in batch:
-                if name=="analysis":
+                if is_analysis(name):
                     del self.window.analysis[execution.identity(job)]
                     flow_events.tally(self.base,"derived")
                 else:
@@ -187,19 +212,19 @@ class Native:
                     self.committed(job)
         groups={}
         occupied={execution.identity(job) for name,(_,items,_) in self.tasks.items()
-                  if name!="analysis" for job,_ in items}
+                  if not is_analysis(name) for job,_ in items}
         self.cooling={k:v for k,v in self.cooling.items() if now<v}
         occupied.update(self.cooling)
         for job,entry in self.window.batch(len(self.window.pending)):
             if execution.identity(job) not in occupied:
                 groups.setdefault(lane(job),[]).append((job,entry))
         # Independent, row-locked primary study receipts may use idle
-        # projector threads. Leave the shared scientific writer serial.
+        # projector threads. Scientific work has its own bounded pool.
         # Schedule other lanes first so one busy study queue cannot monopolise
         # every turn. Never resubmit an in-flight receipt, even after SQL commit.
         studies=groups.pop("study",[])
         if studies:
-            active=sum(name!="analysis" for name in self.tasks)
+            active=sum(not is_analysis(name) for name in self.tasks)
             ready=sum(name not in self.tasks and now>=self.retry.get(name,0) for name in groups)
             remaining=max(0,self.study_lanes-sum(k.startswith("study") for k in self.tasks))
             available=min(remaining,max(1,4-active-ready))
@@ -210,15 +235,16 @@ class Native:
                 width=(len(studies)+count-1)//count
                 for i,name in enumerate(names[:count]):
                     groups[name]=studies[i*width:(i+1)*width]
-        # Only one scientific derivation writer: shared scientific state is
-        # deliberately not sharded and must remain transactionally consistent.
-        if self.window.analysis:
+        # A homogeneous, verified-disjoint native tail may share the head's
+        # turn. No new analysis turn starts until both prior futures resolve.
+        if self.window.analysis and not any(is_analysis(k) for k in self.tasks):
             groups["analysis"]=sorted(self.window.analysis.values(),key=lambda item:item[1].finished)
-        for name,items in groups.items():
+        scheduled=list(groups.items())
+        for name,items in scheduled:
             if name in self.tasks or now<self.retry.get(name,0):
                 continue
             budget=self.budgets.setdefault(name,meta.ProjectionBudget())
-            size=min(budget.select(len(items)),self.slow_limit.get(name,32),ANALYSIS_MAX if name=="analysis" else 32)
+            size=min(budget.select(len(items)),self.slow_limit.get(name,32),ANALYSIS_MAX if is_analysis(name) else 32)
             batch=[]
             payload=0
             for item in items[:size]:
@@ -227,16 +253,20 @@ class Native:
                     break
                 batch.append(item)
                 payload+=amount
-            pool=analysis if name=="analysis" else primary
+            if name=="analysis" and self.analysis_lanes>1 and now>=self.analysis_cooldown:
+                tail=independent_tail(batch,items[len(batch):])
+                if len(tail)>=4:
+                    scheduled.append(("analysis-1",tail))
+            pool=analysis if is_analysis(name) else primary
             trace=self.traces[name]=BatchTrace(time.monotonic())
-            self.tasks[name]=(pool.submit(_traced,trace,self.work,batch,name!="analysis"),batch,trace.started)
+            self.tasks[name]=(pool.submit(_traced,trace,self.work,batch,not is_analysis(name)),batch,trace.started)
         self.window.inflight=tuple(item for name,(_,batch,_) in self.tasks.items()
-                                   if name!="analysis" for item in batch)
+                                   if not is_analysis(name) for item in batch)
 
     def status(self):
         now=time.monotonic()
         return {name:dict(batch_limit=min(self.slow_limit.get(name,32),budget.limit,
-                                         ANALYSIS_MAX if name=="analysis" else 32),
+                                         ANALYSIS_MAX if is_analysis(name) else 32),
                           active=name in self.tasks,
                           batch=len(self.tasks[name][1]) if name in self.tasks else 0,
                           current=self.traces[name].sample() if name in self.traces else None,
