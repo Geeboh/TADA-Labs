@@ -145,13 +145,18 @@ def _lead_batch(db,proposals):
                    ",".join(["(?,?,?,?,?)"]*len(leads)),[v for row in leads.values() for v in row])
 
 
-def merit_group(p):
-    """Orientation-independent family/objective/representation pair."""
+def merit_pair(p):
     # Matched block sizes permit replication over differing block scales;
     # unequal block sizes retain the exact two burdens as part of the group.
-    a,b=(d.digest(d.semantic(p[k])[1:] if p["a"][0]==p["b"][0]
-                 else d.semantic(p[k])) for k in ("a","b"))
-    return d.digest([PROFILE,p["family"],p["objective"],*sorted((a,b))]), 1 if a<b else -1
+    return tuple(d.digest(d.semantic(p[k])[1:] if p["a"][0]==p["b"][0]
+                          else d.semantic(p[k])) for k in ("a","b"))
+
+
+def merit_group(p, *, pair=None, objective=None):
+    """Orientation-independent family/objective/representation pair."""
+    a,b=merit_pair(p) if pair is None else pair
+    return d.digest([PROFILE,p["family"],p["objective"] if objective is None else objective,
+                     *sorted((a,b))]), 1 if a<b else -1
 
 
 def _merit_values(job,control,candidate):

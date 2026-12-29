@@ -296,6 +296,19 @@ def series(base, seconds=30):
         result["build"]=revision
     if base:
         with suppress(Exception):
+            # Read one bounded saved observer report per export; never launch
+            # analysis or expose arbitrary report text/credentials.
+            path=base/"intelligence.json"
+            if not path.is_symlink() and path.is_file() and path.stat().st_size<=16<<20:
+                saved=json.loads(path.read_text(encoding="ascii"))
+                raw=saved.get("analytics",{})
+                mode=raw.get("mode")
+                if mode in ("duckdb","degraded","source"):
+                    result["analytics"]={"mode":mode,
+                        **_metrics(raw,("hits","misses","payload_bytes","metadata_rows")),
+                        **_metrics({"age_seconds":max(0,time.time()-saved["generated"])},("age_seconds",))}
+    if base:
+        with suppress(Exception):
             from . import adaptive
             result["recent"] = adaptive.history(base)
     return result

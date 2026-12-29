@@ -62,25 +62,34 @@ def decode_packet(raw):
     return {}
 
 
-def observation(key, lab, n, parent, start, end, state, raw, digest, highlight, attempts, result):
-    """Shared evidence gate for a streamed packet, independent of history counts."""
+def packet_valid(lab, n, raw, digest, result):
+    """Validate immutable packet fields, separately from current row metadata."""
+    if not digest or not isinstance(raw, str):
+        return False
+    try:
+        return (result.get("lab") == lab and type(result.get("case")) is int
+                and result["case"] == n and result.get("outcome") in LABELS
+                and (sha256(raw.encode()).hexdigest() == digest or research.digest(result) == digest))
+    except (ValueError, TypeError, RecursionError):
+        return False
+
+
+def observed(key, lab, n, parent, start, end, state, highlight, attempts, outcome, valid):
+    """Apply current snapshot metadata; cached packet validity alone grants no authority."""
     if type(n) is not int or key != f"{lab}-{n:05d}":
         return
     kind = protocol(lab, n)
     if state == "queued":
         if kind and not attempts:
             return Trial(key, lab, n, parent, None, None, None, False, kind)
-        return
-    if state != "done" or not _time(end) or not digest or not isinstance(raw, str):
-        return
-    try:
-        if (result.get("lab") != lab or type(result.get("case")) is not int
-                or result["case"] != n or result.get("outcome") not in LABELS
-                or (sha256(raw.encode()).hexdigest() != digest and research.digest(result) != digest)):
-            return
-    except (ValueError, TypeError, RecursionError):
-        return
-    return Trial(key, lab, n, parent, start, end, result["outcome"], bool(highlight), kind)
+    elif state == "done" and _time(end) and valid:
+        return Trial(key, lab, n, parent, start, end, outcome, bool(highlight), kind)
+
+
+def observation(key, lab, n, parent, start, end, state, raw, digest, highlight, attempts, result):
+    """Shared evidence gate for a streamed packet, independent of history counts."""
+    valid = state == "done" and _time(end) and type(n) is int and key == f"{lab}-{n:05d}" and packet_valid(lab,n,raw,digest,result)
+    return observed(key,lab,n,parent,start,end,state,highlight,attempts,result.get("outcome"),valid)
 
 
 def _records(db):
@@ -199,7 +208,7 @@ def _crossovers(done, queue):
     for r in done.values():
         pair = (r.protocol, r.case)
         if pair in waiting and r.outcome in DEFINITIVE:
-            matched[pair][r.outcome] = r.id
+            matched[pair][r.outcome] = max(r.id, matched[pair].get(r.outcome, r.id))
     shown = set()
     for q in sorted(queue, key=lambda r: r.id):
         sample = matched.get((q.protocol, q.case), {})

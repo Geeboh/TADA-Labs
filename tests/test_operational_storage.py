@@ -81,6 +81,18 @@ class OperationalStorage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp)
             self.install_driver(base,psycopg)
+            for name in ("duckdb","_duckdb"):
+                spec=importlib.util.find_spec(name)
+                path=Path(spec.origin)
+                if path.name=="__init__.py":
+                    shutil.copytree(path.parent,base/backend.DRIVER/name)
+                else:
+                    shutil.copy2(path,base/backend.DRIVER/path.name)
+            from importlib.metadata import distribution
+            distribution_files=distribution("duckdb").files
+            metadata=next(f for f in distribution_files if f.name=="METADATA" and f.parent.name.endswith(".dist-info"))
+            info=Path(distribution("duckdb").locate_file(metadata)).parent
+            shutil.copytree(info,base/backend.DRIVER/info.name)
             ledger.initialize(base).close()
             try:
                 operational_storage.migrate(base,dsn,backup_confirmed=True)
@@ -99,7 +111,9 @@ class OperationalStorage(unittest.TestCase):
                     self.assertEqual(db.execute("SELECT count(*) FROM trials WHERE state='done'").fetchone()[0],66000)
                     work_queue.seed(db)
                     # Stream under the same process memory limit used in META.
-                    code="""import sys,resource
+                    worker_code="""import sys,resource,os,faulthandler
+faulthandler.enable()
+os.umask(0o077)
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
 resource.setrlimit(resource.RLIMIT_AS,(512<<20,512<<20))
@@ -107,10 +121,15 @@ from athena import intelligence
 analysis=intelligence.analyze(Path(sys.argv[2]),{})
 assert analysis['history']['totals']['done']==66000
 assert sum(i['n'] for i in analysis['meta']['outcomes'] if i['outcome']=='Negative')==66000
+assert analysis['analytics']['mode']=='duckdb',analysis['analytics']
+if sys.argv[3]=="cold":
+    assert analysis['analytics']['misses']==66000,analysis['analytics']
+else:
+    assert analysis['analytics']['hits']==66000 and analysis['analytics']['payload_bytes']==0,analysis['analytics']
 """
-                    task=subprocess.Popen([sys.executable,"-I","-B","-S","-c",code,
-                                           str(ledger.__file__.split("/athena/")[0]),str(base)],
-                                          stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+                    task=subprocess.Popen([sys.executable,"-I","-B","-S","-c",worker_code,
+                                           str(ledger.__file__.split("/athena/")[0]),str(base),"cold"],
+                                          stdout=subprocess.PIPE,stderr=subprocess.PIPE,env={"LC_ALL":"C.UTF-8","MALLOC_ARENA_MAX":"2"})
                     try:
                         with web.server(base,0,lambda:None) as server:
                             thread=Thread(target=server.serve_forever,daemon=True)
@@ -143,6 +162,11 @@ assert sum(i['n'] for i in analysis['meta']['outcomes'] if i['outcome']=='Negati
                                 thread.join(5)
                         out,err=task.communicate(timeout=180)
                         self.assertEqual(task.returncode,0,err.decode("utf8","replace"))
+                        warm=subprocess.run([sys.executable,"-I","-B","-S","-c",worker_code,
+                            str(ledger.__file__.split("/athena/")[0]),str(base),"warm"],
+                            stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180,
+                            env={"LC_ALL":"C.UTF-8","MALLOC_ARENA_MAX":"2"})
+                        self.assertEqual(warm.returncode,0,warm.stderr.decode("utf8","replace"))
                     finally:
                         if task.poll() is None:
                             task.kill()

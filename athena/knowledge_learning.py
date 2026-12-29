@@ -123,19 +123,16 @@ def structural(scan, row):
         return
     # Each replay tests the exact frame-loss equation, not a universal theorem.
     count(scan, "frame_loss_equation_holds", int(a["unrecovered"] == p["a"][0] and b["unrecovered"] == p["b"][0]))
+    pair=frontier.merit_pair(p)
+    ordered=sorted(pair)
+    def name(spec):
+        text=" + ".join(spec[1]) or "identity"
+        return text if p["a"][0]==p["b"][0] else f"{spec[0]} B {text}"
     for metric in d.OBJECTIVES:
-        recipe = dict(p, objective=metric)
-        key, sign = frontier.merit_group(recipe)
+        key, sign = frontier.merit_group(p,pair=pair,objective=metric)
         # Across families: the same exact pair and objective, including
         # distinct block burdens. The family remains visible in each result.
-        pair = sorted(d.digest(d.semantic(p[k])[1:] if p["a"][0] == p["b"][0]
-                               else d.semantic(p[k])) for k in ("a", "b"))
-        cross = d.digest([d.PROFILE,metric,pair])
-        def name(spec):
-            text=" + ".join(spec[1]) or "identity"
-            return text if p["a"][0]==p["b"][0] else f"{spec[0]} B {text}"
-        # The first displayed representation is the hash-canonical control;
-        # positive direction means the second representation costs less.
+        cross = d.digest([d.PROFILE,metric,ordered])
         label=metric+" · "+" / ".join(name(p[k]) for k in (("a","b") if sign==1 else ("b","a")))
         g = group(scan, key, p["family"]+" · "+label)
         h = group(scan, cross, "Cross-family · "+label)

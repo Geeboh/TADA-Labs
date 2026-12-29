@@ -142,6 +142,16 @@ class Proofs:
                 and saved == fingerprint and 0 <= time.time() - checked <= MAX_AGE
                 and hmac.compare_digest(mac, self.mac(kind, identity, saved, checked)))
 
+    def count(self, kind):
+        if self.disabled:
+            return 0
+        try:
+            return self.db.execute("SELECT count(*) FROM proofs WHERE authority=? AND kind=?",
+                                   (self.authority, kind)).fetchone()[0]
+        except sqlite3.Error:
+            self.disable()
+            return 0
+
     def save(self, kind, entries):
         if not entries or self.disabled:
             return
@@ -162,12 +172,13 @@ class Progress:
     def __init__(self, label, total):
         self.label, self.total = label, total
         self.started = self.last = time.monotonic()
-        self.count = self.reused = 0
+        self.count = self.reused = self.payload_bytes = 0
         self.emit()
 
-    def advance(self, count=1, reused=0):
+    def advance(self, count=1, reused=0, payload_bytes=0):
         self.count += count
         self.reused += reused
+        self.payload_bytes += payload_bytes
         if time.monotonic() - self.last >= 2:
             self.emit()
 
@@ -175,7 +186,9 @@ class Progress:
         now = time.monotonic()
         rate = self.count / max(.001, now - self.started)
         eta = f" · ~{max(0, self.total-self.count)/rate:.0f}s remaining" if rate else ""
-        report(f"{self.label} {self.count:,}/{self.total:,} · {self.reused:,} unchanged proofs · {rate:.0f}/s{eta}")
+        volume = (f" · {self.payload_bytes/(1<<20):,.1f} MiB streamed"
+                  if self.payload_bytes else "")
+        report(f"{self.label} {self.count:,}/{self.total:,} · {self.reused:,} unchanged proofs · {rate:.0f}/s{eta}{volume}")
         self.last = now
 
 
@@ -257,6 +270,76 @@ def _native(db, kind, cache, progress, *, full):
     return unique
 
 
+# A cold corpus should not be hashed by PostgreSQL and then fetched again
+# in random primary-key batches. Stream each actual payload once and compute
+# exactly the same fingerprint in Python. Keep _native and its verification
+# contract unchanged so installations retain their already-authenticated proofs.
+_COLD = {
+    "trials": "SELECT id,lab,number,digest,result FROM trials WHERE state='done'",
+    "receipts": """SELECT r.key,r.sha256,p.sha256,e.key,r.record
+        FROM receipt_objects r LEFT JOIN projected_receipts p ON p.key=r.key
+        LEFT JOIN evidence_objects e ON e.key=r.key""",
+}
+
+
+def _sequential(db, kind, cache, progress, *, full):
+    pending = []
+    unique = 0
+    first = True
+    saved = time.monotonic()
+    reuse = not full and cache is not None and cache.count(kind)>0
+    report(f"{progress.label}: sequential payload scan")
+    for record in db.stream(_COLD[kind], fetch_rows=8):
+        row = tuple(record)
+        key, body = row[0], row[-1]
+        if not isinstance(key, str) or not isinstance(body, str) or not body:
+            raise ValueError("Missing or malformed evidence")
+        encoded = body.encode("utf8")
+        length, content_hash = len(encoded), hashlib.sha256(encoded).hexdigest()
+        del encoded
+        if kind == "receipts":
+            checksum, ack, duplicate = row[1:4]
+            if length > result_journal.MAX_RECORD or (ack is not None and ack != checksum):
+                raise ValueError("Direct receipt integrity or acknowledgement differs")
+            unique += duplicate is None
+            identity = [key, checksum, length, content_hash]
+        else:
+            unique += 1
+            identity = (*row[:-1], length, content_hash)
+        fp = hashlib.sha256(packed(identity)).hexdigest()
+        if reuse and cache.hit(kind, key, fp):
+            progress.advance(reused=1,payload_bytes=length)
+            continue
+        if kind == "trials":
+            verify_trial(key, row[1], row[2], body, row[3])
+        else:
+            verify_receipt(key, row[1], body)
+        progress.advance(payload_bytes=length)
+        if cache is not None:
+            pending.append((key, fp))
+            # Checkpoint the first 128, then amortize durable cache commits.
+            # Only small fingerprints are retained, never payloads.
+            if len(pending) >= (128 if first else 1024) or time.monotonic()-saved >= 5:
+                cache.save(kind, pending)
+                pending.clear()
+                first = False
+                saved = time.monotonic()
+    if cache is not None:
+        cache.save(kind, pending)
+    progress.emit()
+    if progress.count != progress.total:
+        raise ValueError("Evidence inventory changed within verification snapshot")
+    return unique
+
+
+def _scan(db, kind, cache, progress, *, full):
+    # Missing proofs: one sequential stream. Warm checks avoid transferring
+    # all payload bytes, retaining the original exact server-side hash scan.
+    if full or cache is None or cache.count(kind)*2 < progress.total:
+        return _sequential(db, kind, cache, progress, full=full)
+    return _native(db, kind, cache, progress, full=full)
+
+
 def _check(db, cache, *, full):
     report("Counting current evidence inventory")
     trial_total = db.execute("SELECT count(*) FROM trials WHERE state='done'").fetchone()[0]
@@ -264,9 +347,9 @@ def _check(db, cache, *, full):
                      if backend.has_receipt_objects(db) else 0)
     trials, receipts = Progress("Trial evidence", trial_total), None
     if hasattr(db, "stream"):
-        evidence = _native(db, "trials", cache, trials, full=full)
+        evidence = _scan(db, "trials", cache, trials, full=full)
         receipts = Progress("Direct receipts", receipt_total)
-        unique = _native(db, "receipts", cache, receipts, full=full) if backend.has_receipt_objects(db) else 0
+        unique = _scan(db, "receipts", cache, receipts, full=full) if backend.has_receipt_objects(db) else 0
         if not receipt_total:
             receipts.emit()
     else:

@@ -121,6 +121,21 @@ class NativeDoctor(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"invalid evidence"):
             self.verify()
 
+    def test_prior_native_proofs_remain_usable(self):
+        self.seed(12)
+        # Exercise the exact former scan and its authenticated fingerprint
+        # format before invoking the adaptive candidate.
+        with closing(ledger.connect(self.base,read_only=True)) as db:
+            db.execute("BEGIN")
+            with v.proofs(self.base,db) as cache:
+                v._native(db,"trials",cache,v.Progress("Trial evidence",12),full=False)
+                v._native(db,"receipts",cache,v.Progress("Direct receipts",12),full=False)
+        self.assertEqual(self.verify(),(12,12,24))
+        # Full cold verification uses the new sequential path and must
+        # generate fingerprints that the existing warm scan accepts.
+        self.assertEqual(self.verify(full=True),(12,12,0))
+        self.assertEqual(self.verify(),(12,12,24))
+
     def test_authentication_expiry_and_interruption(self):
         self.seed(260)
         original=v.verify_receipt

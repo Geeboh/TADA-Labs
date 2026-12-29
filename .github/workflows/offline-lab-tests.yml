@@ -121,3 +121,4 @@ jobs:
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_pg_indexes.py -v
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_diagnose.py -v
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_doctor_verify.py -v
+          "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_analytics.py -v

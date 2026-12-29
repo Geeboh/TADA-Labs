@@ -155,7 +155,7 @@ def _topic(lab, question):
                 families=set(), example=None, sweep=0)
 
 
-def _report(db, tracked_questions, observations, progress):
+def _report(db, tracked_questions, observations, progress, analytics_base, analytics_metrics):
     progress("history indexes")
     bins, interval = _bins(db)
     specs = workspace.portfolio(db)
@@ -181,7 +181,12 @@ def _report(db, tracked_questions, observations, progress):
     admitted = 0
     oldest_pending=None
     progress("packet verification")
-    fields = _packets(db, observations, highlights, progress)
+    if analytics_base is not None:
+        from . import analytics
+        fields = analytics.packets(analytics_base,db,observations,highlights,progress,
+                                   analytics_metrics,_packets)
+    else:
+        fields = _packets(db, observations, highlights, progress)
     progress("lineage aggregation")
     for (identity, lab, number, parent, state, review, start, end, slots, hypothesis,
          sender, source_case, children) in _narrow_stream(db,_TRIALS):
@@ -316,11 +321,13 @@ def _report(db, tracked_questions, observations, progress):
                 ])
 
 
-def report(db, *, tracked_questions=(), observations=None, progress=lambda *args: None):
+def report(db, *, tracked_questions=(), observations=None, progress=lambda *args: None,
+           analytics_base=None, analytics_metrics=None):
     """One consistent snapshot, also inside an existing read-only transaction."""
     db.execute("SAVEPOINT institutional_history")
     try:
-        return _report(db, frozenset(tracked_questions), observations, progress)
+        return _report(db, frozenset(tracked_questions), observations, progress, analytics_base,
+                       analytics_metrics if analytics_metrics is not None else {})
     except BaseException:
         # PostgreSQL aborts the transaction on a statement/cursor error.
         # Recover the report's own savepoint before releasing it.

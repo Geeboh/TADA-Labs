@@ -489,13 +489,16 @@ function runtimeView(root){
   root.append(chart);
   lineChart(chart,group,period(samples,choice.sampleWindow),items,items.map(([k])=>k));
   const scans=telemetry.scans||[],scan=scans.at(-1)||{},depts=telemetry.departments||[];
+  const analytics=data.analytics||{};
+  const analyticsMode=({duckdb:"DuckDB packet projection",degraded:"Partial DuckDB / direct source",source:"Direct ledger scan"})[analytics.mode]||"Awaiting sample";
+
   const upgrades=health.updates||{},pub=health.publication||{};
   root.append(panel("Latest sample",note(stamp(last.time)+" UTC · Interval "+duration(last.elapsed)+" · Monitor target "+duration(telemetry.period)),metrics([["Dashboard uptime",duration(last.uptime)],["Heartbeat age",duration(last.lag)],["Process CPU",val(last.cpu,"%")],["Resident memory",val(last.rss," MiB")],["Available storage",val(last.free," GiB")],["Job rate",val(last.throughput,"/min")],["Retries",num(last.retries)],["Lock conflicts",num(last.contention)],["Transaction p95",val(last.p95," ms")],["Mean response",val(last.httpMs," ms")]])),
     panel("Repair priorities",note("Priority reflects impact, open duration and recurring episodes in the past seven days, plus older unresolved issues. Returns after recovery get an extra priority boost. Identical symptoms in one lab within 60 seconds count as one episode."),
       table("Repair priorities",["Score","Lab","Symptom","Episodes","Returns","Occurrences","Open","Latest","Next step"],
         (health.repairs||[]).map(r=>[num(r.score),r.lab,r.kind,num(r.episodes),num(r.returns),num(r.occurrences),num(r.open),stamp(r.latest),r.action]),[2,8])),
     pair(panel("Bottlenecks",note("95th percentile elapsed time per operation in the latest sample."),bars([...depts].sort((a,b)=>b.p95-a.p95).map(d=>[d.name,d.p95]),null,v=>val(v," ms"))),
-      panel("Monitoring cost",metrics([["Samples in chart history",num(samples.length)],["Dropped in interval",num(last.dropped)],["Monitor CPU / interval",val(last.overhead," ms")],["History scan",val(scan.ms," ms")],["History scan CPU",val(scan.cpuMs," ms")],["Snapshot size",val(frac(scan.bytes,1024)," KiB")]]),
+      panel("Monitoring cost",metrics([["Samples in chart history",num(samples.length)],["Dropped in interval",num(last.dropped)],["Monitor CPU / interval",val(last.overhead," ms")],["History scan",val(scan.ms," ms")],["History scan CPU",val(scan.cpuMs," ms")],["Snapshot size",val(frac(scan.bytes,1024)," KiB")],["Historical packet path",analyticsMode],["Reused summaries",num(analytics.hits)],["Revalidated packets",num(analytics.misses)],["Source payload transferred",val(frac(analytics.payload_bytes,1048576)," MiB")]]),
         note("Health telemetry stays local. Historical resource use before monitoring began, energy and monetary costs are unavailable."))),
     panel("Department timings",note("Calls and elapsed times cover only the latest sampling interval."),table("Department timings",["Operation","Calls","Errors","Mean","95th %"],depts.map(d=>[d.name,num(d.calls),num(d.errors),val(d.ms," ms"),val(d.p95," ms")]))),
     panel("Recovery",metrics([["Incidents",num(health.incidents)],["Open",num(health.open)],["Recovered",num(health.recovered)]]),

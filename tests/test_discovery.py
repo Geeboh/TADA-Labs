@@ -39,6 +39,31 @@ class Discovery(unittest.TestCase):
                 row["work"]["unrecovered"]=1
             self.assertNotIn("gain",d.compare(p,arms))
 
+    def test_linear_directory_and_immutable_compiled_semantics(self):
+        import struct
+        from itertools import product
+        for n in (1,4,128):
+            packets=[bytes(i%23+1) for i in range(n)]
+            expected=struct.pack(">HH",32*n,32)+b"".join(
+                struct.pack(">I",sum(map(len,packets[:i]))) for i in range(n))
+            self.assertEqual(d.frame_directory(32*n,32,packets),expected)
+        for ops in product(d.OPS,repeat=3):
+            spec=[32,list(ops)]
+            actual=d.semantic(spec)
+            independent=[]
+            mapping=bytes(range(256))
+            for op in (*ops,None):
+                if op in ("nibble","zigzag"):
+                    mapping=d.transform(mapping,op)
+                else:
+                    if mapping!=bytes(range(256)):
+                        independent.append("map:"+mapping.hex())
+                    mapping=bytes(range(256))
+                    if op:
+                        independent.append(op)
+            self.assertEqual(actual,[32,len(ops),independent])
+            actual[2].append("mutated")
+            self.assertEqual(d.semantic(spec),[32,len(ops),independent])
     def test_semantic_alias(self):
         a=d.recipe("sparse",256,3,"Bs",[32,["reverse","reverse"]],[64,["nibble","delta"]])
         b=d.recipe("sparse",256,3,"touched",[64,["nibble","delta"]],[32,[]])
