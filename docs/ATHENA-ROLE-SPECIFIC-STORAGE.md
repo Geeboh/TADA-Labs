@@ -94,3 +94,64 @@ Unneeded cache entries are harmless but not yet automatically reclaimed.
 Release and migration remain subject to GitGuard, independent exact-head
 review, the existing CI gates, STD-KTR-01, STD-BDL-01, STD-MFE-01, and
 STD-LCM-01. No live research or PostgreSQL settings were changed.
+
+## Follow-up: share qualified results across learning departments
+
+The rolling learning census now opportunistically consumes the existing META
+packet projection in bounded point batches. It reads current authoritative
+metadata in a repeatable-read snapshot, checks source identity and summary
+authentication, and retrieves only misses. It never waits for the analytical
+projection lock or constructs a second cache in the director. Under
+projection/derivation debt, the original small raw-source scan remains.
+Current review flags and queued/running/failed counts still come from the
+ledger. The read-only local connection releases its shared lock before any
+raw reads; the isolated META observer may retry that lock for up to 200 ms.
+The point lookup uses one-thread DuckDB in the existing background learning
+executor, with a 64 MiB engine limit but no separate OS address-space cap;
+live-host scheduler interference still needs qualification. Reused summaries
+are counted separately from actual payload reads.
+
+Structural verification of unchanged synthetic experiments can reuse a
+successful, authenticated, exact-input replay proof. Every use hashes
+current recipe, topic, job identity/state, both report references and both
+measured packets; the namespace includes the deterministic engine,
+Python/zlib versions, and validation/fingerprint implementation. Altered,
+expired, unsafe or missing proof artifacts require real paired replays.
+The separate private SQLite proof store is a bounded, disposable local
+key lookup workload (128 MiB cap), not SQLite research authority. Existing
+independent review and doctor byte-integrity checks do not use these
+learning proofs. The rolling census retains exact group sampling and
+reconciliation, but no longer re-finds the maximum group rank for every
+rejected new group. The dashboard distinguishes actual paired replays
+from authenticated reuse.
+
+### Read-only evidence factoring qualification
+
+The existing immutable archive remains unchanged. To measure the potential
+benefit of content-addressed payload references on actual *sampled* research,
+use the optional read-only command (prefer an idle host):
+
+```sh
+athena storage profile --sample 512
+```
+
+It examines at most 4,096 latest completed trials (default 512), bounded
+by 64 MiB of processed logical input (plus at most the next fetched row),
+and matching native direct receipts. It checks
+the current trial digest, the receipt digest/routing/acknowledgement, exact
+receipt reconstruction with a separate SHA-256-addressed result, and zlib
+round-trip parity. Output is aggregate logical bytes only. It does not
+move/write/delete evidence, read legacy archive objects, make estimates
+about PostgreSQL TOAST or physical storage, or enable an alternative
+authority. Actual corpus qualification, durable deduplicated storage,
+restore tests for a full migration and comparative analytical-engine
+benchmarks remain prerequisites to any production layout change.
+
+The source/projection path is selected adaptively using measured elapsed time
+per row in ordinary eligible learning batches, with a periodically sampled
+alternative and cooldown after an unavailable projection. On an 8,192-row
+synthetic locally cached PostgreSQL fixture (12 KiB logical packets), direct
+reads took 0.69 s versus 1.17 s for point-summary reads, though all payload
+transfers were avoided on the latter path. This is why the slower path is
+not forced: the measured host cost, rather than a database preference,
+determines the choice. Both paths have identical census counts.

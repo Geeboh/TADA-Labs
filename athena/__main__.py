@@ -27,7 +27,9 @@ def cli():
     diagnostics.add_argument("--seconds", type=int, choices=range(121), default=30, metavar="0-120",
                              help="sample every five seconds for this long, or 0 for a snapshot")
     storage=subs.add_parser("storage",help="inspect or transfer the stopped ledger authority")
-    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts","indexes"])
+    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts","indexes","profile"])
+    storage.add_argument("--sample",type=int,choices=range(1,4097),default=None,metavar="1-4096",
+                         help="profile only: maximum completed trial rows (default 512)")
     storage.add_argument("--backup-confirmed",action="store_true")
     storage.add_argument("--without-status-projection",action="store_true",
                          help="indexes only: deactivate rebuildable native status counters while drained")
@@ -95,6 +97,10 @@ def cli():
     args=p.parse_args()
     if args.command=="storage" and args.without_status_projection and args.action!="indexes":
         p.error("--without-status-projection requires storage indexes")
+    if args.command=="storage" and args.sample is not None and args.action!="profile":
+        p.error("--sample requires storage profile")
+    if args.command=="storage" and args.action=="profile" and (args.start or args.backup_confirmed):
+        p.error("storage profile is read-only")
     return args
 
 
@@ -256,6 +262,10 @@ def main():
     base = workspace.home()
     if cmd=="storage":
         from . import backend, operational_storage
+        if args.action=="profile":
+            from . import evidence_profile
+            show(evidence_profile.profile(base,args.sample or 512))
+            return
         if args.action=="status":
             cfg=backend.configuration(base)
             from . import environment

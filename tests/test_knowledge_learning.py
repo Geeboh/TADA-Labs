@@ -2,6 +2,8 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
+import sqlite3
+from unittest.mock import patch
 import time
 import unittest
 from athena import knowledge_learning as k, ledger, discovery as d, discovery_frontier as f, work_queue as q
@@ -60,6 +62,70 @@ class KnowledgeLearning(unittest.TestCase):
         previous=k.load(self.base)
         k.step(self.base,64)
         self.assertEqual(k.load(self.base),previous)
+
+    def test_structural_replay_cache_exact_input_and_hmac(self):
+        from athena import learning_proofs
+        identity,p=self.study(256)
+        with patch.object(d,"measure",wraps=d.measure) as measured:
+            self.cycle()
+            self.assertGreaterEqual(measured.call_count,2)
+        with patch.object(d,"measure",wraps=d.measure) as measured:
+            self.cycle()
+            self.assertEqual(measured.call_count,0)
+        self.assertEqual(k.dashboard(self.base)["counts"]["study_proof_reused"],1)
+        # Each successful replay still uses the current recipe/report and
+        # both measurements. Changed bytes with unchanged report -> recheck.
+        with self.db:
+            self.db.execute("UPDATE discovery_measurements SET control='{}' WHERE job=?",(identity,))
+        with patch.object(d,"measure",wraps=d.measure) as measured:
+            self.cycle()
+            self.assertGreaterEqual(measured.call_count,2)
+        self.assertEqual(k.dashboard(self.base)["counts"]["study_unrecoverable"],1)
+        # Restore original exact input, then corrupt the derived MAC.
+        with self.db:
+            self.db.execute("UPDATE discovery_measurements SET control=? WHERE job=?",
+                            (json.dumps(d.measure(p,"A")[0]),identity))
+        with closing(sqlite3.connect(self.base/learning_proofs.NAME/"replay.db")) as cache,cache:
+            cache.execute("UPDATE proofs SET mac='bad'")
+        with patch.object(d,"measure",wraps=d.measure) as measured:
+            self.cycle()
+            self.assertGreaterEqual(measured.call_count,2)
+        with closing(sqlite3.connect(self.base/learning_proofs.NAME/"replay.db")) as cache,cache:
+            cache.execute("UPDATE proofs SET checked=0")
+        with patch.object(d,"measure",wraps=d.measure) as measured:
+            self.cycle()
+            self.assertGreaterEqual(measured.call_count,2)
+
+    def test_group_cutoff_matches_uncached_reference(self):
+        scan=k.blank()
+        expected=k.blank()
+        for i in range(4000):
+            key=str(i%2000)
+            for state in (scan,expected):
+                if state is expected:
+                    state.pop("rank_cutoff",None)
+                g=k.group(state,key,key)
+                if g:
+                    g["n"]+=1
+        self.assertEqual(scan["groups"],expected["groups"])
+        self.assertEqual(scan["counts"],expected["counts"])
+
+    def test_packet_path_adapts_to_real_cost_and_retries(self):
+        state={}
+        self.assertFalse(k.packet_path(state,True))
+        k.packet_cost(state,False,{"packet_path":"source"},100,.1)
+        self.assertTrue(k.packet_path(state,True))
+        k.packet_cost(state,True,{"packet_path":"projection"},100,.2)
+        self.assertFalse(k.packet_path(state,True))
+        # A forced probe on a later changed/slow source can reverse selection.
+        state["packet_strategy"]["batches"]=31
+        self.assertTrue(k.packet_path(state,True))
+        for _ in range(12):
+            k.packet_cost(state,True,{"packet_path":"projection"},100,.01)
+        self.assertTrue(k.packet_path(state,True))
+        k.packet_cost(state,True,{"packet_path":"source"},100,.5)
+        self.assertFalse(k.packet_path(state,True))
+        self.assertFalse(k.packet_path(state,False))
 
     def test_budget_and_backlog(self):
         self.assertGreater(k.budget(64,0,0),k.budget(64,64,0))

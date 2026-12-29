@@ -68,7 +68,7 @@ def _private(path, directory=False):
 
 
 @contextmanager
-def _open(base, db):
+def _open(base, db, *, reader_only=False):
     """Only a private, rebuildable local database; no authority writes."""
     import _duckdb as duckdb
     from .environment import storage_site, VERSIONS
@@ -87,19 +87,34 @@ def _open(base, db):
     _private(root, directory=True)
     lock = doctor_verify._safe_fd(root / "lock", os.O_CREAT | os.O_RDWR)
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        # A learning reader drops its lock before fetching misses. Give the
+        # isolated full observer a short bounded chance to acquire that lock
+        # rather than needlessly fall back to the entire raw corpus.
+        deadline=time.monotonic()+(0 if reader_only else .2)
+        while True:
+            try:
+                fcntl.flock(lock, (fcntl.LOCK_SH if reader_only else fcntl.LOCK_EX) | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic()>=deadline:
+                    raise
+                time.sleep(.01)
         key_path = root / "key"
-        try:
-            fd = doctor_verify._safe_fd(key_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
+        if reader_only:
             with os.fdopen(doctor_verify._safe_fd(key_path, os.O_RDONLY), "rb") as f:
-                secret = f.read(33)
+                secret=f.read(33)
         else:
-            secret = os.urandom(32)
-            with os.fdopen(fd, "wb") as f:
-                f.write(secret)
-                f.flush()
-                os.fsync(f.fileno())
+            try:
+                fd = doctor_verify._safe_fd(key_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            except FileExistsError:
+                with os.fdopen(doctor_verify._safe_fd(key_path, os.O_RDONLY), "rb") as f:
+                    secret = f.read(33)
+            else:
+                secret = os.urandom(32)
+                with os.fdopen(fd, "wb") as f:
+                    f.write(secret)
+                    f.flush()
+                    os.fsync(f.fileno())
         if len(secret) != 32:
             raise ValueError("Invalid analytics proof key")
         path = root / "packets.duckdb"
@@ -108,14 +123,15 @@ def _open(base, db):
                 _private(p)
         # The worker has an independent address space and one thread. No
         # extensions, file attachments or network access from this database.
-        with closing(duckdb.connect(str(path), config={
+        with closing(duckdb.connect(str(path), read_only=reader_only, config={
                 "threads": "1", "memory_limit": "64MB",
                 "enable_external_access": "false", "max_temp_directory_size": "0B",
                 "preserve_insertion_order": "false"})) as local:
             _private(path)
-            local.execute("""CREATE TABLE IF NOT EXISTS packets(
-                id VARCHAR PRIMARY KEY, fingerprint VARCHAR NOT NULL,
-                summary VARCHAR NOT NULL, checked BIGINT NOT NULL, mac VARCHAR NOT NULL)""")
+            if not reader_only:
+                local.execute("""CREATE TABLE IF NOT EXISTS packets(
+                    id VARCHAR PRIMARY KEY, fingerprint VARCHAR NOT NULL,
+                    summary VARCHAR NOT NULL, checked BIGINT NOT NULL, mac VARCHAR NOT NULL)""")
             cache = PacketCache(local, secret, _namespace(db), duckdb.Error)
             try:
                 yield cache
@@ -191,6 +207,36 @@ class PacketCache:
         except self.error:
             self.disabled=True
             self.close_reader()
+        return hits
+
+    def lookup_points(self, identities):
+        """Bounded indexed lookup for a rolling learning census, not a full cache sort."""
+        if self.disabled or not identities:
+            return {}
+        hits={}
+        try:
+            # Bound parameters allow the ART primary-key index to be used.
+            # An unnest subquery plans as a full-table semi join in DuckDB 1.4.
+            placeholders=",".join("?" for _ in identities)
+            rows=self.db.execute("SELECT id,fingerprint,summary,checked,mac FROM packets WHERE id IN ("
+                                 +placeholders+")",list(identities)).fetchall()
+            for key,fp,summary,checked,mac in rows:
+                if (identities.get(key)!=fp or not isinstance(summary,str) or len(summary)>MAX_SUMMARY
+                        or type(checked) is not int or not 0<=time.time()-checked<=MAX_AGE
+                        or not isinstance(mac,str) or not re.fullmatch(r"[0-9a-f]{64}",mac)
+                        or not hmac.compare_digest(mac,self.mac(key,fp,summary,checked))):
+                    continue
+                try:
+                    fields,valid=json.loads(summary)
+                    if (not isinstance(fields,list) or len(fields)!=4 or type(valid) is not bool
+                            or any(x is not None and not isinstance(x,str) for x in fields)
+                            or (valid and fields[1] not in meta.LABELS)):
+                        continue
+                except (ValueError,TypeError,RecursionError):
+                    continue
+                hits[key]=(fields,valid)
+        except self.error:
+            self.disabled=True
         return hits
 
     def save(self, entries):
@@ -340,3 +386,45 @@ def packets(base, db, observations, highlights, progress, telemetry, fallback):
         if cache.disabled:
             telemetry["mode"]="degraded"
         return fields
+
+def learning_batch(base, db, cursor, upper, limit):
+    """Use an existing warm projection for one bounded native census step.
+
+    Never build another projection in the director or wait for META's lock.
+    All source metadata and missing payloads use the same MVCC snapshot.
+    """
+    from contextlib import ExitStack
+    from importlib.metadata import version
+    from .environment import VERSIONS
+    if not (getattr(db,"read_only",False) and getattr(db,"concurrent",False)
+            and (Path(base)/NAME/"packets.duckdb").is_file()):
+        return
+    db.execute("BEGIN")
+    if not db._snapshot:
+        return
+    statement=_META.replace("SELECT t.id","SELECT t.rowid,t.id",1).replace(
+        "WHERE t.state IN ('done','queued')","WHERE t.rowid>? AND t.rowid<=? ORDER BY t.rowid LIMIT ?")
+    batch=[tuple(r) for r in db.stream(statement,(cursor,upper,limit),fetch_rows=128)]
+    identities={r[1]:fp for r in batch if (fp:=_identity(r[1:])) is not None}
+    with ExitStack() as stack:
+        try:
+            if version("duckdb")!=VERSIONS["duckdb"]:
+                return
+            import _duckdb as duckdb
+            cache=stack.enter_context(_open(base,db,reader_only=True))
+        except (ImportError,OSError,ValueError,RuntimeError):
+            return
+        except duckdb.Error:
+            return
+        hits=cache.lookup_points(identities)
+    missing={r[1]:r[1:] for r in batch if r[7]=="done" and r[1] not in hits}
+    fresh={}
+    if missing:
+        for key,raw in _raw(db,missing):
+            if key not in missing or key in fresh:
+                raise ValueError("Learning source inventory differs")
+            fresh[key]=_summary(missing[key],raw)
+        if fresh.keys()!=missing.keys():
+            raise ValueError("Learning source inventory changed")
+    return [(r[0],r[1],r[2],r[3],r[7],r[10],hits.get(r[1]) or fresh.get(r[1]),r[1] in hits)
+            for r in batch]
