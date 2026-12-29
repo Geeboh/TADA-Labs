@@ -473,7 +473,8 @@ def status(db, base):
     # One narrow aggregation instead of a full state scan per laboratory.
     tallies=defaultdict(dict)
     reviews=defaultdict(int)
-    for lab,state,review,count in db.execute("SELECT lab,state,review,count(*) FROM trials GROUP BY lab,state,review"):
+    from . import pg_counts
+    for lab,state,review,count in pg_counts.trial_totals(db):
         tallies[lab][state]=tallies[lab].get(state,0)+count
         if state=="done":
             reviews[review]+=count

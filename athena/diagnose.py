@@ -230,6 +230,8 @@ def _postgres(sample, db):
         sample["postgres_performance"] = pg_tuning.sample(db.raw)
         sample["postgres_performance"]["recommendations"]=pg_tuning.recommendations(
             sample["postgres_performance"],sample["host"])
+        sample["postgres_performance"]["qualification_plan"]=pg_tuning.qualification_plan(
+            sample["postgres_performance"],sample["host"])
 
 
 def capture(base, db):

@@ -75,7 +75,7 @@ class PostgreSQLTuning(unittest.TestCase):
         self.assertEqual(result["database_counters"]["reset_epoch"],10)
         self.assertTrue(result["cluster_wal_counters_unavailable"])
         self.assertNotIn("private",json.dumps(result))
-        self.assertEqual(raw.execute.call_count,7)
+        self.assertEqual(raw.execute.call_count,8)
 
     def test_analysis_profile_is_bounded_local_and_preserves_operator_settings(self):
         self.assertEqual(pg_tuning.session_profile({"work_mem":4096},4<<30,local=True,analytical=True),
@@ -85,6 +85,8 @@ class PostgreSQLTuning(unittest.TestCase):
                 ({"work_mem":4096},4<<30,False,True),({"work_mem":4096},4<<30,True,False),
                 ({"work_mem":16384},4<<30,True,True)):
             self.assertEqual(pg_tuning.session_profile(settings,headroom,local=local,analytical=analytical),{})
+        self.assertEqual(pg_tuning.session_profile({"work_mem":4096},64<<30,local=True,analytical=True),
+                         {"work_mem":16384})
         raw=Mock()
         raw.execute.return_value.fetchone.return_value=(4096,True,False)
         self.assertEqual(pg_tuning.tune_analysis_session(raw,4<<30),{"work_mem":8192})
@@ -119,6 +121,43 @@ class PostgreSQLTuning(unittest.TestCase):
                                        "idx_blks_read":2,"idx_blks_hit":3})
         self.assertEqual(result[INDEXES[1][0]],{"idx_blks_read":0,"idx_blks_hit":1})
         self.assertNotIn("private",json.dumps(result))
+
+    def test_optional_query_activity_and_bounded_recommendations(self):
+        raw=Mock()
+        extension=Mock()
+        extension.fetchone.return_value=("fixture",)
+        raw.execute.side_effect=[extension,[(123,4,20.5,8,9,10,0,1,0,0,12.0),
+                                            ("private",1,2,3,4,5,6,7,8,9,10)]]
+        result=pg_tuning._query_activity(raw)
+        self.assertEqual(result["123"]["calls"],4)
+        self.assertEqual(result["123"]["wal_bytes"],12.0)
+        self.assertNotIn("private",json.dumps(result))
+        statement=raw.execute.call_args.args[0]
+        self.assertIn("userid=",statement)
+        self.assertIn("dbid=",statement)
+        self.assertIn("LIMIT 32",statement)
+        host={"memory_headroom_bytes":32<<30,"runtime_free_bytes":32<<30}
+        sample={"settings":{"shared_buffers":16384,"effective_cache_size":100000,
+            "max_wal_size":1024,"wal_buffers":512,"track_io_timing":False},
+            "table_counters":{"trials":{"n_live_tup":100000},"private":{"n_live_tup":200000}}}
+        plan=pg_tuning.qualification_plan(sample,host)
+        self.assertTrue(plan["requires_host_qualification"])
+        self.assertEqual(plan["cluster_trial"]["shared_buffers_8kB"],32768)
+        self.assertEqual(plan["cluster_trial"]["max_wal_size_MB"],2048)
+        self.assertEqual(set(plan["table_trials"]),{"trials"})
+        self.assertNotIn("shared_buffers_8kB",pg_tuning.qualification_plan(sample,{})["cluster_trial"])
+
+    def test_table_tuning_preserves_explicit_options(self):
+        raw=Mock()
+        result=Mock()
+        result.fetchall.return_value=[("trials",["autovacuum_vacuum_scale_factor=0.05"],200000),
+             ("research_jobs",None,99999),("private",None,1000000)]
+        raw.execute.return_value=result
+        self.assertEqual(pg_tuning.tune_owned_tables(raw,"athena_native_"+"a"*32),["trials"])
+        statement=raw.execute.call_args.args[0]
+        self.assertIn("autovacuum_analyze_scale_factor=.01",statement)
+        self.assertNotIn("autovacuum_vacuum_scale_factor=",statement)
+        self.assertNotIn("private",statement)
 
     @unittest.skipUnless(os.environ.get("ATHENA_TEST_POSTGRES_DSN"),"dedicated PostgreSQL fixture required")
     def test_native_preview_and_scoped_counters(self):

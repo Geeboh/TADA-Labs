@@ -260,6 +260,10 @@ def backfill_merit(db):
     # before LIMIT. A missing or mismatched report still fails verification.
     sql="""SELECT m.rowid seq,m.control,m.candidate,j.* FROM discovery_measurements m
            JOIN research_jobs j ON j.id=m.job WHERE j.state='done' AND COALESCE(j.report=m.report,false)"""
+    if getattr(db,"concurrent",False):
+        sql="""SELECT m.rowid seq,m.control,m.candidate,j.* FROM discovery_measurements m
+            JOIN LATERAL (SELECT * FROM research_jobs WHERE id=m.job AND state='done'
+                AND report=m.report LIMIT 1) j ON true WHERE true"""
     rows=db.execute(sql+" AND m.rowid>? ORDER BY m.rowid LIMIT 128",(pos,)).fetchall()
     # The first pass also picks up the latest observations immediately.
     recent=db.execute(sql+" ORDER BY m.rowid DESC LIMIT 128").fetchall() if pos==0 else []
@@ -306,9 +310,13 @@ def history_step(db):
         name="secondary-objectives-v1"
         db.execute("INSERT OR IGNORE INTO discovery_scan(name) VALUES(?)",(name,))
         cursor=db.execute("SELECT cursor FROM discovery_scan WHERE name=?",(name,)).fetchone()[0]
-        rows=db.execute("""SELECT m.rowid seq,m.control,m.candidate,j.* FROM discovery_measurements m
-            JOIN research_jobs j ON j.id=m.job WHERE m.rowid>? AND j.state='done' AND COALESCE(j.report=m.report,false)
-            ORDER BY m.rowid LIMIT 32""",(cursor,)).fetchall()
+        sql="""SELECT m.rowid seq,m.control,m.candidate,j.* FROM discovery_measurements m
+            JOIN research_jobs j ON j.id=m.job WHERE j.state='done' AND COALESCE(j.report=m.report,false)"""
+        if getattr(db,"concurrent",False):
+            sql="""SELECT m.rowid seq,m.control,m.candidate,j.* FROM discovery_measurements m
+                JOIN LATERAL (SELECT * FROM research_jobs WHERE id=m.job AND state='done'
+                    AND report=m.report LIMIT 1) j ON true WHERE true"""
+        rows=db.execute(sql+" AND m.rowid>? ORDER BY m.rowid LIMIT 32",(cursor,)).fetchall()
         _leads(db,(proposal for row in rows for proposal in
                    _secondary(q.unpack(row),json.loads(row["control"]),json.loads(row["candidate"]))))
         if rows:
@@ -539,13 +547,20 @@ def ranked_leads(db, budget):
             (budget,)).fetchall()
     # Try a bounded merit-ordered page first. Dense active frontiers can
     # prove the top 17 with a small index walk, without enumerating groups.
+    from . import pg_counts
     groups=db.execute("WITH candidates AS MATERIALIZED (SELECT m.group_key,"+MERIT_SCORE+""" score
         FROM discovery_merit m ORDER BY score DESC,m.group_key LIMIT 64)
         SELECT c.group_key,c.score FROM candidates c
         JOIN LATERAL (SELECT 1 FROM discovery_leads l WHERE l.athena_group=c.group_key
                       AND l.athena_group IS NOT NULL LIMIT 1) active ON true
         ORDER BY c.score DESC,c.group_key LIMIT 17""").fetchall()
-    if len(groups)<17:
+    if len(groups)<17 and pg_counts.available(db):
+        groups=db.execute("WITH active AS MATERIALIZED ("+pg_counts.active_groups_sql(db)+
+            """) SELECT m.group_key,m.score FROM active a
+            JOIN LATERAL (SELECT group_key,"""+MERIT_SCORE+""" score FROM discovery_merit m
+                WHERE m.group_key=a.group_key LIMIT 1) m ON true
+            ORDER BY m.score DESC,m.group_key LIMIT 17""").fetchall()
+    elif len(groups)<17:
         # Sparse frontier: enumerate a small active group registry using the
         # partial membership index. Jump to the next group, not each lead.
         # At the bounded cutoff choose the exact score-first path instead.
@@ -584,9 +599,12 @@ def ranked_leads(db, budget):
         [v for row in page for v in (row["group_key"],row["score"])]+[budget,budget]).fetchall()
     if len(groups)<=16 or (len(rows)==budget and groups[-1]["score"]<rows[-1]["score"]):
         return rows
-    return db.execute("SELECT "+fields+","+MERIT_SCORE+""" score FROM discovery_leads l
-        JOIN discovery_merit m ON m.group_key=l.athena_group WHERE l.athena_group IS NOT NULL
-        ORDER BY score DESC,l.rowid LIMIT ?""",(budget,)).fetchall()
+    return db.execute("""WITH ranked AS MATERIALIZED (SELECT l.signature,l.rowid,"""+MERIT_SCORE+"""
+        score FROM discovery_leads l JOIN discovery_merit m ON m.group_key=l.athena_group
+        WHERE l.athena_group IS NOT NULL ORDER BY score DESC,l.rowid LIMIT ?)
+        SELECT """+fields+""",r.score FROM ranked r
+        JOIN LATERAL (SELECT * FROM discovery_leads WHERE signature=r.signature LIMIT 1) l ON true
+        ORDER BY r.score DESC,r.rowid""",(budget,)).fetchall()
 
 
 def meta(db,slots,queued):
@@ -712,8 +730,9 @@ def status(db):
     row=db.execute("SELECT position,target,status FROM discovery_cursor WHERE profile=?",(PROFILE,)).fetchone()
     if not row:
         return {}
-    return dict(row,generated=db.execute("SELECT count(*) FROM discovery_questions WHERE profile=?",(PROFILE,)).fetchone()[0],
-                leads=db.execute("SELECT count(*) FROM discovery_leads").fetchone()[0],
+    from . import pg_counts
+    generated,leads=pg_counts.discoveries(db,PROFILE)
+    return dict(row,generated=generated,leads=leads,
                 promising=[dict(r) for r in db.execute("SELECT label,n,wins,losses,tradeoffs,"+MERIT_SCORE+
                   " score FROM discovery_merit m WHERE n>=1 ORDER BY score DESC,group_key LIMIT 8")]
                 if db.execute("SELECT 1 FROM sqlite_master WHERE name='discovery_merit'").fetchone() else [])

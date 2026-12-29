@@ -106,6 +106,8 @@ class Native:
         self.study_lanes=4
         self.analysis_lanes=2
         self.analysis_cooldown=0
+        self.analysis_streak={}
+        self.analysis_retry={}
         self.cooling={}
         self.reuse=False
 
@@ -193,7 +195,11 @@ class Native:
                 budget.observe(now-began,0)
                 self.retry[name]=now+.1
                 if is_analysis(name):
-                    self.analysis_cooldown=now+min(10,2+2*min(4,self.conflicts[name]))
+                    streak=self.analysis_streak.get(name,0)+1
+                    self.analysis_streak[name]=streak
+                    delay=min(2,.25*2**min(3,streak-1))
+                    self.analysis_cooldown=max(self.analysis_cooldown,now+delay)
+                    self.analysis_retry.update({execution.identity(job):now+delay for job,_ in batch})
                 if name.startswith("study"):
                     self.cooling.update({execution.identity(job):self.retry[name] for job,_ in batch})
                 if now>=self.last_fault.get(name,0):
@@ -201,6 +207,8 @@ class Native:
                     self.last_fault[name]=now+30
                 continue
             self.last_batch[name]["success"]=True
+            if is_analysis(name):
+                self.analysis_streak[name]=0
             # A large backlog must not immediately undo slow-batch feedback.
             # Use actual worker time; polling delay is independent of batch cost.
             elapsed=sample["elapsed_seconds"]-sample["stage_ms"].get("executor queue",0)/1000
@@ -275,27 +283,40 @@ class Native:
         for name,items in groups.items():
             if name not in self.tasks and now>=self.retry.get(name,0):
                 submit(name,bounded(name,items),primary)
-        # Complete each turn before admitting another. Every later lane is
-        # disjoint from ALL actual submitted batches and skipped predecessors.
-        # Unknown or fallback records may only travel in the ordered head.
-        if (self.window.analysis and not any(is_analysis(k) for k in self.tasks)
-                and now>=self.retry.get("analysis",0)):
-            remaining=sorted(self.window.analysis.values(),key=lambda item:item[1].finished)
+        # Refill idle scientific lanes without a cohort-wide barrier. The
+        # in-flight footprints and every skipped predecessor are ordering
+        # barriers; unknown/fallback work may only run in the ordered head.
+        chosen=[item for name,(_,batch,_) in self.tasks.items() if is_analysis(name) for item in batch]
+        assigned={execution.identity(job) for job,_ in chosen}
+        remaining=[item for item in sorted(self.window.analysis.values(),key=lambda item:item[1].finished)
+                   if execution.identity(item[0]) not in assigned]
+        self.analysis_retry={k:v for k,v in self.analysis_retry.items() if now<v}
+        # A retrying predecessor is a barrier, not a candidate for another
+        # lane. Stop at the first so no conflicting receipt can overtake it.
+        for i,(job,_) in enumerate(remaining):
+            if execution.identity(job) in self.analysis_retry:
+                remaining=remaining[:i]
+                break
+        if remaining and not chosen and now>=self.retry.get("analysis",0):
             chosen=bounded("analysis",remaining)
             submit("analysis",chosen,analysis)
             remaining=remaining[len(chosen):]
-            if now>=self.analysis_cooldown:
-                for name in ANALYSIS_LANES[1:self.analysis_lanes]:
-                    if now<self.retry.get(name,0):
-                        continue
-                    tail=independent_tail(chosen,remaining)
-                    if len(tail)<4:
-                        break
-                    batch=bounded(name,tail)
-                    submit(name,batch,analysis)
-                    chosen=chosen+batch
-                    identities={execution.identity(job) for job,_ in batch}
-                    remaining=[item for item in remaining if execution.identity(item[0]) not in identities]
+        if chosen and remaining and now>=self.analysis_cooldown:
+            active=sum(is_analysis(name) for name in self.tasks)
+            for name in ANALYSIS_LANES:
+                if active>=self.analysis_lanes:
+                    break
+                if name in self.tasks or now<self.retry.get(name,0):
+                    continue
+                tail=independent_tail(chosen,remaining)
+                if len(tail)<4:
+                    break
+                batch=bounded(name,tail)
+                submit(name,batch,analysis)
+                active+=1
+                chosen=chosen+batch
+                identities={execution.identity(job) for job,_ in batch}
+                remaining=[item for item in remaining if execution.identity(item[0]) not in identities]
         self.window.inflight=tuple(item for name,(_,batch,_) in self.tasks.items()
                                    if not is_analysis(name) for item in batch)
 

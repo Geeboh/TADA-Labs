@@ -53,20 +53,23 @@ def load(db, keys, *, lock=False):
     return {key: (checksum, text) for key, checksum, text in db.execute(sql, tuple(keys))}
 
 
-def pending(db, limit=32):
+def pending(db, limit=32, *, after=None):
     if not has_store(db):
         return []
     # Identify the bounded worklist using only receipt identities/digests.
     # Load wide evidence payloads after LIMIT; never hash or sort the corpus
     # of full receipt bodies on a restart or drain.
+    # Recovery's drained keyset progresses across already-verified history
+    # once, rather than repeating its prefix for every receipt batch.
+    lower=" AND r.key>?" if after is not None else ""
     return db.execute("""WITH pending_keys AS MATERIALIZED (
         SELECT r.key FROM receipt_objects r
         LEFT JOIN projected_receipts ack ON ack.key=r.key
         LEFT JOIN projected_receipts marker ON marker.key='analysis-pending:'||r.key
-        WHERE ack.key IS NULL OR ack.sha256<>r.sha256 OR marker.key IS NOT NULL
+        WHERE (ack.key IS NULL OR ack.sha256<>r.sha256 OR marker.key IS NOT NULL)"""+lower+"""
         ORDER BY r.key LIMIT ?)
         SELECT r.key,r.sha256,r.record FROM pending_keys p JOIN receipt_objects r ON r.key=p.key
-        ORDER BY r.key""", (limit,)).fetchall()
+        ORDER BY r.key""", (limit,) if after is None else (after,limit)).fetchall()
 
 
 def _verify_session(db):
@@ -253,8 +256,11 @@ class Pool:
                 with self.lock:
                     # Bound batching latency; pay a few extra milliseconds
                     # only when arrivals can amortise a measured writer turn.
-                    target=min(.012,max(COALESCE_SECONDS,self.turn_ms/4000))
-                    if len(batch)>1 and time.monotonic()>=self.outage_until:
+                    # Amortize expensive durable turns only when there is
+                    # demand. Bound additional delay to 24 ms; fallback
+                    # and acknowledgements remain unchanged.
+                    target=min(.024,max(COALESCE_SECONDS,self.turn_ms/2000))
+                    if (len(batch)>1 or not self.queue.empty()) and time.monotonic()>=self.outage_until:
                         self.coalesce_seconds=min(target,self.coalesce_seconds+.002)
                     else:
                         self.coalesce_seconds=max(COALESCE_SECONDS,self.coalesce_seconds-.002)

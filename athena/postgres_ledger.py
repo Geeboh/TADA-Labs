@@ -119,7 +119,7 @@ _CATALOG_STATEMENTS=(
 )
 
 
-def catalog_hash(db,schema,*,expected_manifest=None):
+def catalog_hash(db,schema,*,expected_manifest=None,auxiliary=None):
     """Fingerprint live structural safeguards, not mutable sequence values."""
     statements=_CATALOG_STATEMENTS
     # Client-side binding uses psycopg's quoting, including on a migration
@@ -131,7 +131,12 @@ def catalog_hash(db,schema,*,expected_manifest=None):
             statements=("SELECT source_sha256,contract_sha256,catalog_sha256,authority_id, "
                         "current_setting('fsync'),current_setting('full_page_writes'),current_setting('synchronous_commit') "
                         "FROM athena_native_manifest",*statements)
-        cursor.execute(";".join(statements),(schema,)*len(_CATALOG_STATEMENTS))
+        args=(schema,)*len(_CATALOG_STATEMENTS)
+        if auxiliary is not None:
+            aux_schema,aux_digest=auxiliary
+            statements=(*statements,*_CATALOG_STATEMENTS)
+            args+= (aux_schema,)*len(_CATALOG_STATEMENTS)
+        cursor.execute(";".join(statements),args)
         if expected_manifest is not None:
             if cursor.fetchall()!=[expected_manifest]:
                 raise ValueError("Native writer authority or durability changed")
@@ -142,6 +147,14 @@ def catalog_hash(db,schema,*,expected_manifest=None):
             if index and not cursor.nextset():
                 raise ValueError("Incomplete native catalog verification")
             rows.append(cursor.fetchall())
+        if auxiliary is not None:
+            aux_rows=[]
+            for _ in _CATALOG_STATEMENTS:
+                if not cursor.nextset():
+                    raise ValueError("Incomplete native status projection verification")
+                aux_rows.append(cursor.fetchall())
+            if sha256(json.dumps(aux_rows,sort_keys=True).encode()).hexdigest()!=aux_digest:
+                raise ValueError("Native status projection catalog differs from activation")
         if cursor.nextset():
             raise ValueError("Unexpected native catalog verification result")
     return sha256(json.dumps(rows,sort_keys=True).encode()).hexdigest()
@@ -426,6 +439,10 @@ class Session:
                      WHERE schemaname=%s AND indexname=ANY(%s)""",(schema,[item[0] for item in INDEXES]+[SCORE_INDEX]))}
                 self.performance_indexes=all(item[0] in indexes for item in BASE_INDEXES)
                 self.throughput_indexes=all(item[0] in indexes for item in INDEXES) and SCORE_INDEX in indexes
+                from . import pg_counts
+                digest=pg_counts.fingerprint(self.raw,schema)
+                self.status_projection=bool(digest)
+                self.status_projection_catalog=(pg_counts.projection_schema(schema),digest) if digest else None
             except BaseException:
                 self.close()
                 raise
@@ -504,7 +521,8 @@ class Session:
         expected={name for kind,name in (legacy_schema() if legacy else canonical_schema()) if kind=="table"}
         if actual!=expected:
             raise ValueError("Native ledger table inventory differs from contract")
-        if self.catalog_sha256!=catalog_hash(self.raw,self.schema,expected_manifest=expected_manifest):
+        if self.catalog_sha256!=catalog_hash(self.raw,self.schema,expected_manifest=expected_manifest,
+                auxiliary=getattr(self,"status_projection_catalog",None)):
             raise ValueError("Native ledger catalog safeguards differ from migration")
         # Direct writes are available only with the verified v2 catalog.
         self.receipt_objects=not legacy

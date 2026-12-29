@@ -340,13 +340,9 @@ def summary(db, *, details=True, director_active=True):
     # Keep the revision/state index's grouping order: no second scan or sort
     # of the growing research history. Owners come from the current registry.
     owners = sorted({phase.owner_lab(topic) for topic in phase.TOPICS} - {None}) if details else []
-    columns = (" ,sum(CASE WHEN atlas=1 AND topic<>'DISCOVERY' THEN 1 ELSE 0 END)"
-               + ",sum(CASE WHEN atlas=0 AND topic<>'DISCOVERY' AND owner=? THEN 1 ELSE 0 END)"*len(owners)
-               if details else "")
+    from . import pg_counts
     lanes = {}
-    for status,count,children,atlas,*parts in db.execute(
-            "SELECT state,count(*),sum(depth>0),sum(atlas)"+columns+
-            " FROM research_jobs WHERE revision=? GROUP BY state",(*owners,revision)):
+    for status,count,children,atlas,*parts in pg_counts.research_totals(db,revision,owners,details):
         data[status]=count
         data["followups"]+=children
         if status in ("queued","running"):
