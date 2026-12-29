@@ -93,6 +93,24 @@ def _tables(raw):
     return {row[0]:_safe_numbers(row[1:],_TABLE_STATS) for row in rows if row[0] in _TABLES}
 
 
+def _index_activity(raw):
+    from .pg_indexes import INDEXES
+    names=[item[0] for item in INDEXES]
+    fields=("idx_scan","idx_tup_read","idx_tup_fetch","idx_blks_read","idx_blks_hit")
+    rows=raw.execute("""SELECT s.indexrelname,s.idx_scan,s.idx_tup_read,s.idx_tup_fetch,
+        i.idx_blks_read,i.idx_blks_hit FROM pg_catalog.pg_stat_user_indexes s
+        JOIN pg_catalog.pg_statio_user_indexes i ON i.indexrelid=s.indexrelid
+        WHERE s.schemaname=current_schema() AND s.indexrelname=ANY(%s)""",(names,))
+    return {row[0]:_safe_numbers(row[1:],fields) for row in rows if row[0] in names}
+
+
+def _table_io(raw):
+    fields=("heap_blks_read","heap_blks_hit","idx_blks_read","idx_blks_hit","toast_blks_read","toast_blks_hit")
+    rows=raw.execute("SELECT relname,"+",".join(fields)+""" FROM pg_catalog.pg_statio_user_tables
+        WHERE schemaname=current_schema() AND relname=ANY(%s)""",(list(_TABLES),))
+    return {row[0]:_safe_numbers(row[1:],fields) for row in rows if row[0] in _TABLES}
+
+
 def _checkpoints(raw):
     fields=("num_timed","num_requested","write_time","sync_time","buffers_written")
     row=raw.execute("SELECT "+",".join(fields)+",extract(epoch FROM stats_reset)::float8 FROM pg_catalog.pg_stat_checkpointer").fetchone()
@@ -102,7 +120,7 @@ def _checkpoints(raw):
 def sample(raw):
     """One observation; omit inaccessible counters and never reset statistics."""
     result={}
-    for section, read in (("settings",_settings),("database_counters",_database),("cluster_wal_counters",_wal),("table_counters",_tables),("cluster_checkpoint_counters",_checkpoints)):
+    for section, read in (("settings",_settings),("database_counters",_database),("cluster_wal_counters",_wal),("table_counters",_tables),("table_io_counters",_table_io),("performance_index_counters",_index_activity),("cluster_checkpoint_counters",_checkpoints)):
         try:
             values=read(raw)
             if values:

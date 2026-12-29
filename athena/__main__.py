@@ -27,9 +27,9 @@ def cli():
     diagnostics.add_argument("--seconds", type=int, choices=range(121), default=30, metavar="0-120",
                              help="sample every five seconds for this long, or 0 for a snapshot")
     storage=subs.add_parser("storage",help="inspect or transfer the stopped ledger authority")
-    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts"])
+    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts","indexes"])
     storage.add_argument("--backup-confirmed",action="store_true")
-    storage.add_argument("--start",action="store_true",help="launch after successful managed setup or receipt activation")
+    storage.add_argument("--start",action="store_true",help="launch after successful managed setup, receipt or index activation")
     site = subs.add_parser("pages", help="inspect the GitHub Pages publisher")
     subs.add_parser("updates", help="inspect managed software updates")
     subs.add_parser("rules", help="show the mathematical rules supported by current experiments").add_argument(
@@ -256,25 +256,28 @@ def main():
             state={k:v for k,v in cfg.items() if k not in ("dsn","authority_id")}
             state["environment"]=str(env) if env else None
             state["receipt_objects"]=False
+            state["performance_indexes"]=False
             if cfg["backend"]=="postgresql":
                 state["receipt_objects"]="unavailable"
+                state["performance_indexes"]="unavailable"
                 if cfg.get("phase","active")=="active":
                     try:
                         with closing(ledger.connect(base,read_only=True,timeout=.2,statement_timeout=2)) as db:
                             state["receipt_objects"]=db.receipt_objects
+                            state["performance_indexes"]=db.performance_indexes
                     except (ValueError,RuntimeError,sqlite3.Error,OSError):
                         pass
             show(state)
             return
         workspace.guard(workspace.ROOT)
-        if args.action in ("setup","receipts"):
+        if args.action in ("setup","receipts","indexes"):
             import os,runpy
             from . import managed_storage
             # Stop admission and drain the managed dashboard before snapshotting.
             # A prepared transition already excludes normal ledger access.
             cfg=backend.configuration(base)
-            if args.action=="receipts" and (cfg["backend"]!="postgresql" or cfg.get("phase","active")!="active"):
-                raise ValueError("Receipt activation requires an active PostgreSQL authority")
+            if args.action in ("receipts","indexes") and (cfg["backend"]!="postgresql" or cfg.get("phase","active")!="active"):
+                raise ValueError("Catalog activation requires an active PostgreSQL authority")
             if cfg.get("phase","active")=="active":
                 subprocess.run([sys.executable,"-B","-S","-m","athena","stop"],
                                cwd=workspace.ROOT,check=True,timeout=120)
@@ -286,6 +289,8 @@ def main():
                                cwd=workspace.ROOT,check=True,timeout=600)
             if args.action=="receipts":
                 show(operational_storage.activate_receipts(base))
+            elif args.action=="indexes":
+                show(operational_storage.activate_indexes(base))
             else:
                 show(managed_storage.setup(base,os.environ.get("ATHENA_POSTGRES_DSN")))
             subprocess.run([sys.executable,"-B","-S","-m","athena","doctor","--read-only"],cwd=workspace.ROOT,check=True,timeout=600)

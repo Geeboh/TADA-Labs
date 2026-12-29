@@ -140,3 +140,57 @@ a representative diagnostic after updating; compare receipt/derivation
 rates, stage ages, cache hit/read and temp/WAL deltas over the same workload.
 Fixture qualification proves bounded continued admission and crash/replay
 integrity, not a specific live-host speedup.
+
+## Indexed scientific throughput and reservoir supervision
+
+Native PostgreSQL catalogs now additionally qualify eight narrow/partial
+indexes for ready research, completed geometry, lead provenance, merit
+membership, recoverable research and summary queries. Existing databases
+continue to run without these indexes. To install them, first update ATHENA
+and then use the guarded lifecycle command:
+
+```bash
+athena update && athena storage indexes --start
+```
+
+The command stops admission, drains durable work, verifies the active
+authority, obtains exclusive local and PostgreSQL locks, checks the previous
+manifest, builds only the named indexes, updates the catalog fingerprint
+atomically, runs scoped ANALYZE, verifies again and restarts. This is not a
+research row migration; repeated activation is idempotent. Do not bypass
+the drain or manually alter the catalog. Index builds may take time and
+require disk headroom on the deployed database. Newly migrated native
+catalogs already have the indexes. `athena storage status` reports their
+presence.
+
+Native ranked claim selection uses a bounded source-key lookup instead of
+allowing a history-wide merit source scan. Lead ranking selects small
+pages of merit groups and indexed member/parent lookups, preserving exact
+top-K order and all cutoff ties; an exhausted page budget falls back to
+the original exact ranking, never an approximate scientific decision.
+On a disposable PostgreSQL 16 fixture of 70,000 historical jobs/leads,
+median lead rank was 62.0 ms versus 10.5 ms (three warm samples, 128
+results). The claim-plan comparison was 1.6 ms versus 4.5 ms with shared
+buffer touches 3,092 versus 2,670; the latter bounds lookup to eligible
+jobs, but is not a latency improvement on this fixture. These results
+are not a production benchmark.
+
+Ready reservoir refill starts earlier based on observed projection rate
+and refill latency, and creates bounded slices rather than coupling every
+refill to corpus mining. Historical learning retains bounded independent
+turns even if the reservoir is exhausted. Native homogeneous deferred
+discovery analysis verifies claim identities and all receipt markers,
+batches measurement/lead writes and retires markers atomically. It can
+use a second worker only with a conservatively proven disjoint work
+footprint; overlapping or unknown work is serialized. PostgreSQL
+serialization errors are retried and reduce parallelism temporarily.
+Independent groups may interleave lead arrival order, but a given
+signature retains first-seen provenance and each group retains receipt
+order. Durable bounds, exact evidence verification, historical decisions,
+research approval and timing isolation remain in force.
+
+Diagnostics include stage timing, reservoir watermark/queued/additions,
+active historical and refill work, individual analysis lane throughput,
+allowlisted native index activity and heap/index/TOAST block counters.
+No global PostgreSQL settings are changed, no historical evidence is
+discarded and exact reporting still has corpus-dependent queries.

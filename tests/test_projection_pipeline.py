@@ -36,6 +36,48 @@ class Pipeline(unittest.TestCase):
             entry=SimpleNamespace(finished=time.monotonic()-age+i*.00001,path=i)
             self.window.pending[execution.identity(job)]=(job,entry)
 
+    def test_parallel_derivation_only_for_disjoint_native_receipts(self):
+        self.add(48)
+        for job,entry in self.window.batch(48):
+            self.window.defer(job)
+            entry.record=b"native"
+            entry.learning_keys=frozenset({("signature",job["id"])})
+        pool=ManualPool()
+        self.service.poll(pool,pool)
+        self.assertEqual(set(self.service.tasks),{"analysis","analysis-1"})
+        first=self.service.tasks["analysis"][1]
+        second=self.service.tasks["analysis-1"][1]
+        self.assertFalse(set(j["id"] for j,_ in first)&set(j["id"] for j,_ in second))
+        self.service.tasks["analysis-1"][0].set_result(set())
+        self.service.poll(pool,pool)
+        self.assertEqual(set(self.service.tasks),{"analysis"})
+        # Completion of the tail cannot start another competing turn.
+        self.service.tasks["analysis"][0].set_result(set())
+        self.service.poll(pool,pool)
+        self.assertLess(len(self.window.analysis),48)
+        # Same signature or unknown footprint remains ordered and serial.
+        all_items=list(self.window.analysis.values())
+        self.assertEqual(projection.independent_tail(first,[(second[0][0],first[0][1])]),[])
+        if all_items:
+            all_items[0][1].learning_keys=None
+            self.assertEqual(projection.independent_tail(all_items[:1],all_items[1:]),[])
+
+    def test_predictive_refill_and_no_progress_history_turn(self):
+        r=dispatch.Research(self.base,"fixture")
+        r.tuning={"projection_per_min":1200}
+        r.refill_seconds=8
+        self.assertGreater(r.reservoir_threshold(64),128)
+        self.assertLessEqual(r.reservoir_threshold(64),7*64)
+        r.reservoir_queued=0
+        r.reservoir_watermark=128
+        pool=ManualPool()
+        r.history_tick(pool,"running",{})
+        self.assertIsNone(r.history_task)
+        r.refill_task=Future()
+        r.refill_task.set_result((0,.5))
+        r.history_tick(pool,"running",{})
+        self.assertIsNotNone(r.history_task)
+
     def test_measured_slowdown_tunes_then_recovers_without_touching_evidence(self):
         self.add(184,252)
         for job,_ in self.window.batch(25):

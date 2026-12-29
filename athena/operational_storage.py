@@ -117,6 +117,43 @@ def activate_receipts(base):
             return dict(backend="postgresql",receipt_objects=True)
 
 
+def activate_indexes(base):
+    """Qualified native-only indexes, atomic catalog update, no row migration."""
+    from . import pg_indexes
+    base=Path(base)
+    backend.driver(base)
+    with (workspace.exclusive(base,"updater"),workspace.exclusive(base,"installation"),
+          workspace.exclusive(base,"dashboard"),workspace.exclusive(base),backend.transition(base),
+          resilience.admission(base/"control-admission.lock",priority=True,deadline=time.monotonic()+20)):
+        cfg=backend.configuration(base)
+        if cfg["backend"]!="postgresql" or cfg.get("phase","active")!="active":
+            raise ValueError("Index activation requires an active PostgreSQL authority")
+        with closing(postgres_ledger.Session(cfg["dsn"],cfg["schema"],concurrent=True)) as db:
+            db.own_director()
+            db.own_authority(cfg["authority_id"],exclusive=True)
+            if db.source_sha256!=cfg["source_sha256"]:
+                raise ValueError("Wrong PostgreSQL authority")
+            db.verify_contract()
+            storage_transition.assert_drained(db)
+            journal=result_journal.open_existing(base)
+            if journal is not None and any(journal.pending()):
+                raise ValueError("Durable journal receipts remain; recover and drain first")
+            with db.raw.transaction():
+                db.raw.execute("SET LOCAL synchronous_commit=on")
+                db.raw.execute("SET LOCAL statement_timeout='120s'")
+                added=pg_indexes.install(db.raw,db.schema)
+                if added:
+                    catalog=postgres_ledger.catalog_hash(db.raw,db.schema)
+                    changed=db.raw.execute("""UPDATE athena_native_manifest SET catalog_sha256=%s
+                        WHERE contract_sha256=%s AND catalog_sha256=%s AND authority_id=%s AND source_sha256=%s""",
+                        (catalog,db.contract_sha256,db.catalog_sha256,cfg["authority_id"],cfg["source_sha256"])).rowcount
+                    if changed!=1:
+                        raise ValueError("Native catalog changed during index activation")
+                    for table in dict.fromkeys(item[1] for item in pg_indexes.INDEXES if item[0] in added):
+                        db.raw.execute("ANALYZE "+postgres_ledger.schema_name(db.schema)+"."+postgres_ledger.quote(table))
+            return dict(backend="postgresql",indexes=len(pg_indexes.INDEXES),added=len(added))
+
+
 def finish_migration(base,source,cfg):
     # Idempotent forward completion. No ordinary connection can open while
     # the prepared marker exists, even if archiving is interrupted.

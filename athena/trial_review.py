@@ -136,6 +136,9 @@ def claim(db, ceiling, *, elastic=False):
           CROSS JOIN trials t ON t.id=q.trial
           WHERE q.policy=? AND q.current=1 AND q.state='queued' AND t.state='done' AND t.review='pending'
           AND COALESCE(coalesce(t.digest,'')=q.digest,false)"""
+        if getattr(db,"concurrent",False):
+            ready=ready.replace("CROSS JOIN trials t ON t.id=q.trial",
+                "JOIN LATERAL (SELECT state,review,digest FROM trials WHERE id=q.trial LIMIT 1) t ON true")
         rows = db.execute(ready+" AND q.enqueued IS NULL ORDER BY q.trial LIMIT ?",(POLICY,count)).fetchall()
         if len(rows)<count:
             rows+=db.execute(ready+" AND q.enqueued IS NOT NULL ORDER BY q.enqueued ASC,q.trial LIMIT ?",

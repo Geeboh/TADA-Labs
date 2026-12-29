@@ -115,6 +115,22 @@ def eligible_phase(db,pins):
     return bool(eligible_count(db,pins,existence=True))
 
 
+def ranked_claim_sql(eligible,native):
+    # PG must not hash the full merit history for every small admission.
+    # The unique source job lookup is exactly equivalent.
+    score=discovery_frontier.MERIT_SCORE
+    if native:
+        return """SELECT j.*,p.merit_score FROM research_jobs j JOIN LATERAL
+            (SELECT """+score+""" AS merit_score FROM discovery_merit_sources s
+             JOIN discovery_merit m ON m.group_key=s.group_key
+             WHERE s.job=j.parent AND m.signed_sum<>0 LIMIT 1) p ON true WHERE """+eligible+"""
+             AND j.topic=? ORDER BY p.merit_score DESC,j.rowid LIMIT ?"""
+    return "SELECT j.*,"+score+""" AS merit_score FROM research_jobs j
+        JOIN discovery_merit_sources s ON s.job=j.parent
+        JOIN discovery_merit m ON m.group_key=s.group_key WHERE """+eligible+"""
+        AND j.topic=? AND m.signed_sum<>0 ORDER BY merit_score DESC,j.rowid LIMIT ?"""
+
+
 @resilience.transaction
 def claim(db, capacity, pins, *, kind="phase"):
     """Reserve a batch in one transaction, rechecking live mode, pause and slot limits."""
@@ -138,11 +154,8 @@ def claim(db, capacity, pins, *, kind="phase"):
         # most replacement opportunities are individual slots.
         candidates=[]
         if kind=="phase":
-            ranked=db.execute("SELECT j.*,"+discovery_frontier.MERIT_SCORE+""" AS merit_score
-                FROM research_jobs j JOIN discovery_merit_sources s ON s.job=j.parent
-                JOIN discovery_merit m ON m.group_key=s.group_key WHERE """+eligible+"""
-                AND j.topic=? AND m.signed_sum<>0 ORDER BY merit_score DESC,j.rowid LIMIT ?""",
-                (*args,discovery.TOPIC,count)).fetchall()
+            ranked=db.execute(ranked_claim_sql(eligible,getattr(db,"concurrent",False)),
+                              (*args,discovery.TOPIC,count)).fetchall()
             if ranked:
                 db.execute("INSERT OR IGNORE INTO discovery_dispatch_credit(revision) VALUES(?)",(w.ROOT.name,))
                 credit=db.execute("SELECT credit FROM discovery_dispatch_credit WHERE revision=?",(w.ROOT.name,)).fetchone()[0]

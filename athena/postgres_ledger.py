@@ -257,6 +257,8 @@ def migrate(path,dsn,schema):
         db.execute("""CREATE FUNCTION athena_json_valid(s text) RETURNS boolean LANGUAGE plpgsql IMMUTABLE AS $$
             BEGIN IF s IS NULL THEN RETURN false; END IF; PERFORM s::jsonb; RETURN true;
             EXCEPTION WHEN invalid_text_representation THEN RETURN false; END $$""")
+        from . import pg_indexes
+        pg_indexes.install(db,schema)
         db.execute("INSERT INTO athena_native_manifest(source_sha256,manifest,contract_sha256,catalog_sha256) VALUES(%s,%s,%s,%s)",(before,json.dumps(manifest,sort_keys=True),contract_hash(),catalog_hash(db,schema)))
         # Imported tables have no planner statistics until autovacuum runs.
         # Analyze only the new isolated schema, never another database owner.
@@ -404,7 +406,12 @@ class Session:
             if len(manifests)!=1:
                 self.close();raise ValueError("Missing qualified native migration manifest")
             self.source_sha256,self.contract_sha256,self.catalog_sha256,self.authority_id=manifests[0]
-            try: self.verify_contract()
+            try:
+                self.verify_contract()
+                from .pg_indexes import INDEXES
+                self.performance_indexes=self.raw.execute("""SELECT count(*) FROM pg_catalog.pg_indexes
+                     WHERE schemaname=%s AND indexname=ANY(%s)""",
+                     (schema,[item[0] for item in INDEXES])).fetchone()[0]==len(INDEXES)
             except BaseException:
                 self.close()
                 raise

@@ -309,6 +309,7 @@ class Prepared:
     # inbox writer. The projector independently checks the committed SQL row.
     record: bytes | None = None
     learning: object = None
+    learning_keys: frozenset | None = None
 
 
 @instrument.measured("Receipt validation")
@@ -322,7 +323,8 @@ def prepare(journal, db, path, engine):
             or record["key"]!=task_key(kind,job)):
         raise JournalError("Receipt belongs to another engine, runtime or claim")
     validation=validate(db,kind,job,result)
-    return Prepared(path,record["sha256"],validation,time.monotonic(),learning=_learning(kind,job,result))
+    learning=_learning(kind,job,result)
+    return Prepared(path,record["sha256"],validation,time.monotonic(),learning=learning)
 
 
 def _learning(kind,job,result):
@@ -335,6 +337,33 @@ def _learning(kind,job,result):
             # validated measurement. Derivation reruns the same plan under
             # its ordinary transaction and retains the receipt on failure.
             instrument.emit("Scientific proposal precomputation",0,error=True)
+
+
+def _learning_keys(job,planned):
+    """Conservative pure footprint for independently prepared discovery writes.
+
+    Include *potential* scale leads even if their contribution is duplicate
+    or below threshold, and the source condition/group. Unknown work remains
+    serial. Keys are private in-memory scheduling data, not exported.
+    """
+    if planned is None:
+        return None
+    from . import discovery as d, discovery_frontier as f
+    try:
+        p=job["params"]
+        keys={("job",job["id"]),("group",f.merit_group(p)[0]),("signature",f.signature(p))}
+        for candidate,_,_,_ in planned:
+            if candidate is not None:
+                keys.add(("signature",f.signature(candidate)))
+        for extent in (p["size"]*2,p["size"]//2):
+            if extent in d.SIZES and max(p["a"][0],p["b"][0])<=extent:
+                candidate=d.recipe(p["family"],extent,p["stress"],p["objective"],p["a"],p["b"])
+                if candidate is not None:
+                    keys.add(("signature",f.signature(candidate)))
+        return frozenset(keys)
+    except Exception:
+        # Optional scheduling metadata cannot affect a durable receipt.
+        return None
 
 
 @instrument.measured("Receipt replay verification")
@@ -392,7 +421,7 @@ def _stage(journal,kind,job,engine,result):
         raise JournalError("Result receipt exceeds bounded record size")
     direct=journal._direct_pool
     if direct is not None and unavailable is None and direct.publish(key,expected,raw):
-        return Prepared(journal.path(key),expected,validation,time.monotonic(),raw,learning)
+        return Prepared(journal.path(key),expected,validation,time.monotonic(),raw,learning,_learning_keys(job,learning))
     # A failed native write must never masquerade as durable success. Keep
     # the exact record as a bounded local receipt for restart/online replay.
     path=publish(journal,job,engine,result) if kind=="trial" else journal.append(key,body)
@@ -459,6 +488,20 @@ def _study_claim(held,job):
         raise JournalError("Study receipt differs from durable claim")
 
 
+def _deferred_study(row,job,result,prepared):
+    from . import work_queue
+    values,reason,children=prepared.validation
+    actual=work_queue.unpack(row) if row else None
+    immutable=("id","revision","kind","topic","programme","title","metric","question",
+               "params","parent","depth","atlas","owner","attempts","stamp","lab_pin","started")
+    if (not actual or actual["state"]!="done" or actual["report"]!=result["id"]
+            or any(actual[k]!=job[k] for k in immutable)
+            or [actual["a"],actual["b"]]!=list(values)
+            or actual["reason"]!=reason[:300]):
+        raise JournalError("Deferred study evidence changed")
+    return values,children
+
+
 def _apply(db,record,prepared,engine,defer_analysis=False,lock_claim=False,accumulate=None):
     from . import ledger, work_queue, trial_review, frontier
     _identity(record,prepared,engine)
@@ -497,15 +540,7 @@ def _apply(db,record,prepared,engine,defer_analysis=False,lock_claim=False,accum
                     ledger.analyze_result(db,job,result,prepared.validation)
             elif kind=="study":
                 row=db.execute("SELECT * FROM research_jobs WHERE id=?",(job["id"],)).fetchone()
-                values,reason,children=prepared.validation
-                actual=work_queue.unpack(row) if row else None
-                immutable=("id","revision","kind","topic","programme","title","metric","question",
-                           "params","parent","depth","atlas","owner","attempts","stamp","lab_pin","started")
-                if (not actual or actual["state"]!="done" or actual["report"]!=result["id"]
-                        or any(actual[k]!=job[k] for k in immutable)
-                        or [actual["a"],actual["b"]]!=list(values)
-                        or actual["reason"]!=reason[:300]):
-                    raise JournalError("Deferred study evidence changed")
+                values,children=_deferred_study(row,job,result,prepared)
                 instrument.stage("Derive study leads and merit")
                 work_queue.analyze_result(db,job,values,children,result["id"],result,planned=prepared.learning,accumulate=accumulate)
             else:
@@ -608,6 +643,50 @@ def _native_phase(db,verified,engine):
         raise JournalError("Duplicate or stale research receipt")
     db.execute("INSERT INTO projected_receipts(key,sha256) VALUES "+",".join(["(?,?)"]*(2*len(ids))),receipts)
     return [(True,True)]*len(ids)
+
+
+def _native_analysis(db,verified,engine):
+    """Apply homogeneous discovery derivations atomically in one snapshot.
+
+    Batch reads, lock/recheck the exact claim and digest, and batch receipt
+    marker retirement. The merit accumulator keeps original ordered updates.
+    Anything mixed, replayed or not prepared uses the full ordinary path.
+    """
+    from . import discovery, discovery_frontier
+    if not all(rec["body"].get("kind")=="study" and
+               rec["body"]["job"]["topic"]==discovery.TOPIC and
+               rec["body"]["job"]["kind"]=="phase" for _,rec,_,_ in verified):
+        return
+    keys=[rec["key"] for _,rec,_,_ in verified]
+    known=_known(db,keys)
+    for _,rec,prepared,_ in verified:
+        _identity(rec,prepared,engine)
+        if rec["key"] not in known or "analysis-pending:"+rec["key"] not in known:
+            return
+        if any(known[k][0]!=rec["sha256"] for k in (rec["key"],"analysis-pending:"+rec["key"])):
+            raise JournalError("Conflicting pending analysis")
+    ids=[rec["body"]["job"]["id"] for _,rec,_,_ in verified]
+    if len(set(ids))!=len(ids):
+        raise JournalError("Repeated scientific claim")
+    instrument.stage("Recheck receipt identity")
+    rows=db.execute("SELECT * FROM research_jobs WHERE id IN ("+
+                    ",".join("?" for _ in ids)+') ORDER BY id COLLATE "C" FOR UPDATE',ids)
+    held={row["id"]:row for row in rows}
+    observations=[]
+    for _,rec,prepared,_ in verified:
+        job,result=rec["body"]["job"],rec["body"]["result"]
+        values,children=_deferred_study(held.get(job["id"]),job,result,prepared)
+        if children:
+            return
+        observations.append((job,result,prepared.learning))
+    instrument.stage("Derive study leads and merit")
+    discovery_frontier.learn_many(db,observations)
+    markers=["analysis-pending:"+key for key in keys]
+    changed=db.execute("DELETE FROM projected_receipts WHERE key IN ("+
+                       ",".join("?" for _ in markers)+")",markers)
+    if changed.rowcount!=len(markers):
+        raise JournalError("Missing deferred analysis marker")
+    return [(False,False)]*len(keys)
 
 
 def _check_references(db,verified,archived):
@@ -716,7 +795,8 @@ def project_many(journal,db,receipts,engine,*,defer_analysis=False):
                 if key in actual and actual[key]!=(record["sha256"],encode(record).decode("ascii")):
                     raise JournalError("Conflicting committed native receipt")
             instrument.stage("Apply ledger results")
-            applied=_native_phase(db,verified,engine) if narrow else None
+            applied=(_native_phase(db,verified,engine) if narrow else
+                     _native_analysis(db,verified,engine) if not defer_analysis and getattr(db,"concurrent",False) else None)
             if applied is None:
                 from . import discovery, discovery_frontier
                 accumulate=[] if not defer_analysis and all(
