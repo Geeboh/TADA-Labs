@@ -6,7 +6,8 @@ authoritative scheduler and verified evidence projection. A segment is retired
 only after FULL-synchronous projection, or an exact matching durable receipt.
 """
 from hashlib import sha256
-from contextlib import closing
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 import json
 import os
@@ -18,7 +19,7 @@ import stat
 import tempfile
 import time
 
-from . import instrument, research, workspace
+from . import instrument, native_receipts, research, workspace
 
 PARTITIONS = 48
 MAX_RECORD = 8 << 20
@@ -50,8 +51,26 @@ def digest(data):
     return sha256(data).hexdigest()
 
 
-def private_directory(path):
-    path.mkdir(mode=0o700, exist_ok=True)
+def decode_record(raw,key=None):
+    """Strict canonical receipt verification shared by both durable stores."""
+    try:
+        if not isinstance(raw,bytes) or not 0<len(raw)<=MAX_RECORD:
+            raise JournalError("Invalid receipt size")
+        record=json.loads(raw)
+        if (not isinstance(record,dict) or set(record)!={"version","key","body","sha256"}
+                or record["version"]!=1 or not isinstance(record["key"],str)
+                or not 0<len(record["key"])<=1024 or (key is not None and key!=record["key"])
+                or raw!=encode(record)
+                or record["sha256"]!=digest(encode([1,record["key"],record["body"]]))):
+            raise JournalError("Receipt integrity or routing mismatch")
+        return record
+    except (ValueError,TypeError,KeyError,UnicodeError,OverflowError,RecursionError) as exc:
+        raise JournalError("Cannot verify receipt") from exc
+
+
+def private_directory(path, *, create=True):
+    if create:
+        path.mkdir(mode=0o700, exist_ok=True)
     info = path.lstat()
     if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
             or info.st_mode & 0o022):
@@ -67,8 +86,34 @@ def sync_directory(path):
         os.close(fd)
 
 
+def sync_partitions(paths, pool, stage, flush):
+    """Join every submitted fsync, even on submission or device failure.
+
+    The caller owns ordering relative to parent directories and SQL. Count
+    actual partition flushes separately from elapsed wall time at the barrier.
+    """
+    if not paths:
+        return
+    instrument.stage(stage)
+    sync = instrument.measured(stage)(flush)
+    if pool is None or len(paths) == 1:
+        for path in sorted(paths):
+            sync(path)
+        return
+    pending = []
+    try:
+        for path in sorted(paths):
+            pending.append(pool.submit(sync, path))
+    finally:
+        wait(pending)
+    for task in pending:
+        task.result()
+
+
 class Journal:
     def __init__(self, base):
+        self._sync_pool = None
+        self._direct_pool = None
         self.base = Path(base)
         self.root = private_directory(self.base / DIRECTORY)
         self.partitions = tuple(private_directory(self.root / f"{i:02d}")
@@ -76,6 +121,41 @@ class Journal:
         # Persist new directory entries before acknowledging any receipt.
         sync_directory(self.root)
         sync_directory(self.base)
+
+    @contextmanager
+    def sync_pool(self):
+        """One shared pool for the lifetime of native projection workers."""
+        if self._sync_pool is not None:
+            raise JournalError("Journal sync pool already active")
+        with ThreadPoolExecutor(max_workers=4, thread_name_prefix="athena-fsync") as pool:
+            self._sync_pool = pool
+            try:
+                yield self
+            finally:
+                self._sync_pool = None
+
+    @contextmanager
+    def direct_pool(self):
+        """Enable the qualified PostgreSQL inbox for this director run."""
+        if self._direct_pool is not None:
+            raise JournalError("Native receipt inbox already active")
+        with native_receipts.Pool(self.base) as pool:
+            self._direct_pool=pool
+            try:
+                yield self
+            finally:
+                self._direct_pool=None
+
+    def direct_status(self):
+        return self._direct_pool.status() if self._direct_pool is not None else None
+
+    def read_prepared(self,entry):
+        if entry.record is None:
+            return self.read(entry.path)
+        record=decode_record(entry.record)
+        if self.path(record["key"])!=entry.path or record["sha256"]!=entry.sha256:
+            raise JournalError("Prepared native receipt differs from its identity")
+        return record
 
     def path(self, key):
         if not isinstance(key, str) or not key or len(key) > 1024:
@@ -98,12 +178,9 @@ class Journal:
                 raw = stream.read(MAX_RECORD + 1)
             if len(raw) != info.st_size or len(raw) > MAX_RECORD:
                 raise JournalError("Changed journal segment")
-            record = json.loads(raw)
-            if (not isinstance(record, dict) or set(record) != {"version", "key", "body", "sha256"}
-                    or record["version"] != 1 or self.path(record["key"]) != path
-                    or raw != encode(record)
-                    or record["sha256"] != digest(encode([1, record["key"], record["body"]]))):
-                raise JournalError("Journal segment integrity or routing mismatch")
+            record = decode_record(raw)
+            if self.path(record["key"]) != path:
+                raise JournalError("Journal segment routing mismatch")
             return record
         except (OSError, ValueError, TypeError, KeyError, UnicodeError) as exc:
             raise JournalError("Cannot verify journal segment") from exc
@@ -180,8 +257,7 @@ class Journal:
             raise JournalError("Cannot retire projected receipt") from exc
         finally:
             try:
-                for parent in sorted(touched):
-                    sync_directory(parent)
+                sync_partitions(touched, self._sync_pool, "Sync journal partitions", sync_directory)
             except OSError as exc:
                 raise JournalError("Cannot sync projected receipt retirement") from exc
 
@@ -229,6 +305,9 @@ class Prepared:
     sha256: str
     validation: object
     finished: float
+    # Native records are immutable byte strings acknowledged by the shared
+    # inbox writer. The projector independently checks the committed SQL row.
+    record: bytes | None = None
 
 
 @instrument.measured("Receipt validation")
@@ -274,20 +353,30 @@ def stage(journal,kind,job,engine,result):
         else:
             validation=validate(None,kind,job,result)
     except sqlite3.Error as exc:
+        if journal._direct_pool is not None and not native_receipts.availability(exc):
+            raise JournalError("Native receipt validation integrity or authority failure") from exc
         # Preserve the completed computation for replay; never requeue a claim
         # merely because the verifier's database read was unavailable.
         unavailable=exc
-    if kind=="trial":
-        path=publish(journal,job,engine,result)
-    else:
-        path=journal.append(task_key(kind,job),dict(kind=kind,job=job,engine=engine,
-                            runtime=workspace.ROOT.name,result=result))
     body=dict(job=job,engine=engine,runtime=workspace.ROOT.name,result=result)
     if kind!="trial":
         body["kind"]=kind
-    expected=digest(encode([1,task_key(kind,job),body]))
+    key=task_key(kind,job)
+    expected=digest(encode([1,key,body]))
+    raw=encode(dict(version=1,key=key,body=body,sha256=expected))
+    if len(raw)>MAX_RECORD:
+        raise JournalError("Result receipt exceeds bounded record size")
+    direct=journal._direct_pool
+    if direct is not None and unavailable is None and direct.publish(key,expected,raw):
+        return Prepared(journal.path(key),expected,validation,time.monotonic(),raw)
+    # A failed native write must never masquerade as durable success. Keep
+    # the exact record as a bounded local receipt for restart/online replay.
+    path=publish(journal,job,engine,result) if kind=="trial" else journal.append(key,body)
     if journal.read(path)["sha256"]!=expected:
         raise JournalError("Published result differs from validated result")
+    if direct is not None:
+        direct.fallback()
+        instrument.emit("Native inbox local fallback",0)
     if unavailable is not None:
         raise JournalError("Verification database unavailable; receipt retained for replay") from unavailable
     return Prepared(path,expected,validation,time.monotonic())
@@ -301,9 +390,24 @@ def perform_review(journal,base,job,engine):
 
 def perform_study(journal,kind,base,job,lock,progress,session):
     from . import research_worker,timed_studies
-    result=(research_worker.perform(base,job,lock,progress) if kind=="phase"
-            else timed_studies.perform(base,job,lock,progress,session))
-    return stage(journal,"study",job,workspace_engine(journal),result) if result is not None else None
+    if kind=="phase":
+        result=(research_worker.perform(base,job,lock,progress,retain_success=False)
+                if journal._direct_pool is not None else research_worker.perform(base,job,lock,progress))
+    else:
+        result=timed_studies.perform(base,job,lock,progress,session)
+    if result is None:
+        return None
+    try:
+        return stage(journal,"study",job,workspace_engine(journal),result)
+    except Exception as exc:
+        # Preserve any completed follow-up for recovery if its normal
+        # acknowledgement failed. The durable fallback does not clear errors.
+        if kind=="phase" and journal._direct_pool is not None:
+            try:
+                research_worker.retain_report(base,job,result)
+            except Exception:
+                raise JournalError("Unacknowledged study and report retention failed") from exc
+        raise
 
 
 def workspace_engine(journal):
@@ -311,16 +415,35 @@ def workspace_engine(journal):
     return research.engine()
 
 
-def _apply(db,record,prepared,engine,defer_analysis=False,lock_claim=False):
-    from . import ledger, work_queue, trial_review, frontier
+def _identity(record,prepared,engine):
     body=record["body"]
     kind=body.get("kind","trial")
-    job,result=body["job"],body["result"]
+    job=body["job"]
     if (record["sha256"]!=prepared.sha256 or body["engine"]!=engine
             or body["runtime"]!=workspace.ROOT.name or record["key"]!=task_key(kind,job)):
         raise JournalError("Receipt changed or belongs to another claim")
+
+
+def _study_claim(held,job):
+    from . import work_queue
+    if held is None:
+        raise JournalError("Unknown study claim")
+    actual=work_queue.unpack(held)
+    immutable=("id","revision","kind","topic","programme","title","metric","question",
+               "params","parent","depth","atlas","owner","state","attempts","stamp","lab_pin","started")
+    if actual["state"]!="running" or any(actual[k]!=job[k] for k in immutable):
+        raise JournalError("Study receipt differs from durable claim")
+
+
+def _apply(db,record,prepared,engine,defer_analysis=False,lock_claim=False):
+    from . import ledger, work_queue, trial_review, frontier
+    _identity(record,prepared,engine)
+    body=record["body"]
+    kind=body.get("kind","trial")
+    job,result=body["job"],body["result"]
     key=record["key"]
     if lock_claim:
+        instrument.stage("Lock receipt claim")
         # Trial updates and META invalidation use the same lock order:
         # source trial first, then its review row. Study claims are disjoint.
         table="research_jobs" if kind=="study" else "trials"
@@ -328,6 +451,7 @@ def _apply(db,record,prepared,engine,defer_analysis=False,lock_claim=False):
         if kind=="review":
             db.execute("SELECT trial FROM meta_trial_reviews WHERE trial=? AND digest=? AND policy=? FOR UPDATE",
                        (job["id"],job["digest"],job["policy"])).fetchone()
+    instrument.stage("Recheck receipt identity")
     ack=db.execute("SELECT sha256 FROM projected_receipts WHERE key=?",(key,)).fetchone()
     marker="analysis-pending:"+key
     pending=db.execute("SELECT sha256 FROM projected_receipts WHERE key=?",(marker,)).fetchone() if ack else None
@@ -345,6 +469,7 @@ def _apply(db,record,prepared,engine,defer_analysis=False,lock_claim=False):
                     ("done",job["attempts"]+1,job["revision"],job["lab"],job["number"],research.digest(result),research.dump(result))):
                     raise JournalError("Deferred trial evidence changed")
                 if row["review"]!="rejected":
+                    instrument.stage("Derive trial follow-ups")
                     ledger.analyze_result(db,job,result,prepared.validation)
             elif kind=="study":
                 row=db.execute("SELECT * FROM research_jobs WHERE id=?",(job["id"],)).fetchone()
@@ -357,6 +482,7 @@ def _apply(db,record,prepared,engine,defer_analysis=False,lock_claim=False):
                         or [actual["a"],actual["b"]]!=list(values)
                         or actual["reason"]!=reason[:300]):
                     raise JournalError("Deferred study evidence changed")
+                instrument.stage("Derive study leads and merit")
                 work_queue.analyze_result(db,job,values,children,result["id"],result)
             else:
                 raise JournalError("Unexpected deferred analysis lane")
@@ -365,6 +491,7 @@ def _apply(db,record,prepared,engine,defer_analysis=False,lock_claim=False):
     newly_applied=True
     deferred=False
     if kind=="trial":
+        instrument.stage("Verify and apply trial")
         row=db.execute("SELECT state,attempts,revision,lab,number,digest,result FROM trials WHERE id=?",
                          (job["id"],)).fetchone()
         if (row is None or (row["attempts"],row["revision"],row["lab"],row["number"])
@@ -381,14 +508,9 @@ def _apply(db,record,prepared,engine,defer_analysis=False,lock_claim=False):
         else:
             newly_applied=False
     elif kind=="study":
+        instrument.stage("Verify and apply study")
         held=db.execute("SELECT * FROM research_jobs WHERE id=?",(job["id"],)).fetchone()
-        if held is None:
-            raise JournalError("Unknown study claim")
-        actual=work_queue.unpack(held)
-        immutable=("id","revision","kind","topic","programme","title","metric","question",
-                   "params","parent","depth","atlas","owner","state","attempts","stamp","lab_pin","started")
-        if actual["state"]!="running" or any(actual[k]!=job[k] for k in immutable):
-            raise JournalError("Study receipt differs from durable claim")
+        _study_claim(held,job)
         values,reason,children=prepared.validation
         if defer_analysis and job["kind"]=="phase":
             work_queue.commit_result(db,job,values,reason,result["id"])
@@ -396,6 +518,7 @@ def _apply(db,record,prepared,engine,defer_analysis=False,lock_claim=False):
         else:
             work_queue.apply_result(db,job,values,reason,children,result["id"],evidence=result)
     elif kind=="review":
+        instrument.stage("Verify and apply trial review")
         held=db.execute("""SELECT 1 FROM meta_trial_reviews WHERE trial=? AND digest=? AND policy=?
                AND attempts=? AND state='running'""",(job["id"],job["digest"],job["policy"],job["attempt"])).fetchone()
         if not held:
@@ -409,6 +532,72 @@ def _apply(db,record,prepared,engine,defer_analysis=False,lock_claim=False):
     return newly_applied,deferred
 
 
+def _known(db,keys):
+    # A bounded indexed lookup for a whole batch. Acknowledgments observed
+    # before archive validation are never treated as write authority.
+    wanted=[key for k in keys for key in (k,"analysis-pending:"+k)]
+    return {key:(checksum,obj) for key,checksum,obj in db.execute(
+        """SELECT p.key,p.sha256,e.object_sha256 FROM projected_receipts p
+           LEFT JOIN evidence_objects e ON e.key=p.key WHERE p.key IN ("""
+        +",".join("?" for _ in wanted)+")",wanted)}
+
+
+def _native_phase(db,verified,engine):
+    """Apply fresh, ordinary phase results in a bounded native transaction.
+
+    Lock all source identities in stable order before checking acknowledgments.
+    Replays and mixed batches always use the normal idempotent path. Deriving
+    science remains a separate SERIALIZABLE transaction with receipt validation.
+    """
+    if not all(record["body"].get("kind")=="study" and
+               record["body"]["job"]["kind"]=="phase" for _,record,_,_ in verified):
+        return
+    ids=[record["body"]["job"]["id"] for _,record,_,_ in verified]
+    if len(set(ids))!=len(ids):
+        raise JournalError("Repeated phase claim")
+    instrument.stage("Lock study claims")
+    rows=db.execute("SELECT * FROM research_jobs WHERE id IN ("+",".join("?" for _ in ids)
+                    +') ORDER BY id COLLATE "C" FOR UPDATE',ids)
+    held={row["id"]:row for row in rows}
+    if _known(db,[record["key"] for _,record,_,_ in verified]):
+        return
+    instrument.stage("Verify study claims")
+    results=[]
+    receipts=[]
+    for _,record,prepared,_ in verified:
+        _identity(record,prepared,engine)
+        job=record["body"]["job"]
+        _study_claim(held.get(job["id"]),job)
+        values,reason,_=prepared.validation
+        a,b=values
+        results.extend((job["id"],job["stamp"],job["revision"],time.time(),
+                        reason[:300],a,b,record["body"]["result"]["id"]))
+        key=record["key"]
+        receipts.extend((key,record["sha256"],"analysis-pending:"+key,record["sha256"]))
+    instrument.stage("Write study results")
+    row="(?::text,?::bigint,?::text,?::double precision,?::text,?::double precision,?::double precision,?::text)"
+    updated=db.execute("""UPDATE research_jobs AS j SET state='done',step=4,finished=v.finished,
+         reason=v.reason,a=v.a,b=v.b,report=v.report FROM (VALUES """+
+         ",".join([row]*len(ids))+""") AS v(id,stamp,revision,finished,reason,a,b,report)
+         WHERE j.id=v.id AND j.stamp=v.stamp AND j.revision=v.revision AND j.state='running'""",results)
+    if updated.rowcount!=len(ids):
+        raise JournalError("Duplicate or stale research receipt")
+    db.execute("INSERT INTO projected_receipts(key,sha256) VALUES "+",".join(["(?,?)"]*(2*len(ids))),receipts)
+    return [(True,True)]*len(ids)
+
+
+def _check_references(db,verified,archived):
+    new=[(record["key"],obj) for path,record,_,obj in verified if path not in archived]
+    if new:
+        db.execute("INSERT OR IGNORE INTO evidence_objects(key,object_sha256) VALUES "+
+                   ",".join(["(?,?)"]*len(new)),[v for row in new for v in row])
+    expected={record["key"]:obj for _,record,_,obj in verified}
+    actual=dict(db.execute("SELECT key,object_sha256 FROM evidence_objects WHERE key IN ("+
+                           ",".join("?" for _ in expected)+")",tuple(expected)))
+    if actual!=expected:
+        raise JournalError("Conflicting archive reference")
+
+
 @instrument.measured("Result journal projection")
 def project_many(journal,db,receipts,engine,*,defer_analysis=False):
     """Validate outside the WAL writer lock; atomically project a bounded batch."""
@@ -418,32 +607,67 @@ def project_many(journal,db,receipts,engine,*,defer_analysis=False):
         raise JournalError("Journal projection requires FULL SQLite synchronous mode")
     from .evidence_store import Store
     from . import frontier
-    archive=Store(journal.base)
+    instrument.stage("Check journal segments")
     verified=[]
     archived={}
     began=time.monotonic()
     try:
+        segments=[]
+        files=set()
+        direct={}
         for entry in receipts:
             path=entry.path if isinstance(entry,Prepared) else entry
-            record=journal.read(path)
-            # A previous acknowledged commit is safe to retire without replaying
-            # a later state change. Never trust a persisted validation token.
-            ack=db.execute("SELECT sha256 FROM projected_receipts WHERE key=?",(record["key"],)).fetchone()
-            marker=ack and db.execute("SELECT 1 FROM projected_receipts WHERE key=?",("analysis-pending:"+record["key"],)).fetchone()
-            if marker:
-                ref=db.execute("SELECT object_sha256 FROM evidence_objects WHERE key=?",(record["key"],)).fetchone()
-                if not ref or ref[0]!=digest(encode(record)) or archive.get(ref[0])!=encode(record):
+            record=journal.read_prepared(entry) if isinstance(entry,Prepared) else journal.read(path)
+            segments.append((entry,path,record))
+            if isinstance(entry,Prepared) and entry.record is not None:
+                direct[record["key"]]=(record["sha256"],entry.record.decode("ascii"))
+            else:
+                files.add(path)
+        keys=[record["key"] for _,_,record in segments]
+        if len(set(keys))!=len(keys):
+            raise JournalError("Duplicate journal projection")
+        instrument.stage("Read receipt acknowledgments")
+        known=_known(db,keys)
+        # An uncertain native COMMIT may also have produced a fallback file.
+        # In this case the original SQL record is the evidence object.
+        retained=native_receipts.load(db,[record["key"] for _,path,record in segments if path in files])
+        for _,path,record in segments:
+            key=record["key"]
+            if key in retained:
+                expected=record["sha256"],encode(record).decode("ascii")
+                if retained[key]!=expected:
+                    raise JournalError("Conflicting local and native receipt")
+                direct[key]=expected
+        instrument.stage("Verify journal evidence")
+        # Native receipts need no filesystem object. Existing legacy archive
+        # references still verify the exact acknowledged file.
+        file_segments=[(path,record) for _,path,record in segments
+                       if record["key"] not in direct or known.get(record["key"],(None,None))[1]]
+        archive=None
+        if file_segments:
+            existing=all("analysis-pending:"+record["key"] in known or record["key"] in direct
+                         for _,record in file_segments)
+            if existing:
+                instrument.stage("Verify archived objects")
+            archive=Store(journal.base,read_only=existing)
+        for entry,path,record in segments:
+            ack=known.get(record["key"])
+            marker=known.get("analysis-pending:"+record["key"])
+            native=record["key"] in direct
+            if (marker and not native) or (native and ack and ack[1]):
+                raw=encode(record)
+                if not ack or not ack[1] or ack[1]!=digest(raw) or archive.get(ack[1])!=raw:
                     raise JournalError("Deferred analysis archive differs from acknowledged evidence")
-                archived[path]=ref[0]
+                archived[path]=ack[1]
             prepared=(entry if isinstance(entry,Prepared) else
                       Prepared(path,record["sha256"],None,time.monotonic()) if ack and not marker else prepare(journal,db,path,engine))
-            # Persist immutable evidence before acknowledging the indexed projection.
             verified.append((path,record,prepared))
-        # One fsync per touched hash partition and one for the archive root,
-        # not one root fsync per receipt.
-        keys=iter(archive.put_many((path,encode(record)) for path,record,_ in verified if path not in archived)
-                  if any(path not in archived for path,_,_ in verified) else [])
-        verified=[(*item,archived[item[0]] if item[0] in archived else next(keys)) for item in verified]
+        # One fsync per touched hash partition, only on the legacy path.
+        local=[(path,encode(record)) for path,record,_ in verified if path not in archived and record["key"] not in direct]
+        instrument.stage("Link and sync evidence archive")
+        objects=iter(archive.put_many(local,pool=journal._sync_pool) if local else [])
+        verified=[(*item,archived[item[0]] if item[0] in archived else
+                   None if item[1]["key"] in direct else next(objects)) for item in verified]
         instrument.emit("Projection validation and archive",time.monotonic()-began)
         began=time.monotonic()
         narrow=defer_analysis and getattr(db,"concurrent",False) and all(
@@ -451,18 +675,32 @@ def project_many(journal,db,receipts,engine,*,defer_analysis=False):
             (body.get("kind","trial")=="study" and body["job"]["kind"]=="phase") or
             (body.get("kind","trial")=="trial" and body["job"]["number"]<=frontier.OFFSET)
             for _,record,_,_ in verified for body in (record["body"],))
+        instrument.stage("Wait for writer admission")
         with db:
             if narrow:
                 db.begin_receipts()
             else:
                 db.execute("BEGIN IMMEDIATE")
-            applied=[]
-            for path,record,prepared,object_sha in verified:
-                applied.append(_apply(db,record,prepared,engine,defer_analysis,narrow))
-                if path not in archived:
-                    db.execute("INSERT OR IGNORE INTO evidence_objects VALUES(?,?)",(record["key"],object_sha))
-                if db.execute("SELECT object_sha256 FROM evidence_objects WHERE key=?",(record["key"],)).fetchone()[0]!=object_sha:
-                    raise JournalError("Conflicting archive reference")
+            # Verify the committed native bytes while locking their rows
+            # for the same transaction that acknowledges the projection.
+            instrument.stage("Verify native receipt objects")
+            actual=native_receipts.load(db,keys,lock=True)
+            if any(actual.get(key)!=value for key,value in direct.items()):
+                raise JournalError("Native receipt missing or changed")
+            for _,record,_,_ in verified:
+                key=record["key"]
+                if key in actual and actual[key]!=(record["sha256"],encode(record).decode("ascii")):
+                    raise JournalError("Conflicting committed native receipt")
+            instrument.stage("Apply ledger results")
+            applied=_native_phase(db,verified,engine) if narrow else None
+            if applied is None:
+                applied=[_apply(db,record,prepared,engine,defer_analysis,narrow)
+                         for _,record,prepared,_ in verified]
+            instrument.stage("Check archive references")
+            references=[item for item in verified if item[3] is not None]
+            if references:
+                _check_references(db,references,archived)
+            instrument.stage("Commit ledger transaction")
         instrument.emit("Projection SQL transaction",time.monotonic()-began)
     except (JournalError,sqlite3.Error):
         raise
@@ -480,8 +718,11 @@ def project_many(journal,db,receipts,engine,*,defer_analysis=False):
             outstanding.add(path)
             continue
         instrument.emit("Receipt projection wait",time.monotonic()-prepared.finished)
-        retiring.append((path,record))
+        if path in files:
+            retiring.append((path,record))
+    instrument.stage("Retire committed journal segments")
     journal.retire_many(retiring)
+    instrument.stage("Journal batch complete")
     return outstanding
 
 
@@ -502,6 +743,25 @@ def replay(journal,db,engine):
     if batch:
         project_many(journal,db,batch,engine)
         count+=len(batch)
+    # The database inbox contains durable records with either no
+    # acknowledgment or an outstanding scientific analysis marker.
+    # Complete both before recovering any interrupted claims.
+    while rows:=native_receipts.pending(db):
+        native=[]
+        for key,checksum,text in rows:
+            try:
+                raw=text.encode("ascii")
+            except (AttributeError,UnicodeError) as exc:
+                raise JournalError("Invalid native receipt encoding") from exc
+            record=decode_record(raw,key)
+            body=record["body"]
+            kind=body.get("kind","trial")
+            job,result=body["job"],body["result"]
+            if checksum!=record["sha256"] or body["engine"]!=engine or body["runtime"]!=workspace.ROOT.name or task_key(kind,job)!=key:
+                raise JournalError("Native receipt differs from its pinned claim")
+            native.append(Prepared(journal.path(key),checksum,validate(db,kind,job,result),time.monotonic(),raw))
+        project_many(journal,db,native,engine)
+        count+=len(native)
     require_analysis_drained(db)
     return count
 
@@ -509,3 +769,5 @@ def replay(journal,db,engine):
 def require_analysis_drained(db):
     if db.execute("SELECT 1 FROM projected_receipts WHERE key LIKE 'analysis-pending:%' LIMIT 1").fetchone():
         raise JournalError("Missing deferred analysis receipt")
+    if native_receipts.pending(db,1):
+        raise JournalError("Unprojected PostgreSQL receipt requires recovery")

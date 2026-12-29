@@ -1,6 +1,6 @@
 """Actual authority transfer, concurrent writes, worker reads and reverse export."""
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, nullcontext
 import importlib.util
 import json
 import os
@@ -103,11 +103,10 @@ class OperationalStorage(unittest.TestCase):
 from pathlib import Path
 sys.path.insert(0,sys.argv[1])
 resource.setrlimit(resource.RLIMIT_AS,(512<<20,512<<20))
-from athena import intelligence,meta,institution
-from contextlib import closing
-with closing(intelligence.readonly(Path(sys.argv[2]))) as db:
-    assert sum(1 for r in meta._records(db) if r.outcome=='Negative')==66000
-    assert institution.report(db)['totals']['done']==66000
+from athena import intelligence
+analysis=intelligence.analyze(Path(sys.argv[2]),{})
+assert analysis['history']['totals']['done']==66000
+assert sum(i['n'] for i in analysis['meta']['outcomes'] if i['outcome']=='Negative')==66000
 """
                     task=subprocess.Popen([sys.executable,"-I","-B","-S","-c",code,
                                            str(ledger.__file__.split("/athena/")[0]),str(base)],
@@ -318,7 +317,89 @@ with closing(intelligence.readonly(Path(sys.argv[2]))) as db:
                     with psycopg.connect(dsn) as conn:
                         conn.execute("DROP SCHEMA IF EXISTS "+postgres_ledger.schema_name(schema)+" CASCADE")
 
+    def test_native_phase_batch_cost_rollback_and_replay(self):
+        from unittest.mock import patch
+        import psycopg
+        from athena import discovery as d, discovery_frontier as f
+        dsn=os.environ["ATHENA_TEST_POSTGRES_DSN"]
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            self.install_driver(base,psycopg)
+            with closing(ledger.initialize(base)) as source:
+                work_queue.seed(source)
+                with source:
+                    source.execute("UPDATE research_jobs SET state='done',finished=1")
+            schema=operational_storage.migrate(base,dsn,backup_confirmed=True)["schema"]
+            try:
+                with closing(ledger.connect(base)) as db:
+                    ledger.control(db,{"slots":64,"seconds":60})
+                    ledger.control(db,{"mode":"running"})
+                    f.refill(db,64,{})
+                    jobs=work_queue.claim(db,32,{})
+                    self.assertEqual(len(jobs),32)
+                    changes=[(step,j["id"],j["stamp"]) for j in jobs for step in (1,2,3,4)]
+                    changes.append((1,jobs[0]["id"],jobs[0]["stamp"]-1))
+                    work_queue.progress(db,changes,"")
+                    self.assertEqual(db.execute("SELECT count(*) FROM research_jobs WHERE state='running' AND step=4").fetchone()[0],32)
+                    journal=result_journal.Journal(base)
+                    engine=research.engine()
+                    receipts=[]
+                    for job in jobs:
+                        arms=[d.probe(job["params"],arm) for arm in "ABBA"]
+                        row=dict(parent=job["parent"],depth=job["depth"],lab_pin=job["lab_pin"],
+                                 claim=job["id"],params=job["params"],topic=job["topic"],revision=job["revision"],
+                                 attempt=job["attempts"],id=f'study-{job["stamp"]}',arms=arms,
+                                 decision=d.compare(job["params"],arms))
+                        receipts.append(result_journal.stage(journal,"study",job,engine,row))
+                    # All durable identities must be checked before even the first result is applied.
+                    with db:
+                        db.execute("UPDATE research_jobs SET title='changed' WHERE id=?",(jobs[-1]["id"],))
+                    def commit():
+                        return result_journal.project_many(journal,db,receipts,engine,defer_analysis=True)
+                    with self.assertRaisesRegex(result_journal.JournalError,"durable claim"):
+                        commit()
+                    with db:
+                        db.execute("UPDATE research_jobs SET title=? WHERE id=?",(jobs[-1]["title"],jobs[-1]["id"]))
+                    # Simulate an archive failure after the set-wise update but before commit.
+                    with patch.object(result_journal,"_check_references",side_effect=result_journal.JournalError("archive failed")):
+                        with self.assertRaisesRegex(result_journal.JournalError,"archive failed"):
+                            commit()
+                    self.assertEqual(db.execute("SELECT count(*) FROM research_jobs WHERE state='running'").fetchone()[0],32)
+                    self.assertEqual(db.execute("SELECT count(*) FROM projected_receipts").fetchone()[0],0)
+                    self.assertEqual(len(list(journal.pending())),32)
+                    with patch.object(db,"execute",wraps=db.execute) as execute:
+                        self.assertEqual(commit(),{r.path for r in receipts})
+                        self.assertLessEqual(execute.call_count,12)
+                    self.assertEqual(commit(),{r.path for r in receipts})
+                    self.assertEqual(db.execute("SELECT count(*) FROM projected_receipts").fetchone()[0],64)
+                    self.assertEqual(result_journal.replay(journal,db,engine),32)
+                    self.assertEqual(result_journal.replay(journal,db,engine),0)
+                    self.assertEqual(db.execute("SELECT count(*) FROM projected_receipts").fetchone()[0],32)
+                    self.assertEqual(db.execute("SELECT count(*) FROM evidence_objects").fetchone()[0],32)
+                    self.assertEqual(db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],32)
+                    # Backfill verifies the reports and cannot double-count the
+                    # live writer's assignments. Both ledgers admit undated
+                    # legacy reviews first, breaking ties in trial order.
+                    before=db.execute("SELECT sum(n) FROM discovery_merit").fetchone()[0]
+                    f.history_step(db)
+                    self.assertEqual(db.execute("SELECT sum(n) FROM discovery_merit").fetchone()[0],before)
+                    with db:
+                        for i,stamp in enumerate((7,None,2,2,None)):
+                            db.execute("""INSERT INTO trials(id,lab,number,finished,digest,state)
+                                VALUES(?,'LAB-001',?,?,?,'done')""",(f"test-{i}",i+50,stamp,"digest"))
+                    admitted=trial_review.claim(db,4,elastic=True)
+                    self.assertEqual([j["id"] for j in admitted],[f"test-{i}" for i in (1,4,2,3)])
+            finally:
+                with psycopg.connect(dsn) as conn:
+                    conn.execute("DROP SCHEMA IF EXISTS "+postgres_ledger.schema_name(schema)+" CASCADE")
+
     def test_sustained_mixed_64_slot_journal_on_authority(self):
+        self.sustained_mixed_64(False)
+
+    def test_sustained_mixed_64_slot_direct_on_authority(self):
+        self.sustained_mixed_64(True)
+
+    def sustained_mixed_64(self,direct):
         import psycopg
         from athena import discovery as d, discovery_frontier as f
         dsn=os.environ["ATHENA_TEST_POSTGRES_DSN"]
@@ -359,7 +440,8 @@ with closing(intelligence.readonly(Path(sys.argv[2]))) as db:
                     service=projection.Native(base,journal,engine,window,lambda job:None)
                     f.refill(db,64,{})
                     deadline=time.monotonic()+120
-                    with service, ThreadPoolExecutor(4) as projectors, ThreadPoolExecutor(1) as analysis:
+                    with (service, journal.sync_pool(), journal.direct_pool() if direct else nullcontext(),
+                          ThreadPoolExecutor(4) as projectors, ThreadPoolExecutor(1) as analysis):
                         def tick():
                             service.poll(projectors,analysis)
                             self.assertLessEqual(execution.debt(db),192)
@@ -396,10 +478,12 @@ with closing(intelligence.readonly(Path(sys.argv[2]))) as db:
                                 with psycopg.connect(dsn) as blocker:
                                     blocker.execute("SET search_path TO "+postgres_ledger.schema_name(schema))
                                     blocker.execute("SELECT id FROM trials WHERE id=%s FOR UPDATE",(reviews[0]["id"],))
+                                    blocker.execute("SELECT id FROM research_jobs WHERE id=%s FOR UPDATE",(studies[0]["id"],))
                                     until=time.monotonic()+15
-                                    while db.execute("SELECT state FROM research_jobs WHERE id=?",(studies[0]["id"],)).fetchone()[0]!="done":
+                                    while not db.execute("SELECT 1 FROM research_jobs WHERE state='done' AND id IN (SELECT value FROM json_each(?)) LIMIT 1",
+                                            (json.dumps([j["id"] for j in studies[1:]]),)).fetchone():
                                         tick()
-                                        self.assertLess(time.monotonic(),until,"Locked review blocked independent study")
+                                        self.assertLess(time.monotonic(),until,"Locked review and study blocked all study lanes")
                                         time.sleep(.01)
                                     blocker.rollback()
                             # Start the old wave's projection, then refill the
@@ -414,13 +498,17 @@ with closing(intelligence.readonly(Path(sys.argv[2]))) as db:
                     self.assertEqual(db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],144)
                     self.assertEqual(db.execute("SELECT count(*) FROM trials WHERE review!='pending'").fetchone()[0],0)
                     self.assertEqual(list(journal.pending()),[])
+                    if direct:
+                        self.assertEqual(db.execute("SELECT count(*) FROM receipt_objects").fetchone()[0],192)
+                        self.assertEqual(db.execute("SELECT count(*) FROM evidence_objects").fetchone()[0],0)
                     # Kill the projection/derivation boundary and restart
                     # from persisted PostgreSQL authority and immutable receipt.
                     job=work_queue.claim(db,1,{})[0]
-                    entry=measurement(job)
+                    with journal.direct_pool() if direct else nullcontext():
+                        entry=measurement(job)
                     with closing(ledger.connect(base)) as sink:
                         self.assertEqual(result_journal.project_many(journal,sink,[entry],engine,defer_analysis=True),{entry.path})
-                    self.assertTrue(entry.path.exists())
+                    self.assertEqual(entry.path.exists(),not direct)
                     self.assertEqual(db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],144)
                     with closing(ledger.connect(base)) as restarted:
                         self.assertEqual(result_journal.replay(journal,restarted,engine),1)

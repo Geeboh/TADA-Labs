@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import sqlite3
@@ -83,7 +84,7 @@ def directions(history, old, now, generation):
     return dict(closures=log[:256], counts=counts, directions=state, since=old.get("since", now))
 
 
-def analyze(base, previous):
+def analyze(base, previous, *, progress=lambda *args: None):
     """Run only in the disposable worker. Tie every recommendation to one consistent snapshot."""
     from . import deep_dive, institution, meta, phase_knowledge, next_phase
     now = time.time()
@@ -93,23 +94,36 @@ def analyze(base, previous):
     if refresh:
         # Git observations and worktree checks can be slow. Do not hold a
         # SQLite read transaction while inspecting immutable Git objects.
+        progress("source inventory")
         captured=phase_knowledge._read_sources(w.ROOT)
+        progress("branch pins")
         pins=next_phase.inspect_pins(base)
+        progress("technical evidence")
         institutional=dict(generated=now,pins=pins,evidence=next_phase.evidence(base,
             {k:v["pin"] if v["status"]=="Pinned" else None for k,v in pins.items()}))
+    progress("historical decisions")
     tracked_questions=deep_dive.tracked_questions(base)
+    progress("read snapshot")
     with closing(readonly(base)) as db:
         epoch = experiment.epoch(db)
-        history = institution.report(db, tracked_questions=tracked_questions)
+        observations = []
+        history = institution.report(db, tracked_questions=tracked_questions,
+                                     observations=observations, progress=progress)
+        progress("direction transitions")
         generation = db.execute("SELECT coalesce(max(generation),0) FROM extraction_methods").fetchone()[0]
         transitions = directions(history, previous.get("tracked", {}), now, generation)
         history["notes"].append("Dead ends and revivals count observed queue transitions only, since META began tracking.")
         history["tracked_since"] = transitions["since"]
-        study = meta.study(db, dict(previous.get("meta", {}), _closures=transitions["closures"]))
+        progress("policy evaluation")
+        study = meta.study(db, dict(previous.get("meta", {}), _closures=transitions["closures"]),
+                           observations=observations)
+        del observations
+        progress("prospective comparison")
         comparison, admissions = experiment.report(db, study)
         closed = [d["lab"] for d in history["directions"]
                   if transitions["directions"].get(d["lab"],{}).get("closed") and d["enabled"]
                   and not (d["paused"] or d["blocked"] or d["failed"] or d["queued"] or d["running"])]
+        progress("counterexample search")
         reopen = experiment.revisit(db, closed)
         moves = previous.get("decisions", [])
         signature = (comparison["run"], comparison["state"])
@@ -119,8 +133,11 @@ def analyze(base, previous):
         # Source reconciliation and method sampling are coalesced in the existing
         # disposable low-priority observer, not on HTTP requests or the director.
         if refresh:
-            institutional.update(inventory=phase_knowledge.inventory(base,db,captured=captured),
-                                 methods=phase_knowledge.method_sample(db))
+            progress("institutional inventory")
+            institutional["inventory"]=phase_knowledge.inventory(base,db,captured=captured)
+            progress("method sample")
+            institutional["methods"]=phase_knowledge.method_sample(db)
+        progress("scorecard")
         productivity=phase_knowledge.scorecard(history,institutional.get("evidence",[]),methods=institutional.get("methods"),observation_time=now)
         return dict(format=1, generated=now, history=history, meta=study, tracked=transitions,
                     experiment=comparison, decisions=moves[:24], admissions=admissions, epoch=epoch, reopen=reopen,
@@ -236,6 +253,7 @@ def dashboard(base):
     health["metaStatus"] = (health["state"] if health["state"] != "Running" else
                             "Awaiting heartbeat" if stale else sample.get("status", "Starting"))
     return dict(generated=saved.get("generated"),history=saved.get("history",{}),meta=saved.get("meta",{}),
+                analysis_stages_ms=saved.get("analysis_stages_ms",{}),
                 experiment=saved.get("experiment",{}),institutional=saved.get("institutional",{}).get("inventory",{}),
                 productivity=saved.get("productivity",{}),learning=knowledge_learning.dashboard(base),health=health,telemetry=data,engineering=engineering.dashboard(base),
                 qualification=qualification_study.dashboard(base),research_department=research_department.dashboard(base,saved.get("institutional",{}).get("pins")))
@@ -249,6 +267,14 @@ def prepare(base):
     if not pin:
         maintenance.write(base,"meta.revision",revision)
     return tree, revision
+
+
+def _last_stage(stderr):
+    """Accept only the worker's fixed diagnostic format. Never include raw packets."""
+    for line in reversed((stderr or b"").splitlines()):
+        if re.fullmatch(rb"META stage [a-z ]{1,48}(?: [0-9]{1,18} rows)? at [0-9]{1,12}ms", line):
+            return line.decode("ascii")
+    return "META worker startup"
 
 
 def _run(base, tree, revision, stop=None):
@@ -278,10 +304,11 @@ def _run(base, tree, revision, stop=None):
                 try:
                     output, errors = process.communicate(input=message, timeout=.4)
                     break
-                except subprocess.TimeoutExpired:
+                except subprocess.TimeoutExpired as poll:
                     message = None
                     if time.monotonic()-start >= limit:
-                        raise TimeoutError(f"META analysis exceeded its {limit:.0f}s corpus budget")
+                        raise TimeoutError(f"META analysis exceeded its {limit:.0f}s corpus budget. "
+                                           f"Last progress: {_last_stage(poll.stderr)}") from None
         finally:
             if process.poll() is None:
                 process.kill()
@@ -291,6 +318,8 @@ def _run(base, tree, revision, stop=None):
     if tree and w.check_tree(tree, LAB) != revision:
         raise ValueError("META revision changed")
     report = json.loads(output)
+    for name, ms in report.get("analysis_stages_ms", {}).items():
+        instrument.emit("META "+name, ms/1000)
     return report, (time.time(),round((time.monotonic()-start)*1000),report["cpuMs"],len(output))
 
 

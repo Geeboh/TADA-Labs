@@ -46,6 +46,7 @@ BEGIN UPDATE editorial SET generation=generation+1; END;
 CREATE TABLE IF NOT EXISTS events (time REAL, message TEXT);
 CREATE TABLE IF NOT EXISTS projected_receipts (key TEXT PRIMARY KEY, sha256 TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS evidence_objects (key TEXT PRIMARY KEY REFERENCES projected_receipts(key), object_sha256 TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS receipt_objects (key TEXT PRIMARY KEY NOT NULL, sha256 TEXT NOT NULL, record TEXT NOT NULL);
 """
 
 

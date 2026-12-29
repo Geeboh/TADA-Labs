@@ -3,6 +3,7 @@ from contextlib import closing
 import json
 from pathlib import Path
 import runpy
+import re
 import secrets
 import sqlite3
 import subprocess
@@ -46,6 +47,20 @@ def report(base, result, revision=None, timings=None):
         data["timings"] = timings
     write(base, "updates.json", json.dumps(data))
     print("ATHENA software update", result, revision or "", flush=True)
+
+
+def failure_code(error):
+    """Retain the native conflict code without logging queries or credentials."""
+    detail = type(error).__name__
+    cause = error
+    for _ in range(6):
+        code = getattr(cause, "sqlstate", None)
+        if isinstance(code, str) and re.fullmatch("[0-9A-Z]{5}", code):
+            return detail + " SQLSTATE " + code
+        cause = cause.__cause__ or cause.__context__
+        if cause is None:
+            break
+    return detail
 
 
 def running(base):
@@ -113,14 +128,14 @@ class Scheduler:
                 [sys.executable, "-B", "-S", "-m", "athena.maintenance", self.session],
                 cwd=w.ROOT, stdin=subprocess.DEVNULL, start_new_session=True)
         except (OSError, sqlite3.Error) as exc:
-            print("Update check deferred", type(exc).__name__, flush=True)
+            print("Update check deferred during eligibility or launch", failure_code(exc), flush=True)
 
     def close(self):
         # Never wait for the supervisor here. It may be waiting for our lock.
         (self.base / "dashboard.session").unlink(missing_ok=True)
 
 
-def upgrade(base, session):
+def upgrade(base, session, *, progress=None):
     versions = base / "versions"
     current = w.ROOT / "athena-install"
     if w.ROOT.parent != versions or not updates.SHA.fullmatch(w.ROOT.name):
@@ -145,6 +160,8 @@ def upgrade(base, session):
         now = time.monotonic()
         if previous:
             timings[previous] = round(now-start,2)
+        if progress is not None:
+            progress.update(stage=name, revision=revision, began=now, timings=timings)
         report(base,name,revision,timings)
         start = now
 
@@ -223,10 +240,14 @@ def upgrade(base, session):
 def main(session):
     base = w.home()
     with w.exclusive(base, "updater"):
+        progress = dict(stage="Checking session", revision=None, began=time.monotonic(), timings={})
         try:
-            upgrade(base, session)
+            upgrade(base, session, progress=progress)
         except (OSError, RuntimeError, ValueError, sqlite3.Error, subprocess.SubprocessError) as exc:
-            report(base, "Update deferred · " + type(exc).__name__)
+            stage = progress["stage"]
+            progress["timings"][stage] = round(time.monotonic()-progress["began"], 2)
+            report(base, "Update deferred · " + stage + " · " + failure_code(exc),
+                   progress["revision"], progress["timings"])
 
 
 if __name__ == "__main__":

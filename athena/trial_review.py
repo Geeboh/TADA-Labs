@@ -128,10 +128,18 @@ def claim(db, ceiling, *, elastic=False):
         count = min(ceiling-active, share-active, cfg["slots"]-used,execution.remaining(db,cfg["slots"]))
         if cfg["mode"]!="running" or count<=0 or execution.studies(db,timed=True):
             return []
-        rows = db.execute("""SELECT q.trial,q.digest,q.attempts FROM meta_trial_reviews q
+        # One snapshot, two ordered ranges. Undated legacy receipts come
+        # first on both ledgers. Explicit ASC on the dated range matches
+        # meta_review_ready without sorting the entire PostgreSQL backlog.
+        # Bind by primary key, then check the dependent digest as a filter.
+        ready = """SELECT q.trial,q.digest,q.attempts FROM meta_trial_reviews q
           CROSS JOIN trials t ON t.id=q.trial
           WHERE q.policy=? AND q.current=1 AND q.state='queued' AND t.state='done' AND t.review='pending'
-          AND coalesce(t.digest,'')=q.digest ORDER BY q.enqueued,q.trial LIMIT ?""",(POLICY,count)).fetchall()
+          AND COALESCE(coalesce(t.digest,'')=q.digest,false)"""
+        rows = db.execute(ready+" AND q.enqueued IS NULL ORDER BY q.trial LIMIT ?",(POLICY,count)).fetchall()
+        if len(rows)<count:
+            rows+=db.execute(ready+" AND q.enqueued IS NOT NULL ORDER BY q.enqueued ASC,q.trial LIMIT ?",
+                             (POLICY,count-len(rows))).fetchall()
         jobs = []
         for row in rows:
             db.execute("""UPDATE meta_trial_reviews SET state='running',attempts=attempts+1,started=?,reason=''

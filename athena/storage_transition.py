@@ -70,11 +70,19 @@ def sha_file(path):
     return h.hexdigest()
 
 
+def assert_receipts_drained(db):
+    if db.execute("SELECT 1 FROM projected_receipts WHERE key LIKE 'analysis-pending:%' LIMIT 1").fetchone():
+        raise ValueError("Outstanding durable analysis; recover and drain before staging")
+    from . import backend
+    if backend.has_receipt_objects(db) and db.execute("""SELECT 1 FROM receipt_objects r
+            LEFT JOIN projected_receipts p ON p.key=r.key WHERE p.key IS NULL OR p.sha256<>r.sha256 LIMIT 1""").fetchone():
+        raise ValueError("Outstanding or conflicting native receipts; recover and drain before staging")
+
+
 def assert_drained(db):
     if db.execute("SELECT mode FROM director").fetchone()[0]!="stopped":
         raise ValueError("Stop and drain ATHENA before staging a migration")
-    if db.execute("SELECT 1 FROM projected_receipts WHERE key LIKE 'analysis-pending:%' LIMIT 1").fetchone():
-        raise ValueError("Outstanding durable analysis; recover and drain before staging")
+    assert_receipts_drained(db)
     for table,state in (("trials","state"),("research_jobs","state"),("meta_trial_reviews","state")):
         if db.execute(f"SELECT count(*) FROM {quote(table)} WHERE {quote(state)}='running'").fetchone()[0]:
             raise ValueError("Outstanding durable claims; recover and drain before staging")
@@ -241,7 +249,7 @@ def parquet_stage(path,output):
     before=qualified_snapshot(path)
     manifest=dict(format=1,source_sha256=before,authority="derived-only",tables={})
     selected={"trials","research_jobs","meta_trial_reviews","discovery_measurements","projected_receipts",
-              "evidence_objects","rule_evidence","observed","cross_checks"}
+              "evidence_objects","receipt_objects","rule_evidence","observed","cross_checks"}
     with closing(read_only(path,immutable=True)) as source, closing(duckdb.connect(":memory:")) as sink:
         sink.execute("SET threads=2")
         _,specs=table_specs(source)

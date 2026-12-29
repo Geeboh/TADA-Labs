@@ -1,0 +1,232 @@
+"""ATHENA-META feedback for the director's existing execution window.
+
+Observe in memory first. A single background reader samples slow periods.
+Its observations are advisory. No persisted sample can control a later run.
+"""
+from contextlib import closing, contextmanager
+import json
+import os
+import stat
+import threading
+import time
+
+from . import diagnose, ledger, maintenance
+
+FILE="meta-slowdowns.json"
+RETAIN=36
+CAUSES=("observing","recovering","storage pressure","evidence I/O","database contention",
+        "scientific derivation","executor queue","projection","admission delay","CPU pressure",
+        "memory pressure","database I/O","director delay","native receipt intake")
+IO_STAGES=("Check journal segments","Verify journal evidence","Link and sync evidence archive",
+           "Retire committed journal segments","Sync archive partitions","Sync archive root",
+           "Sync journal partitions","Verify archived objects")
+FIELDS=("at","oldest_seconds","pending","derivations","conflicts","committed","derived","stage_seconds",
+        "blocked_sessions","database_io","active_sessions","slots","limit","study_lanes","level",
+        "io_full_avg10_pct","io_some_avg10_pct","cpu_some_avg10_pct","cpu_full_avg10_pct",
+        "memory_some_avg10_pct","memory_full_avg10_pct","runtime_free_bytes","available_memory_bytes",
+        "waits_unavailable","director_seconds","eligible_seconds","inbox_pending","inbox_committed","inbox_fallback","inbox_failed",
+        "db_xact_commit","db_xact_rollback","db_blks_read","db_blks_hit","db_temp_files","db_temp_bytes",
+        "db_deadlocks","db_blk_read_time","db_blk_write_time","db_reset_epoch",
+        "cluster_wal_records","cluster_wal_fpi","cluster_wal_bytes","cluster_wal_buffers_full","cluster_wal_reset_epoch")
+
+
+def _public(item):
+    if not isinstance(item,dict):
+        return {}
+    row=diagnose._metrics(item,FIELDS)
+    for key,allowed in (("cause",CAUSES),("lane",diagnose._LANES),("stage",diagnose._STAGES)):
+        if item.get(key) in allowed:
+            row[key]=item[key]
+    return row
+
+
+def history(base):
+    # Advisory file only. Never export arbitrary strings, even after corruption.
+    try:
+        fd=os.open(base/FILE,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,"rb") as stream:
+            info=os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size>65536:
+                return []
+            data=json.loads(stream.read(65536))
+        return [_public(item) for item in data[-RETAIN:]] if isinstance(data,list) else []
+    except (OSError,ValueError,RecursionError):
+        return []
+
+
+def classify(row):
+    if row.get("conflicts") or row.get("blocked_sessions"):
+        return "database contention"
+    if row.get("database_io"):
+        return "database I/O"
+    if row.get("stage") in IO_STAGES and row["stage_seconds"]>=1:
+        return "storage pressure" if row.get("io_full_avg10_pct",0)>=10 else "evidence I/O"
+    if row.get("lane")=="inbox":
+        return "native receipt intake"
+    if row.get("stage")=="executor queue" and row["stage_seconds"]>=1:
+        return "executor queue"
+    if row["director_seconds"]>=5 and not row.get("stage"):
+        return "director delay"
+    if row.get("lane")=="analysis" or row["derivations"]>row["pending"]:
+        return "scientific derivation"
+    if row.get("memory_full_avg10_pct",0)>=5:
+        return "memory pressure"
+    if row.get("cpu_some_avg10_pct",0)>=30:
+        return "CPU pressure"
+    if row["director_seconds"]>=5:
+        return "director delay"
+    return "projection" if row["oldest_seconds"]>=5 else "admission delay"
+
+
+def _capture(base, row):
+    try:
+        with closing(ledger.connect(base,read_only=True,timeout=.15,statement_timeout=.5)) as db:
+            sample=diagnose.capture(base,db)
+    except Exception:
+        sample=diagnose.capture(base,None)
+        sample["waits_unavailable"]=True
+    row.update(sample["host"])
+    if "postgres_waits" in sample:
+        waits=sample["postgres_waits"]
+        row.update(blocked_sessions=sample["blocked_sessions"],
+                   database_io=sum(r["sessions"] for r in waits if r["wait"]=="IO"),
+                   active_sessions=sum(r["sessions"] for r in waits if r["state"]=="active"))
+    pg=sample.get("postgres_performance",{})
+    for prefix, section in (("db_","database_counters"),("cluster_","cluster_wal_counters")):
+        row.update({prefix+key:value for key,value in pg.get(section,{}).items()})
+    if "cluster_reset_epoch" in row:
+        row["cluster_wal_reset_epoch"]=row.pop("cluster_reset_epoch")
+    if sample.get("waits_unavailable"):
+        row["waits_unavailable"]=True
+    if row["cause"]!="recovering":
+        row["cause"]=classify(row)
+    result=_public(row)
+    try:
+        maintenance.write(base,FILE,json.dumps((history(base)+[result])[-RETAIN:],allow_nan=False))
+    except OSError:
+        pass
+    return result
+
+
+class Supervisor:
+    """Back off after two slow observations, restore after healthy observations.
+
+    Limits are in slots, never claims. Restrict *future* admission only, and
+    always allow at least one full-size cohort once prior debt has fallen.
+    """
+    def __init__(self,base):
+        self.base=base
+        self.probe=None
+        self.next=0
+        self.previous=None
+        self.conflicts=0
+        self.level=self.bad=self.good=0
+        self.cause="observing"
+        self.last={}
+        self.observation=None
+        self.watch_task=None
+
+    @contextmanager
+    def watchdog(self,pool):
+        """Sample the director even if it is stuck inside one blocking call."""
+        stop=threading.Event()
+        def watch():
+            while not stop.wait(1):
+                observation=self.observation
+                if observation is None:
+                    continue
+                stamp,row=observation
+                gap=time.monotonic()-stamp
+                if gap<5 or (self.watch_task and not self.watch_task.done()):
+                    continue
+                captured=dict(row,at=time.time(),director_seconds=gap,stage_seconds=0,conflicts=0,cause="director delay")
+                captured["stage"]=captured["lane"]=None
+                try:
+                    self.watch_task=pool.submit(_capture,self.base,captured)
+                except RuntimeError:
+                    return
+                if stop.wait(5):
+                    return
+        thread=threading.Thread(target=watch,name="athena-slowdown-watch")
+        thread.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            thread.join()
+
+    def adjust(self,slow,cause):
+        if slow:
+            self.good=0
+            self.bad+=1
+            if self.bad>=2:
+                self.level=min(4,self.level+1)
+                self.bad=0
+        else:
+            self.bad=0
+            self.good+=1
+            if self.good>=2:
+                self.level=max(0,self.level-1)
+                self.good=0
+        self.cause=cause if slow else "recovering" if self.level else "observing"
+
+    def tick(self,pool,service,slots,comparisons):
+        now=time.monotonic()
+        gap=now-self.previous if self.previous is not None else 0
+        self.previous=now
+        window=service.window
+        if self.probe and self.probe.done():
+            try:
+                self.last=self.probe.result()
+            except Exception:
+                self.last={}
+            self.probe=None
+        if now<self.next and gap<5 and slots==getattr(self,"slots",None):
+            if self.observation:
+                self.observation=(now,self.observation[1])
+            return
+        self.next=now+2
+        self.slots=slots
+        lanes=service.status()
+        slowest=max(((v["current"]["stage_seconds"],k,v["current"]["stage"])
+                     for k,v in lanes.items() if v["current"]),default=(0,None,None))
+        inbox=service.journal.direct_status() if service.journal is not None else None
+        if inbox and inbox["pending"] and inbox["oldest_seconds"]>slowest[0]:
+            slowest=(inbox["oldest_seconds"],"inbox",inbox["stage"])
+        conflicts=sum(v["conflicts"] for v in lanes.values())
+        age=max((now-e.finished for g in (window.pending,window.analysis) for _,e in g.values()),default=0)
+        eligible=now-comparisons.unexplained_since if comparisons.unexplained_since is not None else 0
+        row=dict(at=time.time(),pending=len(window.pending),derivations=len(window.analysis),
+                 oldest_seconds=age,stage_seconds=slowest[0],lane=slowest[1],stage=slowest[2],
+                 director_seconds=gap,eligible_seconds=eligible,slots=slots,
+                 committed=sum(v["committed"] for k,v in lanes.items() if k!="analysis"),
+                 derived=service.completed.get("analysis",0),conflicts=conflicts-self.conflicts)
+        if inbox:
+            row.update(inbox_pending=inbox["pending"],inbox_committed=inbox["committed"],
+                       inbox_fallback=inbox["fallback"],inbox_failed=inbox["failed"])
+        self.conflicts=conflicts
+        self.observation=(now,dict(row))
+        slow=age>=5 or slowest[0]>=2 or row["conflicts"]>0 or eligible>=10 or gap>=5
+        # A stall without receipt debt is diagnostic only. Reducing admission
+        # cannot resolve an empty, held or qualification-limited queue.
+        previous=self.level
+        congested=slow and (age>=5 or slowest[0]>=2 or row["conflicts"]>0)
+        self.adjust(congested,classify(row))
+        if slow and not congested:
+            self.cause=classify(row)
+        # Require corroboration on the current path. A stale host sample alone
+        # cannot hold down the scheduler or change the operator's settings.
+        if (congested and -.001<=row["at"]-self.last.get("at",0)<=10
+                and self.last.get("stage")==row["stage"]
+                and (self.last.get("lane")==row["lane"] or row["stage"] in IO_STAGES)):
+            self.cause=self.last["cause"]
+        window.soft_limit=max(slots,3*slots-(slots*self.level+1)//2)
+        service.study_lanes=max(1,4-self.level) if self.cause in (
+            "database contention","database I/O","storage pressure","memory pressure","CPU pressure") else 4
+        row.update(limit=window.soft_limit,level=self.level,study_lanes=service.study_lanes,cause=self.cause)
+        comparisons.tuning=dict(cause=self.cause,level=self.level,limit=window.soft_limit,
+                                study_lanes=service.study_lanes,last=self.last)
+        if (slow or previous) and not self.probe:
+            if not slow:
+                row["cause"]="recovering"
+            self.probe=pool.submit(_capture,self.base,row)

@@ -352,6 +352,10 @@ footer{color:var(--soft);font-size:14px}
 <input id="studySearch" type="search" aria-label="Filter displayed research" placeholder="Find a topic, lab or job" maxlength="100">
 </div>
 <p id="studyStatus" class="warning" role="status"></p>
+<details id="projectionDetail" hidden>
+<summary id="projectionSummary">Result projection timings</summary>
+<div id="projectionRows" class="muted"></div>
+</details>
 <div id="studyReview" class="row foot" hidden><span id="studyReviewSummary" class="muted"></span><a href="/athena#meta" class="more">Trial review and escalations →</a></div>
 <div id="studyGrid" role="region" aria-label="Research progress" tabindex="0">
 <table aria-labelledby="studyHeading">
@@ -852,6 +856,48 @@ function runRow(job, now) {
   row.append(origin,method,result);
   return row;
 }
+function projectionTimings(sample, fresh) {
+  const lanes=Object.entries(sample?.projection_lanes||{});
+  const details=$("projectionDetail");
+  details.hidden=!fresh || (!lanes.length && !sample?.native_inbox);
+  const rows=$("projectionRows");
+  rows.replaceChildren();
+  if (details.hidden) return;
+  const tune=sample.tuning||{}, last=tune.last||{};
+  const level=tune.level||0;
+  const title="Result projection timings · "+(tune.cause||"observing");
+  put($("projectionSummary"),title+(level?" · pacing at "+tune.limit+" outstanding slots":""));
+  const parts=["Safety limit "+sample.backlog_capacity+" outstanding slots"];
+  if (tune.study_lanes) parts.push("Up to "+tune.study_lanes+" study writers");
+  if (Number.isFinite(last.at)) {
+    parts.push("Last slowdown sample "+Math.max(0,Math.round(Date.now()/1000-last.at))+"s ago");
+    if (Number.isFinite(last.io_full_avg10_pct)) parts.push("Full I/O pressure "+last.io_full_avg10_pct+"%");
+    if (Number.isFinite(last.blocked_sessions)) parts.push(last.blocked_sessions+" database sessions waiting for locks");
+  }
+  rows.append(node("p",parts.join(" · ")));
+  if (sample.native_inbox) {
+    const inbox=sample.native_inbox;
+    rows.append(node("p","Direct PostgreSQL receipt intake · "+inbox.committed+" durable · "+inbox.fallback+
+      " journal fallbacks · "+inbox.pending+" waiting · "+inbox.stage+
+      (inbox.pending?" "+inbox.stage_seconds+"s":"")));
+  }
+  for (const [name,lane] of lanes) {
+    const current=lane.current;
+    const state=current?lane.batch+" in "+current.stage+" for "+current.stage_seconds+"s":lane.retrying?"retrying":"idle";
+    const line=node("p");
+    line.append(node("strong",name+" · "+state));
+    line.append(document.createTextNode(" · "+lane.committed+" processed · "+lane.conflicts+" conflicts"+
+      (lane.last_conflict?" · last "+lane.last_conflict:"")));
+    const previous=lane.last;
+    if (previous) {
+      const timings=Object.entries(previous.stage_ms||{}).map(([label,ms])=>label+" "+ms+" ms");
+      line.append(node("br"),document.createTextNode("Last batch · "+previous.receipts+" receipts · "+
+        (previous.success?"committed":"retry needed")+" · "+previous.elapsed_seconds+"s · "+timings.join(" · ")));
+    }
+    rows.append(line);
+  }
+}
+
 function showStudies(s) {
   const r=s.research?.revision ? s.research : null;
   const work=activity(s), totals=workTotals(s);
@@ -866,6 +912,7 @@ function showStudies(s) {
   if (r?.hold && s.active) notes.push(r.hold);
   const supervision=r?.supervision;
   const age=Date.now()/1000-supervision?.time;
+  projectionTimings(supervision,s.active && age>=0 && age<20);
   if (s.active && supervision && age>=20) notes.push("META supervision sample is "+Math.round(age)+"s old; current admission state is unknown.");
   if (s.active && supervision && age>=0 && age<20) {
     if (supervision.awaiting_commit_slots>0)

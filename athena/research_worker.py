@@ -104,8 +104,20 @@ def _probe(job, cwd, scratch, arm, lock, deadline):
     return report
 
 
-def perform(base, job, lock, progress):
-    """Execute one admitted comparison. Only the director writes the ledger."""
+def retain_report(base, job, row):
+    """Recover a report file when the direct receipt handoff itself fails."""
+    path = _target(base, job)
+    folder = w.private(base, path.parent.name)
+    # A retained historical report is immutable across handoff retries.
+    if path.exists() or path.is_symlink():
+        if recover(base, job) != row:
+            raise RuntimeError("Attempt already recorded without a matching complete result")
+        return
+    _save_json(folder, path.name, row)
+
+
+def perform(base, job, lock, progress, *, retain_success=True):
+    """Execute a comparison; a direct receipt handoff may replace its duplicate file."""
     path = _target(base, job)
     folder = w.private(base, path.parent.name)
     if path.exists() or path.is_symlink():
@@ -148,5 +160,10 @@ def perform(base, job, lock, progress):
     finally:
         row["time"] = time.time()
         row["checksum"] = phase.digest(row)
-        _save_json(folder, path.name, row)
+        # Root reports retain their existing publication/transfer filename.
+        # Incomplete reports are always retained for recovery and diagnostics.
+        # Only a caller with a durable native receipt handoff can omit the
+        # duplicate success file for a parameterized descendant.
+        if retain_success or not job["params"] or "gain" not in row["decision"]:
+            _save_json(folder, path.name, row)
     return row

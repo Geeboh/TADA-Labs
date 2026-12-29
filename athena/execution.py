@@ -24,7 +24,7 @@ class Window:
         if (not isinstance(entry,result_journal.Prepared) or key in self.pending or key in self.analysis
                 or entry.path!=journal.path(result_journal.task_key(key[0],job))):
             raise result_journal.JournalError("Future and journal claim differ")
-        record=journal.read(entry.path)
+        record=journal.read_prepared(entry)
         if record["sha256"]!=entry.sha256 or record["body"]["job"]!=job:
             # JSON normalises tuples to lists; compare canonical encodings.
             if (record["sha256"]!=entry.sha256 or
@@ -79,7 +79,8 @@ def remaining(db,slots,*,science=False):
     # Reviews never bypass the absolute cap, and the reservation expires on
     # the next director observation of demand and resource availability.
     reserve=window.review_headroom if science else 0
-    return max(0,3*slots-debt(db)-reserve)
+    soft=getattr(window,"soft_limit",3*slots)
+    return max(0,min(3*slots,max(slots,soft))-debt(db)-reserve)
 
 
 def pending(db,key):

@@ -11,7 +11,7 @@ import tempfile
 import threading
 import time
 
-from . import advisory, director, ledger, research, web, workspace, frontier, pages, maintenance, exchange, resilience
+from . import advisory, director, drain, ledger, research, web, workspace, frontier, pages, maintenance, exchange, resilience
 
 
 def show(data):
@@ -23,10 +23,13 @@ def cli():
     subs = p.add_subparsers(dest="command", required=True)
     for name in ("pause", "resume", "stop", "status", "url", "history", "intelligence", "doctor", "checkpoint", "recover"):
         subs.add_parser(name)
+    diagnostics = subs.add_parser("diagnose", help="sample read-only host and projection metrics as JSON")
+    diagnostics.add_argument("--seconds", type=int, choices=range(121), default=30, metavar="0-120",
+                             help="sample every five seconds for this long, or 0 for a snapshot")
     storage=subs.add_parser("storage",help="inspect or transfer the stopped ledger authority")
-    storage.add_argument("action",choices=["status","setup","migrate","rollback"])
+    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts"])
     storage.add_argument("--backup-confirmed",action="store_true")
-    storage.add_argument("--start",action="store_true",help="launch after successful managed setup")
+    storage.add_argument("--start",action="store_true",help="launch after successful managed setup or receipt activation")
     site = subs.add_parser("pages", help="inspect the GitHub Pages publisher")
     subs.add_parser("updates", help="inspect managed software updates")
     subs.add_parser("rules", help="show the mathematical rules supported by current experiments").add_argument(
@@ -135,6 +138,8 @@ def dashboard(base, args, shutdown):
     def launch():
         nonlocal scheduler
         with launch_lock:
+            if shutdown.is_set() or (args.managed and (base / "shutdown").exists()):
+                return
             if not any(t.is_alive() for t in threads) and not workspace.active(base):
                 if args.managed and args.start and scheduler is None:
                     try:
@@ -153,17 +158,24 @@ def dashboard(base, args, shutdown):
     def study_scheduler():
         return scheduler if any(t.is_alive() for t in threads) else None
 
+    service_stage = "service loop"
+
     def supervise_services():
+        nonlocal service_stage
         while not shutdown.wait(.5):
             if args.managed and (base / "shutdown").exists():
                 return
             with launch_lock:
                 if scheduler and not shutdown.is_set() and (any(t.is_alive() for t in threads) or not workspace.active(base)):
                     try:
-                        scheduler.tick()
-                        scheduler.engineering_tick()
-                        scheduler.qualification_tick()
-                        scheduler.deep_dive_tick()
+                        for service_stage, tick in (("updater", scheduler.tick),
+                                                    ("engineering", scheduler.engineering_tick),
+                                                    ("qualification", scheduler.qualification_tick),
+                                                    ("deep dive", scheduler.deep_dive_tick)):
+                            if shutdown.is_set() or (args.managed and (base / "shutdown").exists()):
+                                return
+                            tick()
+                        service_stage = "service loop"
                     except (OSError,ValueError,RuntimeError,sqlite3.Error) as exc:
                         resilience.incident(base,"Engineering scheduling",exc)
 
@@ -172,7 +184,14 @@ def dashboard(base, args, shutdown):
         try:
             if args.handover and workspace.active(base):
                 raise RuntimeError("A separate director owns this ledger")
-            if not workspace.active(base):
+            # Continuous director refreshes its first edition immediately.
+            # On a warm restart keep the last complete edition available
+            # while the director checks and replaces it asynchronously.
+            library = base / "library"
+            warm = (args.start and not library.is_symlink() and
+                    all((library / name).is_file() and not (library / name).is_symlink()
+                        for name in ("index.html", "register.json")))
+            if not warm and not workspace.active(base):
                 director.department(base, "Documentation", director.render, base)
             if args.start:
                 with closing(ledger.connect(base)) as db:
@@ -202,19 +221,31 @@ def dashboard(base, args, shutdown):
         finally:
             shutdown.set()
             if service_thread:
-                service_thread.join()
+                while service_thread.is_alive():
+                    drain.report(base, "dashboard", "joining " + service_stage)
+                    service_thread.join(2)
             try:
-                if scheduler:
-                    scheduler.close()
+                drain.report(base, "dashboard", "closing scheduler and endpoint")
+                with launch_lock:
+                    if scheduler:
+                        scheduler.close()
                 endpoint.unlink(missing_ok=True)
             finally:
                 for thread in threads:
-                    thread.join()
+                    while thread.is_alive():
+                        drain.report(base, "dashboard", "joining director")
+                        thread.join(2)
+                drain.report(base, "dashboard", "closing HTTP server")
 
 
 def main():
     args = cli()
     cmd = args.command
+    if cmd == "diagnose":
+        from . import diagnose
+        print(json.dumps(diagnose.series(diagnose.existing_home(), args.seconds),
+                         allow_nan=False, separators=(",", ":")))
+        return
     base = workspace.home()
     if cmd=="storage":
         from . import backend, operational_storage
@@ -222,16 +253,28 @@ def main():
             cfg=backend.configuration(base)
             from . import environment
             env=environment.read_ready(base,cfg["backend"]=="postgresql")
-            show({k:v for k,v in cfg.items() if k not in ("dsn","authority_id")} |
-                 {"environment":str(env) if env else None})
+            state={k:v for k,v in cfg.items() if k not in ("dsn","authority_id")}
+            state["environment"]=str(env) if env else None
+            state["receipt_objects"]=False
+            if cfg["backend"]=="postgresql":
+                state["receipt_objects"]="unavailable"
+                if cfg.get("phase","active")=="active":
+                    try:
+                        with closing(ledger.connect(base,read_only=True,timeout=.2,statement_timeout=2)) as db:
+                            state["receipt_objects"]=db.receipt_objects
+                    except (ValueError,RuntimeError,sqlite3.Error,OSError):
+                        pass
+            show(state)
             return
         workspace.guard(workspace.ROOT)
-        if args.action=="setup":
+        if args.action in ("setup","receipts"):
             import os,runpy
             from . import managed_storage
             # Stop admission and drain the managed dashboard before snapshotting.
             # A prepared transition already excludes normal ledger access.
             cfg=backend.configuration(base)
+            if args.action=="receipts" and (cfg["backend"]!="postgresql" or cfg.get("phase","active")!="active"):
+                raise ValueError("Receipt activation requires an active PostgreSQL authority")
             if cfg.get("phase","active")=="active":
                 subprocess.run([sys.executable,"-B","-S","-m","athena","stop"],
                                cwd=workspace.ROOT,check=True,timeout=120)
@@ -241,7 +284,10 @@ def main():
                 app["drain"](base,app["selected_address"](workspace.ROOT,mode))
                 subprocess.run([sys.executable,"-B","-S","-m","athena","doctor","--read-only"],
                                cwd=workspace.ROOT,check=True,timeout=600)
-            show(managed_storage.setup(base,os.environ.get("ATHENA_POSTGRES_DSN")))
+            if args.action=="receipts":
+                show(operational_storage.activate_receipts(base))
+            else:
+                show(managed_storage.setup(base,os.environ.get("ATHENA_POSTGRES_DSN")))
             subprocess.run([sys.executable,"-B","-S","-m","athena","doctor","--read-only"],cwd=workspace.ROOT,check=True,timeout=600)
             if args.start:
                 subprocess.run([sys.executable,str(workspace.ROOT/"athena-install"),"launch"],cwd=workspace.ROOT,check=True,timeout=180,
@@ -292,7 +338,7 @@ def main():
                 "SELECT 1 FROM labs WHERE lab=?", (args.lab,)).fetchone():
             raise ValueError("unknown lab")
         if cmd == "dashboard":
-            with workspace.exclusive(base, "dashboard"):
+            with workspace.exclusive(base, "dashboard"), drain.session(base):
                 dashboard(base, args, shutdown)
         elif cmd == "start" or (cmd == "resume" and not workspace.active(base)):
             limit = getattr(args, "limit", None)
@@ -355,6 +401,11 @@ def main():
                 if research.digest(result) != row["digest"] or (result["lab"], result["case"]) != (row["lab"], row["number"]):
                     raise ValueError(f"invalid evidence for {row['id']}")
                 evidence += 1
+            from . import backend
+            # Direct records survive restart independently of journal files.
+            # A running read-only doctor may observe an inbox row before its
+            # projection, but every record must still match its canonical hash.
+            backend.verify_receipt_objects(db,allow_pending=True)
             show({"gitGuard": True, "engine": cfg["engine"], "evidence": evidence,
                   "active": workspace.active(base), "store": str(base)})
         elif cmd == "flag":
@@ -379,7 +430,15 @@ def main():
         elif cmd == "checkpoint":
             print(director.checkpoint(base))
         elif cmd == "recover":
+            from . import result_journal
             with workspace.exclusive(base):
+                if hasattr(db,"own_director"):
+                    db.own_director()
+                journal=result_journal.open_existing(base)
+                if journal is not None:
+                    result_journal.replay(journal,db,cfg["engine"])
+                else:
+                    result_journal.require_analysis_drained(db)
                 print(ledger.recover(db), "interrupted claims")
                 with db:
                     count = db.execute("UPDATE trials SET state='queued' WHERE state='failed' AND attempts<3").rowcount

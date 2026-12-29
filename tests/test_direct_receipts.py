@@ -1,0 +1,200 @@
+"""Independent qualification of native group commit, ambiguity and replay."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+from athena import (backend, evidence_store, ledger, native_receipts as n,
+                    operational_storage, postgres_ledger, research, result_journal as j)
+import test_operational_storage
+
+
+class Outage(unittest.TestCase):
+    def test_only_availability_errors_allow_fallback(self):
+        for state,expected in (("08P01",True),("57P01",True),("40001",True),
+                               ("53000",True),("42501",False),("23514",False),("42P01",False)):
+            error=sqlite3.OperationalError("fixture")
+            error.sqlstate=state
+            self.assertEqual(n.availability(error),expected)
+        self.assertTrue(n.availability(sqlite3.OperationalError("database is locked")))
+        self.assertFalse(n.availability(ValueError("Wrong authority")))
+
+    def test_bounded_retry_and_durable_fallback_with_no_connection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal=j.Journal(Path(tmp))
+            result=research.investigate("LAB-001",0)
+            job={"id":"LAB-001-00000","lab":"LAB-001","number":0,"attempts":0}
+            with journal.direct_pool(), patch.object(ledger,"connect",side_effect=sqlite3.OperationalError("PostgreSQL connection unavailable")) as connect:
+                first=j.stage(journal,"trial",job,research.engine(),result)
+                second=j.stage(journal,"trial",job,research.engine(),result)
+                self.assertEqual(connect.call_count,2)
+                status=journal.direct_status()
+                self.assertEqual((status["submitted"],status["fallback"],status["pending"]),(2,2,0))
+                self.assertTrue(status["retrying"])
+            self.assertIsNone(first.record)
+            self.assertEqual(first.path,second.path)
+            self.assertEqual(journal.read(first.path)["sha256"],first.sha256)
+
+    def test_integrity_error_does_not_publish_a_fallback(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            journal=j.Journal(Path(tmp))
+            error=sqlite3.OperationalError("session setup unavailable")
+            error.sqlstate="42501"
+            job={"id":"LAB-001-00000","lab":"LAB-001","number":0,"attempts":0}
+            with journal.direct_pool(), patch.object(ledger,"connect",side_effect=error) as connect:
+                with self.assertRaises(j.JournalError):
+                    j.stage(journal,"trial",job,research.engine(),research.investigate("LAB-001",0))
+                self.assertEqual(connect.call_count,1)
+                self.assertEqual(journal.direct_status()["failed"],1)
+            self.assertEqual(list(journal.pending()),[])
+
+    def test_group_bounds_and_receipts_wait_for_commit(self):
+        with tempfile.TemporaryDirectory() as tmp, n.Pool(Path(tmp)) as pool:
+            release=threading.Event()
+            entered=threading.Event()
+            batches=[]
+            def write(batch):
+                entered.set()
+                self.assertTrue(release.wait(10))
+                batches.append(batch)
+            with patch.object(pool,"_write",side_effect=write), ThreadPoolExecutor(64) as workers:
+                start=threading.Barrier(64)
+                def submit(i):
+                    start.wait()
+                    return pool.publish(str(i),"sum",b"x")
+                futures=[workers.submit(submit,i) for i in range(64)]
+                try:
+                    self.assertTrue(entered.wait(5))
+                    self.assertFalse(any(f.done() for f in futures))
+                    self.assertGreater(pool.status()["pending"],0)
+                finally:
+                    release.set()
+                self.assertTrue(all(f.result(10) for f in futures))
+                self.assertEqual(sum(map(len,batches)),64)
+                self.assertLessEqual(max(map(len,batches)),n.MAX_BATCH)
+                self.assertLess(len(batches),64)
+
+
+@unittest.skipUnless(os.environ.get("ATHENA_TEST_POSTGRES_DSN"),"dedicated PostgreSQL required")
+class Native(unittest.TestCase):
+    def setUp(self):
+        import psycopg
+        self.dsn=os.environ["ATHENA_TEST_POSTGRES_DSN"]
+        self.base=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        test_operational_storage.OperationalStorage.install_driver(self.base,psycopg)
+        ledger.initialize(self.base).close()
+        cfg=operational_storage.migrate(self.base,self.dsn,backup_confirmed=True)
+        self.schema=cfg["schema"]
+        self.addCleanup(self.drop)
+        self.db=self.enterContext(closing(ledger.connect(self.base)))
+        self.assertTrue(n.supported(self.db))
+        self.journal=j.Journal(self.base)
+        self.engine=research.engine()
+        ledger.control(self.db,{"mode":"running"})
+        with self.db:
+            self.db.execute("UPDATE labs SET revision=?",("a"*40,))
+
+    def drop(self):
+        import psycopg
+        with psycopg.connect(self.dsn,autocommit=True) as db:
+            db.execute("DROP SCHEMA "+postgres_ledger.schema_name(self.schema)+" CASCADE")
+
+    def claim(self):
+        job=ledger.claim(self.db,{"LAB-001"})
+        self.assertIsNotNone(job)
+        return job,research.investigate(job["lab"],job["number"])
+
+    def stage(self,job,result):
+        return j.stage(self.journal,"trial",job,self.engine,result)
+
+    def test_replay_after_durable_inbox_before_ack_and_after_primary(self):
+        one,result1=self.claim()
+        two,result2=self.claim()
+        with self.journal.direct_pool(), patch.object(j.Journal,"append",side_effect=AssertionError("unexpected file")), patch.object(evidence_store.Store,"__init__",side_effect=AssertionError("unexpected archive")):
+            first=self.stage(one,result1)
+            second=self.stage(two,result2)
+            self.assertTrue(first.record and second.record)
+            self.assertEqual(self.db.execute("SELECT count(*) FROM receipt_objects").fetchone()[0],2)
+            self.assertEqual(self.db.execute("SELECT count(*) FROM projected_receipts").fetchone()[0],0)
+            self.assertEqual(j.project_many(self.journal,self.db,[first],self.engine,defer_analysis=True),{first.path})
+            self.assertFalse(first.path.exists())
+        # No local evidence files and the writer connection has been closed.
+        with closing(ledger.connect(self.base)) as reopened:
+            self.assertEqual(j.replay(j.Journal(self.base),reopened,self.engine),2)
+            self.assertEqual(j.replay(j.Journal(self.base),reopened,self.engine),0)
+            self.assertEqual(ledger.recover(reopened),0)
+            for job,result in [(one,result1),(two,result2)]:
+                row=reopened.execute("SELECT state,digest,result FROM trials WHERE id=?",(job["id"],)).fetchone()
+                self.assertEqual(tuple(row),("done",research.digest(result),research.dump(result)))
+            self.assertEqual(reopened.execute("SELECT count(*) FROM receipt_objects").fetchone()[0],2)
+            self.assertEqual(reopened.execute("SELECT count(*) FROM evidence_objects").fetchone()[0],0)
+            self.assertEqual(backend.verify_archive(self.base,reopened),2)
+        self.assertFalse(list(self.journal.pending()))
+
+    def test_ambiguous_commit_fallback_reconciles_exactly_once(self):
+        job,result=self.claim()
+        with self.journal.direct_pool():
+            write=self.journal._direct_pool._write
+            def uncertain(batch):
+                write(batch)
+                raise sqlite3.OperationalError("Native commit failed; outcome may be uncertain")
+            with patch.object(self.journal._direct_pool,"_write",side_effect=uncertain) as attempts:
+                fallback=self.stage(job,result)
+                self.assertEqual(attempts.call_count,2)
+            self.assertIsNone(fallback.record)
+            self.assertTrue(fallback.path.exists())
+            self.assertEqual(self.journal.direct_status()["fallback"],1)
+            self.assertEqual(self.db.execute("SELECT count(*) FROM receipt_objects").fetchone()[0],1)
+        # Native and local copies are identical even if both commits appeared
+        # to fail. There is no duplicate archive, evidence, or derivation.
+        with closing(ledger.connect(self.base)) as reopened:
+            self.assertEqual(j.replay(self.journal,reopened,self.engine),1)
+            self.assertEqual(j.replay(self.journal,reopened,self.engine),0)
+            self.assertEqual(reopened.execute("SELECT count(*) FROM projected_receipts").fetchone()[0],1)
+            self.assertEqual(reopened.execute("SELECT count(*) FROM evidence_objects").fetchone()[0],0)
+            self.assertEqual(backend.verify_archive(self.base,reopened),1)
+        self.assertFalse(fallback.path.exists())
+
+    def test_conflicting_duplicate_rolls_back_and_no_ack(self):
+        job,result=self.claim()
+        with self.journal.direct_pool():
+            entry=self.stage(job,result)
+            record=j.decode_record(entry.record)
+            record["body"]["job"]["cost"]+=1
+            checksum=j.digest(j.encode([1,record["key"],record["body"]]))
+            record["sha256"]=checksum
+            with self.assertRaises(j.JournalError):
+                self.journal._direct_pool.publish(record["key"],checksum,j.encode(record))
+            self.assertEqual(self.db.execute("SELECT count(*) FROM receipt_objects").fetchone()[0],1)
+            self.assertEqual(self.db.execute("SELECT count(*) FROM projected_receipts").fetchone()[0],0)
+        self.assertFalse(list(self.journal.pending()))
+
+    def test_tampered_durable_bytes_fail_closed(self):
+        job,result=self.claim()
+        with self.journal.direct_pool():
+            entry=self.stage(job,result)
+        with self.db:
+            self.db.execute("UPDATE receipt_objects SET record=?",("{}",))
+        with self.assertRaises(j.JournalError):
+            j.project_many(self.journal,self.db,[entry],self.engine,defer_analysis=True)
+        with self.assertRaises(j.JournalError):
+            j.replay(self.journal,self.db,self.engine)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM projected_receipts").fetchone()[0],0)
+        self.assertEqual(self.db.execute("SELECT state FROM trials WHERE id=?",(job["id"],)).fetchone()[0],"running")
+
+    def test_conflicting_acknowledgment_detected_on_restart(self):
+        job,result=self.claim()
+        with self.journal.direct_pool():
+            entry=self.stage(job,result)
+        j.project_many(self.journal,self.db,[entry],self.engine)
+        with self.db:
+            self.db.execute("UPDATE projected_receipts SET sha256=? WHERE key=?",
+                            ("0"*64,j.decode_record(entry.record)["key"]))
+        with self.assertRaises(j.JournalError):
+            j.replay(self.journal,self.db,self.engine)
