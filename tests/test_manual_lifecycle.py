@@ -226,6 +226,32 @@ class ManualLifecycleTests(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.qualification.call_count, 4)
 
+    def test_archive_conversion_failure_never_selects_candidate(self):
+        self.successful("install", OLD)
+        self.seed_user_state()
+        before = self.snapshot()
+        self.ref = NEW
+        events = []
+        def command(args, **kwargs):
+            if args[-1] == "stop":
+                events.append("stop")
+                return subprocess.CompletedProcess(args, 0)
+            if args[-1] == "archive-convert":
+                events.append("convert")
+                self.assertEqual(kwargs["cwd"].name, NEW)
+                self.assertTrue(self.app["running_dashboard"](self.base) is False)
+                raise subprocess.CalledProcessError(1,args)
+            if "doctor" in args:
+                events.append("doctor")
+            return self.command(args, **kwargs)
+        with patch.object(subprocess, "run", side_effect=command):
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.app["main"](["update","--archive","--start","--no-auto-update"])
+        self.assertEqual(events, ["stop","convert"])
+        self.assertEqual(self.link.resolve(),self.versions/OLD/"athena-install")
+        self.assertEqual(self.snapshot(),before)
+        self.assertFalse(self.previous.is_symlink())
+
     def test_manual_handoff_uses_candidate_staging_doctor_drain_and_activation(self):
         self.successful("install", OLD)
         self.seed_user_state()

@@ -727,8 +727,9 @@ def main(args):
     parser = argparse.ArgumentParser(prog="athena " + cmd)
     if cmd in ("install", "update"):
         parser.add_argument("--start", action="store_true")
+        parser.add_argument("--archive", action="store_true", help="stop and perform resumable offline evidence conversion before release qualification")
         parser.add_argument("--revision", help="pin a fetched commit by full SHA")
-    parser.set_defaults(network=None, auto_update=None, revision=None, start=False)
+    parser.set_defaults(network=None, auto_update=None, revision=None, start=False, archive=False)
     if cmd in ("install", "update", "launch"):
         parser.add_argument("--auto-update", action=argparse.BooleanOptionalAction,
                             help="check for tested ATHENA updates on managed runs (default on)")
@@ -755,7 +756,7 @@ def main(args):
             try:
                 fcntl.flock(running, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                if options.network is None and not options.start:
+                if options.network is None and not options.start and not options.archive:
                     if cmd == "launch":
                         policy(state, options.auto_update)
                         print("Dashboard already running. Use athena url for its address.")
@@ -797,8 +798,19 @@ def main(args):
                 target = materialize(root, versions, ref)
             else:
                 target, candidate_app = stage_candidate(root, versions, ref, explicit_legacy=bool(options.revision))
-            print("ATHENA · Checking compatibility, branch pins and evidence",flush=True)
             compatible(state, target)
+            if options.archive:
+                if candidate_app is None or not (target.parent/"athena"/"evidence_conversion.py").is_file():
+                    raise ValueError("Selected release does not support offline evidence conversion")
+                if not current:
+                    raise ValueError("Offline conversion requires an existing ATHENA installation")
+                print("ATHENA · Stopping admission and draining for offline evidence conversion",flush=True)
+                subprocess.run([runtime_python(state,current.parent),"-B","-S","-m","athena","stop"],
+                               cwd=current.parent,check=True,timeout=120)
+                candidate_app["drain"](state,candidate_app["selected_address"](current.parent,mode))
+                candidate_app["run_doctor"]([candidate_app["runtime_python"](state,target.parent),
+                    "-B","-S","-m","athena","storage","archive-convert"],target.parent)
+            print("ATHENA · Checking compatibility, branch pins and evidence",flush=True)
             if candidate_app is not None:
                 candidate_app["compatible"](state,target)
                 candidate_app["candidate_doctor"](state,target,explicit_legacy=bool(options.revision))

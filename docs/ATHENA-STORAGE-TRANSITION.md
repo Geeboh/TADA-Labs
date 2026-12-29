@@ -299,3 +299,58 @@ read during an uncommitted writer and historical scan, and actual journal
 lock conflict followed by exact replay. The mixed 64-slot qualification and
 all lifecycle and authority contracts remain required. These fixtures are
 synthetic and do not establish live-host latency or discovery quality.
+
+### Offline evidence conversion (native PostgreSQL)
+
+Routine software installation must not repeatedly fetch and decode the entire
+historical result corpus. An explicitly requested offline conversion installs
+transactional evidence change tracking in a separate PostgreSQL schema and builds
+a private compressed, content-addressed archive under
+`.runtime/athena/evidence-conversion-v1/`. It retains **all** original PostgreSQL
+rows, legacy archive objects, journals, evidence hashes and approval decisions.
+The archive's single-writer local SQLite index/object pack is not the operational
+database, and is never used for scientific decisions or scheduler admission.
+Identical canonical payloads are stored once; canonical native receipt envelopes
+can reference the same payload as a trial where the exact bytes match.
+
+From the canonical checkout, use the latest official installer:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Geeboh/TADA-Labs/main/athena-install | python3 - update --archive --start
+```
+
+The installer stages and tests the exact guarded revision, stops admission,
+drains the managed service and confirms exclusive authority before conversion.
+Foreground directors must be stopped explicitly. Conversion checkpoints bounded
+batches durably and can resume after interruption using the same command. The
+source is not removed on failure or cancellation. Ensure adequate free local
+space for the additional compressed archive; this does not reclaim the original
+database space. The first conversion must read and verify every recoverable
+native payload; the real duration is storage- and corpus-dependent. Existing
+legacy journal files remain untouched.
+
+After a complete conversion a normal `athena update --start` checks the source
+catalog, current metadata and acknowledgement state, and revalidates only new or
+transactionally changed evidence. Each proof binds source authority, tracking
+generation, validator contract, row identity, mutation stamp and payload hash
+with an owner-private MAC. Disabled or changed trigger catalogs, missing
+checkpoints and incompatible validation contracts cannot authorize skipping
+records. If the archive is lost or the validation contract changes, rerun the
+guarded offline conversion command; do not bypass qualification. The conversion does not treat the archive as the operational
+authority. A privileged database administrator must not disable or bypass
+evidence triggers or modify their catalog; ordinary row mutations and deletes
+invalidate previous stamps, including deletion/reinsertion.
+
+`athena storage archive-audit` reconstructs and verifies each archived entry.
+`athena doctor --full` independently reads and verifies original source payloads
+without relying on the mutation proofs. Use this separate full scrub to detect
+physical corruption not represented by transactional mutations. Run these
+maintenance checks periodically and before any future physical storage cutover.
+Archive errors or interrupted conversion do not justify bypassing the normal
+release checks; resume the conversion, and retain the original source.
+
+This phase deliberately does not evict the live PostgreSQL payload columns or
+replace query readers with archive references. Physical reclamation, online
+archive ingest and a Parquet/DuckDB historical read tier require separate
+qualification and rollback against the live corpus. Fixture tests are not
+live-host performance qualification.
