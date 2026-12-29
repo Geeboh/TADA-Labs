@@ -87,17 +87,20 @@ class OperationalStorage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp)
             self.install_driver(base,psycopg)
-            for name in ("duckdb","_duckdb"):
-                spec=importlib.util.find_spec(name)
-                path=Path(spec.origin)
-                if path.name=="__init__.py":
-                    shutil.copytree(path.parent,base/backend.DRIVER/name)
-                else:
-                    shutil.copy2(path,base/backend.DRIVER/path.name)
+            # Modules may have been imported from a previous fixture's
+            # private driver directory; its cached spec survives cleanup.
+            # Locate installed wheel files rather than the loaded module.
             from importlib.metadata import distribution
-            distribution_files=distribution("duckdb").files
+            dist=distribution("duckdb")
+            distribution_files=dist.files
+            package=next(f for f in distribution_files if str(f)=="duckdb/__init__.py")
+            extension=next(f for f in distribution_files if f.name.startswith("_duckdb.") and f.suffix in (".so",".pyd"))
+            path=Path(dist.locate_file(package))
+            shutil.copytree(path.parent,base/backend.DRIVER/"duckdb")
+            path=Path(dist.locate_file(extension))
+            shutil.copy2(path,base/backend.DRIVER/path.name)
             metadata=next(f for f in distribution_files if f.name=="METADATA" and f.parent.name.endswith(".dist-info"))
-            info=Path(distribution("duckdb").locate_file(metadata)).parent
+            info=Path(dist.locate_file(metadata)).parent
             shutil.copytree(info,base/backend.DRIVER/info.name)
             ledger.initialize(base).close()
             try:
