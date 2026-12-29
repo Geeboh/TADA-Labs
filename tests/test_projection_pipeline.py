@@ -96,6 +96,48 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(comparisons.tuning["cause"],"admission delay")
         self.assertEqual(self.window.soft_limit,192)
 
+    def test_diagnostic_shape_splits_primary_and_combined_capacity(self):
+        self.add(42,6)
+        for job,_ in self.window.batch(42):
+            self.window.defer(job)
+        self.window.split_budget=True
+        self.window.soft_limit=64
+        db=SimpleNamespace(execution_window=self.window)
+        with patch.object(execution,"debt",return_value=60):
+            self.assertEqual(execution.remaining(db,64),46)
+            self.window.review_headroom=8
+            self.assertEqual(execution.remaining(db,64,science=True),38)
+            self.assertEqual(execution.remaining(db,64),46)
+        with patch.object(execution,"debt",return_value=192):
+            self.assertEqual(execution.remaining(db,64),0)
+        comparisons=dispatch.Research(self.base,"active")
+        supervisor=adaptive.Supervisor(self.base)
+        supervisor.level=4
+        with ThreadPoolExecutor(1) as pool, patch.object(adaptive,"_capture",return_value={}):
+            for _ in range(9):
+                supervisor.next=0
+                supervisor.tick(pool,self.service,64,comparisons)
+                if supervisor.probe:
+                    supervisor.probe.result(2)
+            self.assertEqual(supervisor.level,0)
+            self.assertEqual(self.window.soft_limit,192)
+            self.assertEqual(comparisons.tuning["cause"],"scientific derivation")
+        # Analysis queue is not mistaken for primary congestion. A true
+        # primary stall still throttles even if analysis has an older stage.
+        self.add(18,9)
+        self.service.poll(ManualPool(),ManualPool())
+        # add() reuses identity numbers but pending is separate for this
+        # synthetic scheduler observation; no actual ledger is mutated.
+        for name,tr in self.service.traces.items():
+            tr.since-=10 if name=="analysis" else 3
+        with ThreadPoolExecutor(1) as pool, patch.object(adaptive,"_capture",return_value={}):
+            for _ in range(4):
+                supervisor.next=0
+                supervisor.tick(pool,self.service,64,comparisons)
+                if supervisor.probe:
+                    supervisor.probe.result(2)
+            self.assertGreater(supervisor.level,0)
+
     def test_controlled_retry_does_not_resubmit_to_another_stripe(self):
         self.add(48)
         pool=ManualPool()

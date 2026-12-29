@@ -81,6 +81,19 @@ def _lead(db,p,motive,sources,parent):
 
 
 def _leads(db,proposals):
+    # Preserve first-seen order and keep SQL parameter counts bounded even
+    # when multiple results are derived in the same transaction.
+    batch=[]
+    for proposal in proposals:
+        batch.append(proposal)
+        if len(batch)>=128:
+            _lead_batch(db,batch)
+            batch=[]
+    if batch:
+        _lead_batch(db,batch)
+
+
+def _lead_batch(db,proposals):
     """Keep all provenance but only the first unasked lead per signature.
 
     A single discovery result can spawn multiple proposals. Issue bounded
@@ -221,20 +234,29 @@ def history_step(db):
             db.execute("UPDATE discovery_scan SET cursor=? WHERE name=?",(rows[-1]["seq"],name))
 
 
-def learn(db,job,row,decision):
+def prepare_learning(job,row,decision):
+    """Pure proposal work, performed by independent result workers."""
+    shared=dict(job,report=row["id"])
+    proposals=list(_secondary(shared,row["arms"][0]["values"],row["arms"][1]["values"]))
+    receipt=dict(source(job),report=row["id"],values=decision["values"])
+    proposals.extend((candidate,motive,[receipt],job["id"])
+                     for motive,candidate in d.proposals(job["params"],decision,row["arms"]))
+    return proposals
+
+
+def learn(db,job,row,decision,*,planned=None,accumulate=None):
     """Called inside the same transaction as verified result acceptance."""
     if job["topic"]!=d.TOPIC:
         return
-    p=job["params"]
     db.execute("INSERT INTO discovery_measurements VALUES(?,?,?,?)",
                (job["id"],row["id"],json.dumps(row["arms"][0]["values"]),json.dumps(row["arms"][1]["values"])))
     proposals=[]
     record_merit(db,dict(job,report=row["id"]),row["arms"][0]["values"],row["arms"][1]["values"],proposals=proposals)
-    proposals.extend(_secondary(dict(job,report=row["id"]),row["arms"][0]["values"],row["arms"][1]["values"]))
-    receipt=dict(source(job),report=row["id"] if row else job.get("report"),values=decision["values"])
-    for motive,candidate in d.proposals(p,decision,row["arms"]):
-        proposals.append((candidate,motive,[receipt],job["id"]))
-    _leads(db,proposals)
+    proposals.extend(prepare_learning(job,row,decision) if planned is None else planned)
+    if accumulate is None:
+        _leads(db,proposals)
+    else:
+        accumulate.extend(proposals)
 
 
 def learn_original(db,job,values,report):

@@ -157,9 +157,14 @@ class Research(ExitStack):
             receipts=[entry for _,entry in projected_wait]
             waiting_ids=[("META-REVIEW:"+j["id"] if j.get("review_task") else j["id"])
                          for j in [j for j,_ in projected_wait]+[j for _,j in finished]]
-            backlog_full=window is not None and execution.remaining(db,cfg["slots"])==0
+            headroom=execution.remaining(db,cfg["slots"]) if window is not None else cfg["slots"]-used
+            backlog_full=window is not None and headroom==0
             hold="Durable receipt backlog at safety bound; projecting before further admission" if backlog_full else self.hold
-            if backlog_full and self.tuning.get("level"):
+            if backlog_full and window.split_budget:
+                total=sum(j["cost"] for j in running.values())+sum(j["cost"] for j,_ in projected_wait+analysis_wait)
+                hold=("Combined durable safety bound; awaiting projection or derivation"
+                      if total>=3*cfg["slots"] else "Primary receipt pacing bound; awaiting projection")
+            elif backlog_full and self.tuning.get("level"):
                 hold="META pacing new work while durable results drain"
             sample = dict(execution=roster,
                           receipt_pipeline=bool(self.journal), deferred_derivation=bool(self.native_projector),
@@ -177,6 +182,10 @@ class Research(ExitStack):
                           review_backlog_headroom=window.review_headroom if window is not None else 0,
                           oldest_analysis_wait_seconds=round(max((now-r.finished for _,r in analysis_wait),default=0),3),
                           backlog_capacity=3*cfg["slots"] if window is not None else cfg["slots"],
+                          split_budget=bool(window and window.split_budget),
+                          primary_claim_slots=sum(j["cost"] for j in running.values())+sum(j["cost"] for j,_ in projected_wait),
+                          primary_claim_limit=getattr(window,"soft_limit",3*cfg["slots"]) if window is not None else cfg["slots"],
+                          durable_admission_headroom=headroom,
                           sample_interval_seconds=round(now-self.last_sample_at,3) if self.last_sample_at is not None else None,
                           phase_eligible=phase_eligible, resource_slots=self.resource_slots,
                           review_slots=sum(j["cost"] for j in executing if j.get("review_task")), nontechnical_slots=nontechnical,
@@ -299,9 +308,9 @@ class Research(ExitStack):
                 or self.review_drain or any(j.get("kind") in ("storage","memory") for j in running.values())
                 or time.monotonic()<self.next_history):
             return
-        # Give overdue scientific derivations first access to their executor.
-        # Retain a bounded historical pass even under sustained pressure.
-        self.next_history=time.monotonic()+5*(1+self.tuning.get("level",0))
+        # Historical work uses its own executor; keep the bounded pacing to
+        # avoid contention with the transactional scientific writer.
+        self.next_history=time.monotonic()+5*(1+max(self.tuning.get("level",0),min(4,debt//max(1,slots))))
         from . import knowledge_learning
         self.history_task=pool.submit(self.learn_history,knowledge_learning.budget(slots,sum(j.get("cost",1) for j in running.values()),debt))
 

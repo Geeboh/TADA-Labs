@@ -137,6 +137,24 @@ class NativeReceiptStorage(unittest.TestCase):
             raw.execute("UPDATE athena_native_manifest SET contract_sha256=%s,catalog_sha256=%s",
                         (postgres_ledger.contract_hash(legacy=True),catalog))
 
+    def test_catalog_batch_fingerprint_matches_legacy_queries_and_detects_change(self):
+        from hashlib import sha256
+        import psycopg
+        with psycopg.connect(os.environ["ATHENA_TEST_POSTGRES_DSN"],autocommit=True) as raw:
+            raw.execute("SET search_path TO "+postgres_ledger.schema_name(self.schema)+",pg_catalog")
+            def legacy():
+                return sha256(json.dumps([raw.execute(q,(self.schema,)).fetchall()
+                    for q in postgres_ledger._CATALOG_STATEMENTS],sort_keys=True).encode()).hexdigest()
+            baseline=legacy()
+            self.assertEqual(postgres_ledger.catalog_hash(raw,self.schema),baseline)
+            raw.execute("CREATE INDEX test_catalog_fingerprint ON research_jobs(topic)")
+            try:
+                changed=postgres_ledger.catalog_hash(raw,self.schema)
+                self.assertNotEqual(changed,baseline)
+                self.assertEqual(changed,legacy())
+            finally:
+                raw.execute("DROP INDEX test_catalog_fingerprint")
+
     def test_exclusive_additive_migration_and_atomic_failure(self):
         self.downgrade_fixture_to_legacy()
         with closing(ledger.connect(self.base)) as db:

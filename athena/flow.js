@@ -401,7 +401,8 @@ const researchCycle = (() => {
     }
     const sy=y+246, supervisor=hit(svg,"supervisor","Adaptive supervisor",
       [tune.cause, sample.hold, f("outstanding claim slots",sample.durable_claim_slots),
-       f("safety bound",sample.backlog_capacity), f("adaptive limit",tune.limit),
+       f("combined safety bound",sample.backlog_capacity), f("primary claim slots",sample.primary_claim_slots),
+       f("primary pacing limit",sample.primary_claim_limit),f("durable admission headroom",sample.durable_admission_headroom),
        f("seconds eligible work waiting",sample.idle_with_eligible_seconds),
        Number.isFinite(last.io_full_avg10_pct)?"Last slowdown: "+last.io_full_avg10_pct+"% full I/O pressure":"",
        Number.isFinite(last.at)?"Measured "+new Date(last.at*1000).toISOString():""].filter(Boolean).join(" · "));
@@ -410,8 +411,8 @@ const researchCycle = (() => {
     txt(supervisor,50,sy+24,"ATHENA-META · "+(e.fresh?(tune.cause||"Observing"):unavailable).toUpperCase(),15,tint,650);
     txt(supervisor,50,sy+47,e.fresh?
       (sample.hold||"No admission hold reported").slice(0,110):"No current claim about resource headroom",13,dim);
-    txt(supervisor,1110,sy+24,e.fresh?"Outstanding "+num(sample.durable_claim_slots)+" / "+num(tune.limit??sample.backlog_capacity):"—",14,ink,650,"end",mono);
-    txt(supervisor,1110,sy+47,e.fresh?"Eligible wait "+num(Math.round(sample.idle_with_eligible_seconds||0))+"s · "+num(tune.study_lanes)+" study writer limit":"",13,dim,500,"end");
+    txt(supervisor,1110,sy+24,e.fresh?"Outstanding "+num(sample.durable_claim_slots)+" / "+num(sample.split_budget?sample.backlog_capacity:(tune.limit??sample.backlog_capacity)):"—",14,ink,650,"end",mono);
+    txt(supervisor,1110,sy+47,e.fresh?"Eligible wait "+num(Math.round(sample.idle_with_eligible_seconds||0))+"s · "+(sample.split_budget?"Primary "+num(sample.primary_claim_slots)+"/"+num(sample.primary_claim_limit):num(tune.study_lanes)+" study writer limit"):"",13,dim,500,"end");
     const ly=sy+84, l=hit(svg,"learning","Scientific learning",
       [learn?.boundary,learn?.source,learn?.last_step&&"Last scan "+new Date(learn.last_step.at*1000).toISOString(),
        learn?.complete?"Last completed rolling census":"Partial or unavailable census"].filter(Boolean).join(" · "));

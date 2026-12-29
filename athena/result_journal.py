@@ -308,6 +308,7 @@ class Prepared:
     # Native records are immutable byte strings acknowledged by the shared
     # inbox writer. The projector independently checks the committed SQL row.
     record: bytes | None = None
+    learning: object = None
 
 
 @instrument.measured("Receipt validation")
@@ -320,7 +321,20 @@ def prepare(journal, db, path, engine):
     if (body["engine"]!=engine or body["runtime"]!=workspace.ROOT.name
             or record["key"]!=task_key(kind,job)):
         raise JournalError("Receipt belongs to another engine, runtime or claim")
-    return Prepared(path,record["sha256"],validate(db,kind,job,result),time.monotonic())
+    validation=validate(db,kind,job,result)
+    return Prepared(path,record["sha256"],validation,time.monotonic(),learning=_learning(kind,job,result))
+
+
+def _learning(kind,job,result):
+    from . import discovery, discovery_frontier
+    if kind=="study" and job.get("topic")==discovery.TOPIC and job.get("kind")=="phase":
+        try:
+            return discovery_frontier.prepare_learning(job,result,result["decision"])
+        except Exception:
+            # Advisory precomputation cannot prevent durable storage of a
+            # validated measurement. Derivation reruns the same plan under
+            # its ordinary transaction and retains the receipt on failure.
+            instrument.emit("Scientific proposal precomputation",0,error=True)
 
 
 @instrument.measured("Receipt replay verification")
@@ -367,6 +381,7 @@ def _stage(journal,kind,job,engine,result):
         # Preserve the completed computation for replay; never requeue a claim
         # merely because the verifier's database read was unavailable.
         unavailable=exc
+    learning=_learning(kind,job,result) if unavailable is None else None
     body=dict(job=job,engine=engine,runtime=workspace.ROOT.name,result=result)
     if kind!="trial":
         body["kind"]=kind
@@ -377,7 +392,7 @@ def _stage(journal,kind,job,engine,result):
         raise JournalError("Result receipt exceeds bounded record size")
     direct=journal._direct_pool
     if direct is not None and unavailable is None and direct.publish(key,expected,raw):
-        return Prepared(journal.path(key),expected,validation,time.monotonic(),raw)
+        return Prepared(journal.path(key),expected,validation,time.monotonic(),raw,learning)
     # A failed native write must never masquerade as durable success. Keep
     # the exact record as a bounded local receipt for restart/online replay.
     path=publish(journal,job,engine,result) if kind=="trial" else journal.append(key,body)
@@ -388,7 +403,7 @@ def _stage(journal,kind,job,engine,result):
         instrument.emit("Native inbox local fallback",0)
     if unavailable is not None:
         raise JournalError("Verification database unavailable; receipt retained for replay") from unavailable
-    return Prepared(path,expected,validation,time.monotonic())
+    return Prepared(path,expected,validation,time.monotonic(),learning=learning)
 
 
 def perform_review(journal,base,job,engine):
@@ -444,7 +459,7 @@ def _study_claim(held,job):
         raise JournalError("Study receipt differs from durable claim")
 
 
-def _apply(db,record,prepared,engine,defer_analysis=False,lock_claim=False):
+def _apply(db,record,prepared,engine,defer_analysis=False,lock_claim=False,accumulate=None):
     from . import ledger, work_queue, trial_review, frontier
     _identity(record,prepared,engine)
     body=record["body"]
@@ -492,7 +507,7 @@ def _apply(db,record,prepared,engine,defer_analysis=False,lock_claim=False):
                         or actual["reason"]!=reason[:300]):
                     raise JournalError("Deferred study evidence changed")
                 instrument.stage("Derive study leads and merit")
-                work_queue.analyze_result(db,job,values,children,result["id"],result)
+                work_queue.analyze_result(db,job,values,children,result["id"],result,planned=prepared.learning,accumulate=accumulate)
             else:
                 raise JournalError("Unexpected deferred analysis lane")
             db.execute("DELETE FROM projected_receipts WHERE key=?",(marker,))
@@ -703,8 +718,16 @@ def project_many(journal,db,receipts,engine,*,defer_analysis=False):
             instrument.stage("Apply ledger results")
             applied=_native_phase(db,verified,engine) if narrow else None
             if applied is None:
-                applied=[_apply(db,record,prepared,engine,defer_analysis,narrow)
+                from . import discovery, discovery_frontier
+                accumulate=[] if not defer_analysis and all(
+                    rec["body"].get("kind")=="study" and rec["body"]["job"].get("topic")==discovery.TOPIC
+                    and "analysis-pending:"+rec["key"] in known
+                    for _,rec,_,_ in verified) else None
+                applied=[_apply(db,record,prepared,engine,defer_analysis,narrow,accumulate)
                          for _,record,prepared,_ in verified]
+                if accumulate:
+                    instrument.stage("Commit scientific leads")
+                    discovery_frontier._leads(db,accumulate)
             instrument.stage("Check archive references")
             references=[item for item in verified if item[3] is not None]
             if references:

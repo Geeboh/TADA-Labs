@@ -75,7 +75,7 @@ class PostgreSQLTuning(unittest.TestCase):
         self.assertEqual(result["database_counters"]["reset_epoch"],10)
         self.assertTrue(result["cluster_wal_counters_unavailable"])
         self.assertNotIn("private",json.dumps(result))
-        self.assertEqual(raw.execute.call_count,3)
+        self.assertEqual(raw.execute.call_count,5)
 
     @unittest.skipUnless(os.environ.get("ATHENA_TEST_POSTGRES_DSN"),"dedicated PostgreSQL fixture required")
     def test_native_preview_and_scoped_counters(self):

@@ -950,6 +950,9 @@ function showStudies(s) {
   if (observed.fresh) {
     if (supervision.awaiting_commit_slots>0)
       notes.push(supervision.awaiting_commit_slots+" durable claim slots awaiting result projection (not live workers) · oldest "+Math.round(supervision.oldest_commit_wait_seconds||0)+"s.");
+    if(supervision.split_budget) notes.push("Primary claims "+supervision.primary_claim_slots+"/"+supervision.primary_claim_limit+
+      " · combined "+supervision.durable_claim_slots+"/"+supervision.backlog_capacity+
+      " · "+supervision.durable_admission_headroom+" durable admission headroom.");
     if (supervision.analysis_receipts>0)
       notes.push(supervision.analysis_receipts+" committed results awaiting scientific derivation · oldest "+Math.round(supervision.oldest_analysis_wait_seconds||0)+"s.");
     const retries=Object.entries(supervision.projection_lanes||{}).filter(([,lane])=>lane.retrying).map(([name])=>name);

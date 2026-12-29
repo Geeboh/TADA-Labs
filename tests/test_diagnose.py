@@ -26,7 +26,9 @@ class Diagnostics(unittest.TestCase):
                     current=trace, last=dict(trace, stage="private", receipts=8, success=True))
         raw = dict(time=time.time()-50, worker_ids=["private"], worker_count=12, queued=20, hold="private",
                    tuning={"cause": "evidence I/O", "level": 2, "study_lanes": 3, "private": "private"},
-                   slots=64, projection_lanes={"study-1": lane, "private": lane, "special": {"batch": "private"}},
+                   slots=64, primary_claim_slots=18,primary_claim_limit=64,durable_admission_headroom=46,split_budget=True,
+                   execution={"workers":[{"id":"private"}],"rates":{"window_seconds":30,"counts":{"projected":315,"private":999},"per_minute":{"projected":630}}},
+                   projection_lanes={"study-1": lane, "private": lane, "special": {"batch": "private"}},
                    used=float("nan"), analysis_receipts=12, projection_receipts=42)
         with closing(ledger.initialize(self.base)) as db, db:
             db.execute("INSERT INTO research_supervision VALUES(?,?)", (workspace.ROOT.name, json.dumps(raw)))
@@ -40,6 +42,8 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(sample["backend"], "sqlite")
         metrics = sample["supervision"]
         self.assertEqual(metrics["slots"], 64)
+        self.assertEqual(metrics["durable_admission_headroom"],46)
+        self.assertEqual(metrics["observed_rates"],{"window_seconds":30,"counts":{"projected":315},"per_minute":{"projected":630}})
         self.assertEqual(metrics["tuning"], {"cause": "evidence I/O", "level": 2, "study_lanes": 3})
         self.assertGreaterEqual(metrics["age_seconds"], 50)
         self.assertNotIn("used", metrics)
@@ -120,8 +124,11 @@ class Diagnostics(unittest.TestCase):
             cli.main()
         self.assertEqual(len(json.loads(out.getvalue())["samples"]), 1)
         self.assertEqual(list(self.base.iterdir()), [])
-        with patch.object(time, "sleep") as sleep:
-            self.assertEqual(len(diagnose.series(self.base)["samples"]), 7)
+        with patch.object(time, "sleep") as sleep, \
+                patch.object(workspace, "git", return_value="a"*40):
+            series = diagnose.series(self.base)
+            self.assertEqual(len(series["samples"]), 7)
+            self.assertEqual(series["build"], workspace.ROOT.name if len(workspace.ROOT.name)==40 and all(c in "0123456789abcdef" for c in workspace.ROOT.name) else "a"*40)
             self.assertEqual(sleep.call_count, 6)
 
     def test_auto_capture_scopes_and_sanitizes_postgres_waits(self):
