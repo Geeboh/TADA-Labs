@@ -268,7 +268,8 @@ def _raw(db, identities):
     with db.raw.cursor(name="athena_analytics_payload") as cursor:
         cursor.itersize = 8
         cursor.execute("SELECT id,result FROM trials WHERE id=ANY(%s) AND state='done'", (list(identities),))
-        yield from cursor
+        for identity,raw in cursor:
+            yield identity,db.hydrate(raw)
 
 
 def _batches(rows):

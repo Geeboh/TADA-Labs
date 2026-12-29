@@ -60,6 +60,8 @@ class NativeDoctor(unittest.TestCase):
         def cleanup():
             with psycopg.connect(self.dsn) as db:
                 db.execute("DROP SCHEMA "+postgres_ledger.schema_name(self.schema)+" CASCADE")
+                for suffix in ("_archive","_cold"):
+                    db.execute("DROP SCHEMA IF EXISTS "+postgres_ledger.quote(self.schema+suffix)+" CASCADE")
         self.addCleanup(cleanup)
         self.enterContext(redirect_stderr(io.StringIO()))
 
@@ -248,3 +250,131 @@ class NativeDoctor(unittest.TestCase):
                     archive.db.execute("DELETE FROM entries WHERE sequence=(SELECT min(sequence) FROM entries)")
                 with self.assertRaisesRegex(ValueError,"inventory"):
                     archive.audit()
+
+    def test_parquet_prepare_reclaim_restore(self):
+        from athena import cold_storage
+        self.seed(24)
+        with closing(ledger.connect(self.base)) as db,db:
+            for identity,lab,number,raw in db.execute("SELECT id,lab,number,result FROM trials WHERE state='done'"):
+                data=__import__("json").loads(raw)
+                data["large"]=os.urandom(4096).hex()
+                db.execute("UPDATE trials SET result=?,digest=? WHERE id=?",(research.dump(data),research.digest(data),identity))
+        with closing(ledger.connect(self.base)) as db:
+            original=[tuple(row) for row in db.execute("SELECT id,result FROM trials WHERE state='done' ORDER BY id")]
+            receipts=[tuple(row) for row in db.execute("SELECT key,record FROM receipt_objects ORDER BY key")]
+        prepared=cold_storage.prepare(self.base)
+        self.assertEqual(prepared["trials"],24)
+        self.assertEqual(prepared["receipts"],24)
+        self.assertEqual(cold_storage.prepare(self.base)["trials"],0)
+        self.assertEqual(self.verify(),(24,24,48))
+        compacted=cold_storage.reclaim(self.base,backup_confirmed=True)
+        self.assertGreater(compacted["compacted"],0)
+        self.assertTrue(compacted["cold_payloads"])
+        with closing(ledger.connect(self.base)) as db:
+            self.assertEqual(original,[tuple(row) for row in db.execute("SELECT id,result FROM trials WHERE state='done' ORDER BY id")])
+            self.assertEqual(receipts,[tuple(row) for row in db.execute("SELECT key,record FROM receipt_objects ORDER BY key")])
+            self.assertEqual(db.execute("SELECT count(*) FROM trials WHERE state='done' AND json_valid(result)").fetchone()[0],24)
+            self.assertEqual(db.execute("SELECT length(result) FROM trials WHERE id=?",(original[0][0],)).fetchone()[0],len(original[0][1]))
+        self.assertEqual(self.verify(full=True),(24,24,0))
+        snapshot=operational_storage.checkpoint(self.base)
+        with closing(__import__("sqlite3").connect(snapshot)) as db:
+            self.assertEqual(original,db.execute("SELECT id,result FROM trials WHERE state='done' ORDER BY id").fetchall())
+            self.assertEqual(receipts,db.execute("SELECT key,record FROM receipt_objects ORDER BY key").fetchall())
+        # A live release can continue adding hot records; offline restoration
+        # must not require those rows to be archived before returning to hot.
+        with closing(ledger.connect(self.base)) as db,db:
+            data={"lab":"LAB-001","case":99000000,"values":[1,2,3]}
+            db.execute("INSERT INTO trials(id,lab,number,state,result,digest) VALUES(?,?,?,?,?,?)",
+                       ("new-hot","LAB-001",99000000,"done",research.dump(data),research.digest(data)))
+            receipt=self.receipt(99)
+            db.execute("INSERT INTO receipt_objects(key,sha256,record) VALUES(?,?,?)",receipt)
+            db.execute("INSERT INTO projected_receipts(key,sha256) VALUES(?,?)",receipt[:2])
+        original.append(("new-hot",research.dump(data)));original.sort()
+        restored=cold_storage.reclaim(self.base,backup_confirmed=True,restore=True)
+        self.assertEqual(restored["restored"],compacted["compacted"])
+        self.assertFalse(restored["cold_payloads"])
+        with closing(ledger.connect(self.base)) as db:
+            self.assertEqual(original,[tuple(row) for row in db.execute("SELECT id,result FROM trials WHERE state='done' ORDER BY id")])
+
+
+    def test_parquet_cancel_resume_corruption_and_backup_gate(self):
+        from athena import cold_storage as cold
+        from unittest.mock import patch
+        self.seed(12)
+        original=cold._write_segment
+        calls=0
+        def interrupted(reader,objects):
+            nonlocal calls
+            calls+=1
+            if calls==2:
+                raise KeyboardInterrupt()
+            return original(reader,objects)
+        with patch.object(cold,"BATCH",4),patch.object(cold,"_write_segment",interrupted):
+            with self.assertRaises(KeyboardInterrupt):
+                cold.prepare(self.base)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertFalse(db.cold_payloads)
+            self.assertEqual(db.execute("SELECT count(*) FROM trials WHERE state='done'").fetchone()[0],12)
+        self.assertEqual(cold.prepare(self.base)["trials"],8)
+        with self.assertRaisesRegex(ValueError,"backup"):
+            cold.reclaim(self.base)
+        with closing(ledger.connect(self.base)) as db:
+            directory=cold.root(self.base,db.authority_id)
+        file=next(directory.glob("*.parquet"))
+        with file.open("r+b") as f:
+            first=f.read(1); f.seek(0); f.write(bytes([first[0]^1]))
+        with self.assertRaisesRegex(ValueError,"hash differs"):
+            cold.reclaim(self.base,backup_confirmed=True)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertFalse(db.cold_payloads)
+            self.assertEqual(db.execute("SELECT count(*) FROM trials WHERE state='done'").fetchone()[0],12)
+
+
+    def test_parquet_large_projection_remains_hot(self):
+        from athena import cold_storage as cold
+        self.seed(1)
+        with closing(ledger.connect(self.base)) as db,db:
+            data={"lab":"LAB-001","case":90000000,"finding":os.urandom(18000).hex(),"measurements":[1,2]}
+            raw=research.dump(data)
+            db.execute("UPDATE trials SET result=?,digest=? WHERE id='verify-0'",(raw,research.digest(data)))
+        cold.prepare(self.base)
+        cold.reclaim(self.base,backup_confirmed=True)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertEqual(db.raw.execute("SELECT result FROM trials WHERE id='verify-0'").fetchone()[0],raw)
+            self.assertEqual(db.execute("SELECT json_extract(result,'$.finding') FROM trials WHERE id='verify-0'").fetchone()[0],data["finding"])
+        self.assertEqual(self.verify()[:2],(1,1))
+
+    def test_parquet_dedup_registry_mismatch_cannot_authorize_eviction(self):
+        from athena import cold_storage as cold
+        self.seed(1)
+        cold.prepare(self.base)
+        data={"lab":"LAB-001","case":90000001,"values":os.urandom(5000).hex()}
+        text=research.dump(data)
+        with closing(ledger.connect(self.base)) as db,db:
+            db.execute("INSERT INTO trials(id,lab,number,state,result,digest) VALUES(?,?,?,?,?,?)",
+                       ("bad-map","LAB-001",90000001,"done",text,research.digest(data)))
+        with closing(ledger.connect(self.base)) as db:
+            file=db.raw.execute("SELECT sha FROM "+cold.aux(db.schema)+".segments LIMIT 1").fetchone()[0]
+            db.raw.execute("INSERT INTO "+cold.aux(db.schema)+".objects VALUES(%s,%s,%s)",
+                           (cold.digest(text.encode()),file,len(text.encode())))
+        with self.assertRaisesRegex(ValueError,"Missing Parquet evidence object"):
+            cold.reclaim(self.base,backup_confirmed=True)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertFalse(db.cold_payloads)
+            self.assertEqual(db.execute("SELECT result FROM trials WHERE id='bad-map'").fetchone()[0],text)
+
+    def test_parquet_direct_receipt_retry_uses_exact_logical_bytes(self):
+        from athena import cold_storage as cold,native_receipts
+        body={"job":{"id":"large-receipt","attempts":0},"engine":"fixture","runtime":"fixture",
+              "result":{"payload":os.urandom(9000).hex()}}
+        key=result_journal.task_key("trial",body["job"])
+        checksum=result_journal.digest(result_journal.encode([1,key,body]))
+        payload=result_journal.encode(dict(version=1,key=key,body=body,sha256=checksum))
+        with closing(ledger.connect(self.base)) as db,db:
+            db.execute("INSERT INTO receipt_objects(key,sha256,record) VALUES(?,?,?)",(key,checksum,payload.decode()))
+            db.execute("INSERT INTO projected_receipts(key,sha256) VALUES(?,?)",(key,checksum))
+        cold.reclaim(self.base,backup_confirmed=True)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertTrue(db.raw.execute("SELECT record FROM receipt_objects WHERE key=%s",(key,)).fetchone()[0].startswith(cold.PREFIX))
+            native_receipts.store(db,[(key,checksum,payload)])
+            self.assertEqual(native_receipts.load(db,[key]),{key:(checksum,payload.decode())})

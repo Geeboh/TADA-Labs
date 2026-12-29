@@ -70,7 +70,7 @@ def connect(base, *, backend=None, dsn=None, schema=None, read_only=False, timeo
             authority.driver(base)
             from .postgres_ledger import Session
             db=Session(dsn,schema,read_only=read_only,timeout=timeout,
-                       concurrent=cfg["backend"]=="postgresql",statement_timeout=statement_timeout)
+                       concurrent=cfg["backend"]=="postgresql",statement_timeout=statement_timeout,base=base)
             if cfg["backend"]=="postgresql" and (db.source_sha256!=cfg["source_sha256"] or db.authority_id!=cfg.get("authority_id")):
                 db.close()
                 raise ValueError("PostgreSQL source manifest differs from authority")

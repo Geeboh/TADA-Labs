@@ -354,3 +354,62 @@ replace query readers with archive references. Physical reclamation, online
 archive ingest and a Parquet/DuckDB historical read tier require separate
 qualification and rollback against the live corpus. Fixture tests are not
 live-host performance qualification.
+
+### Direct Parquet evidence tier (next phase)
+
+The new `--parquet` installer option, and `--archive` on a release that
+supports Parquet, prepare immutable compressed segments directly from the
+drained PostgreSQL authority. No intermediate SQLite conversion is required.
+Source metadata is selected without fetching hot result text; bounded COPY
+batches transfer missing exact payloads once. Each segment is content-addressed,
+fsynced and read back before its append-only PostgreSQL registry transaction
+commits. A cancellation preserves the last committed batch and all original
+PostgreSQL evidence. Prior archive packs and journal files remain untouched.
+
+1. From the canonical checkout, stage and install the guarded release without
+   starting the director:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/Geeboh/TADA-Labs/main/athena-install | python3 - update --parquet
+   ```
+
+2. Retain and verify a recoverable backup of the PostgreSQL authority **and**
+   the complete private ATHENA runtime, including `parquet-evidence-v1`
+   and its private key. Confirm free space on the PostgreSQL server volume:
+   physical table rewrites require temporary disk space and WAL headroom.
+   After the dashboard and all director sessions are drained, explicitly run:
+
+   ```sh
+   athena storage cold-reclaim --backup-confirmed --start
+   ```
+
+   This operation revalidates stored references against actual reconstructed
+   objects before replacing eligible large payloads, preserves the logical
+   bytes and all scientific decisions, restores trigger modes in the same
+   transaction and activates a distinct contract older runtimes must reject.
+   Nonbeneficial or oversized projections stay hot. PostgreSQL `VACUUM FULL`
+   and `ANALYZE` then reclaim the two evidence relations; the report measures
+   their actual before/after sizes, not the net storage used across all tiers.
+   Failed physical rewrites do not undo the already durable logical activation.
+   Rerun the command during a maintenance window; never delete archive segments.
+
+3. `athena storage status` identifies prepared and compacted states.
+   `athena storage cold-audit` hashes the registered segments and independently
+   verifies all current trial and receipt bytes. Historical unreachable
+   segments are retained; audit does not reinterpret superseded records.
+
+4. To return to the original PostgreSQL layout before selecting an older
+   release, stop/drain the dashboard, retain a verified backup and run
+   `athena storage cold-restore --backup-confirmed`. The exact logical bytes
+   are restored, including when newer hot evidence has been added. The
+   existing portable SQLite checkpoint/rollback reads the full logical rows.
+
+PostgreSQL remains authoritative for scheduling, review authority, searchable
+metadata and provenance. DuckDB reads the cold content-addressed segments
+lazily; a process-wide bounded cache avoids a separate historical segment
+cache per operational lane. New receipts and results still commit directly
+to PostgreSQL, and new or changed hot evidence is verified during installation
+until a subsequent explicitly guarded preparation/reclamation. Automatic
+online reclamation is not enabled. No system-wide PostgreSQL settings are
+changed. Qualification on a synthetic corpus cannot establish live disk
+throughput, rewrite headroom or sustained 64-slot learning performance.
