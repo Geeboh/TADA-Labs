@@ -155,3 +155,68 @@ reads took 0.69 s versus 1.17 s for point-summary reads, though all payload
 transfers were avoided on the latter path. This is why the slower path is
 not forced: the measured host cost, rather than a database preference,
 determines the choice. Both paths have identical census counts.
+
+## Adaptive durable archive publication (LAB-004 / ATHENA-META)
+
+Live operations identified a storage rather than SQL bottleneck: during 19
+consecutive slow observation intervals, file and directory synchronisation
+accounted for approximately 89.6% of the measured time. Source COPY accounted
+for approximately 0.31%. Throughput recovered from approximately 71 to 507
+receipts/s when I/O pressure receded. These are one installation's measured
+observations, not a general ZFS performance claim.
+
+The offline archive preparation path now separates per-window validation and
+encoding (existing at-most-512-object/16-MiB ordinary segment format) from
+publication groups. Checked files remain in private reconstructible scratch until file flushes succeed; only then are final content-addressed names linked. Source PostgreSQL records remain authoritative and
+unchanged. A group of at most eight windows stages immutable checked files
+and private, uncommitted registry rows; file flushes overlap on at most four
+threads. Once *all* files are durable, one directory fsync precedes one
+synchronous PostgreSQL commit. Nothing is reported as freshly prepared until
+the transaction commits. A failed or interrupted group rolls back; any
+unregistered files are reconstructible and are not proofs. Verified,
+content-addressed orphans can be reused; only a matched second scratch hard link or an empty private scratch directory may be removed, never an archive filename.
+The previous archive format and read bounds are unchanged.
+
+Determine the **visible filesystem** from the local mount namespace
+(unknown for inaccessible/ambiguous mounts; a guest mount does not prove
+the host's underlying filesystem). Start with one window; after three
+comparable complete measurements where barriers take at least 20% of
+elapsed time, probe four windows on visible ZFS or two otherwise. Probe
+up to eight (byte-capped groups also complete probes); retain a trial only if approximately comparable verified throughput improves
+by at least 5%, otherwise revert. Memory pressure reduces the group and
+the existing window budget, regardless of performance. The independent
+window controller excludes the grouped durability wait; a slow disk is
+not a reason to shrink source windows reflexively. The group payload bound
+is 128 MiB (only the current bounded window and existing cache need
+resident payloads). This is an adaptive policy, not a ZFS-specific
+durability shortcut.
+
+The local META operation export and System health / Offline operations
+show filesystem type, group limit, pending files/bytes, durable group and
+segment counts, and flush worker count. Timing distinguishes readback
+and file/directory barriers. No path, mount source, credentials or raw
+data are exported. Existing 24-sample retention and failure isolation
+remain unchanged. Physical write amplification and device-level latency
+are not yet measured by this path. Unknown host hardware is not assumed
+to be ZFS. No ZFS dataset or pool properties, PostgreSQL durability
+settings, system-wide sync operations or host resource limits are changed.
+A ZFS virtualisation host may require its operator to supply pool/device
+telemetry. Qualification on the actual pool is still required.
+
+The final reclamation and restore gates remain independent of preparation,
+require their existing recoverable backup authorisation and retain full
+evidence verification. Grouped publication does not alter those gates.
+
+Local matched qualification screen, 16,384 unique deterministic synthetic
+receipts (~132 MiB logical), PostgreSQL 16.2 and pinned DuckDB, same physical
+format and exact proof verification before interpreting throughput. With
+real synchronisation on the isolated fixture filesystem and no synthetic
+delay, baseline 6.34s / 2,585 rows/s and candidate 6.39s / 2,564 rows/s
+(within 1%). With an additional 150 ms per archive file/directory barrier
+to model high per-request latency, baseline 15.91s / 1,030 rows/s and
+candidate 9.85s / 1,663 rows/s (+61.5%). Both persisted all 32 segments;
+directory barriers including setup fell from 33 to 12. This is a controlled
+latency injection screen, **not** a ZFS pool measurement. Individual
+per-file fsyncs remain mandatory and are not removed. Exact readback,
+rollback before/after barriers, abrupt link-interruption resume, proof
+reuse and reclaim/restore are separately exercised in native fixtures.

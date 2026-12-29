@@ -511,8 +511,8 @@ function runtimeView(root){
       table("Daily telemetry",["Day","Jobs","Transactions","Retries","Errors","Samples"],
         [...(telemetry.daily||[])].reverse().map(r=>[stamp(r.time).slice(0,10),num(r.jobs),num(r.transactions),num(r.retries),num(r.errors),num(r.samples)]))),
     panel("Offline operations",note("Bounded local samples from storage maintenance; last observed stage, not current scheduler occupancy."),
-      table("Storage operation samples",["Time","Phase / stage","Rows/s recent","Rows/s phase avg","Row / MiB batch limit","Observed pressure","State"],
-        [...(telemetry.operations||[])].reverse().map(r=>[stamp(r.at),[r.phase,r.stage].filter(Boolean).join(" · "),val(r.rolling_rows_s,"/s"),val(r.average_rows_s,"/s"),[num(r.batch_limit),val(frac(r.batch_byte_limit,1048576)," MiB")].join(" / "),r.cause||"—",r.state||"—"])),
+      table("Storage operation samples",["Time","Phase / stage","Rows/s recent","Rows/s phase avg","Row / MiB batch limit","Filesystem / group limit","Pending files","Published files / groups","Observed pressure","State"],
+        [...(telemetry.operations||[])].reverse().map(r=>[stamp(r.at),[r.phase,r.stage].filter(Boolean).join(" · "),val(r.rolling_rows_s,"/s"),val(r.average_rows_s,"/s"),[num(r.batch_limit),val(frac(r.batch_byte_limit,1048576)," MiB")].join(" / "),[r.storage_filesystem||"—",num(r.group_limit)].join(" / "),num(r.pending_segments),[num(r.published_segments),num(r.publication_groups)].join(" / "),r.cause||"—",r.state||"—"])),
       bars(Object.entries((telemetry.operations||[]).at(-1)?.stage_ms||{}),null,v=>val(v," ms"))),
     panel("Recent operations",table("Operations",["Time","Event","Detail"],(telemetry.events||[]).map(r=>[stamp(r.time),r.kind,r.detail]),[2])));
 }

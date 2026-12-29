@@ -303,12 +303,12 @@ class NativeDoctor(unittest.TestCase):
         self.seed(12)
         original=cold._write_segment
         calls=0
-        def interrupted(reader,objects,operation=None):
+        def interrupted(reader,objects,operation=None,*,pending=None):
             nonlocal calls
             calls+=1
             if calls==2:
                 raise KeyboardInterrupt()
-            return original(reader,objects,operation)
+            return original(reader,objects,operation,pending=pending)
         with patch.object(cold,"BATCH",4),patch.object(cold,"_write_segment",interrupted):
             with self.assertRaises(KeyboardInterrupt):
                 cold.prepare(self.base)
@@ -329,6 +329,84 @@ class NativeDoctor(unittest.TestCase):
             self.assertFalse(db.cold_payloads)
             self.assertEqual(db.execute("SELECT count(*) FROM trials WHERE state='done'").fetchone()[0],12)
 
+
+    def test_parquet_group_flush_failure_rolls_back_all_unpublished_refs(self):
+        from athena import cold_storage as cold, archive_publication as ap
+        self.seed(24)
+        with closing(ledger.connect(self.base)) as db:
+            original=dict(db.execute("SELECT id,result FROM trials WHERE state='done'"))
+            receipts=dict(db.execute("SELECT key,record FROM receipt_objects"))
+        initial=ap.Group.__init__
+        def grouped(self,fs):
+            initial(self,fs)
+            self.limit=4
+        flush=ap.Publication.flush
+        calls=[]
+        def fail_after_sync(group,operation=None):
+            if group.files:
+                calls.append(len(group.files))
+                if len(calls)==2:
+                    flush(group,operation)
+                    raise OSError("injected after directory sync, before commit")
+            return flush(group,operation)
+        with patch.object(cold,"BATCH",4),patch.object(ap.Group,"__init__",grouped),patch.object(ap.Publication,"flush",fail_after_sync):
+            with self.assertRaisesRegex(OSError,"before commit"):
+                cold.prepare(self.base)
+        self.assertEqual(calls,[4,2])
+        with closing(ledger.connect(self.base)) as db:
+            self.assertEqual(db.raw.execute("SELECT count(*) FROM "+cold.aux(db.schema)+".refs").fetchone()[0],16)
+            self.assertEqual(original,dict(db.execute("SELECT id,result FROM trials WHERE state='done'")))
+            self.assertEqual(receipts,dict(db.execute("SELECT key,record FROM receipt_objects")))
+        with patch.object(cold,"BATCH",4),patch.object(ap.Group,"__init__",grouped):
+            result=cold.prepare(self.base)
+            self.assertEqual(result["trials"],8)
+            self.assertEqual(result["receipts"],24)
+        self.assertEqual(self.verify()[:2],(24,24))
+        cold.reclaim(self.base,backup_confirmed=True)
+        cold.reclaim(self.base,backup_confirmed=True,restore=True)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertEqual(original,dict(db.execute("SELECT id,result FROM trials WHERE state='done'")))
+            self.assertEqual(receipts,dict(db.execute("SELECT key,record FROM receipt_objects")))
+
+    def test_parquet_group_file_sync_error_never_commits_refs(self):
+        from athena import cold_storage as cold, archive_publication as ap
+        self.seed(8)
+        with patch.object(cold,"BATCH",4),patch.object(ap,"_sync_file",side_effect=OSError("file sync failure")):
+            with self.assertRaisesRegex(OSError,"file sync failure"):
+                cold.prepare(self.base)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertEqual(db.raw.execute("SELECT count(*) FROM "+cold.aux(db.schema)+".refs").fetchone()[0],0)
+            self.assertEqual(db.execute("SELECT count(*) FROM trials WHERE state='done'").fetchone()[0],8)
+            self.assertFalse(list(cold.root(self.base,db.authority_id).glob("*.parquet")))
+        self.assertEqual(cold.prepare(self.base)["trials"],8)
+
+    def test_parquet_abrupt_death_between_link_and_unlink_resumes(self):
+        from athena import cold_storage as cold
+        self.seed(8)
+        with closing(ledger.connect(self.base)) as db:
+            expected=dict(db.execute("SELECT id,result FROM trials WHERE state='done'"))
+        script="""import os,sys
+from pathlib import Path
+from athena import cold_storage as cold
+real=os.link
+def interrupted(src,dst,*a,**kw):
+    real(src,dst,*a,**kw)
+    if str(dst).endswith('.parquet'): os._exit(42)
+cold.os.link=interrupted
+cold.prepare(Path(sys.argv[1]))
+"""
+        child=subprocess.run([sys.executable,"-B","-c",script,str(self.base)],cwd=workspace.ROOT,
+                             timeout=30,capture_output=True)
+        self.assertEqual(child.returncode,42,child.stderr.decode("utf8","replace"))
+        with closing(ledger.connect(self.base)) as db:
+            directory=cold.root(self.base,db.authority_id)
+            self.assertEqual(db.raw.execute("SELECT count(*) FROM "+cold.aux(db.schema)+".refs").fetchone()[0],0)
+        self.assertTrue(any(p.stat().st_nlink==2 for p in directory.glob("*.parquet")))
+        self.assertEqual(cold.prepare(self.base)["trials"],8)
+        self.assertEqual(self.verify()[:2],(8,8))
+        cold.reclaim(self.base,backup_confirmed=True)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertEqual(expected,dict(db.execute("SELECT id,result FROM trials WHERE state='done'")))
 
     def test_parquet_large_projection_remains_hot(self):
         from athena import cold_storage as cold
@@ -395,7 +473,12 @@ class NativeDoctor(unittest.TestCase):
                 rows.append((key,checksum,raw))
             db.executemany("INSERT INTO receipt_objects(key,sha256,record) VALUES(?,?,?)",rows)
             db.executemany("INSERT INTO projected_receipts(key,sha256) VALUES(?,?)",[r[:2] for r in rows])
-        with patch.object(cold,"BATCH",8):
+        initial=ot.archive_publication.Group.__init__
+        def grouped(self,fs):
+            initial(self,fs)
+            self.limit=4
+        with patch.object(cold,"BATCH",8),patch.object(ot.archive_publication.Group,"__init__",grouped):
+            # Exercise deduplication across private, uncommitted windows;
             # Reader honours the same archive bound for this fixture.
             self.assertEqual(cold.prepare(self.base)["receipts"],140)
             self.assertEqual(cold.prepare(self.base)["receipts"],0)
