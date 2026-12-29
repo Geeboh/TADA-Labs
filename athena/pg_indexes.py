@@ -12,7 +12,13 @@ INDEXES = (
     ("athena_perf_question_age", "discovery_questions", "profile, created, job", None),
     ("athena_perf_trial_summary", "trials", "lab, state, review", None),
     ("athena_perf_review_summary", "meta_trial_reviews", "policy, current, state", None),
+    ("athena_perf_analysis_pending", "projected_receipts", "key", "(key ~~ 'analysis-pending:%'::text)"),
+    ("athena_perf_discovery_recent", "research_jobs", "topic, finished", "(state = 'done'::text)"),
+    ("athena_perf_review_recent", "meta_trial_reviews", "policy, finished",
+     "(state = ANY (ARRAY['verified'::text, 'escalated'::text]))"),
 )
+
+BASE_INDEXES=INDEXES[:8]
 
 def definition(schema, name, table, columns, predicate):
     return f"CREATE INDEX {name} ON {schema}.{table} USING btree ({columns})" + (
@@ -43,6 +49,28 @@ RANK_INDEX="athena_perf_rank_group"
 RANK_TRIGGERS=("athena_lead_group","athena_source_group","athena_source_truncate")
 RANK_FUNCTIONS=("athena_lead_group_fn","athena_source_group_fn","athena_source_truncate_fn")
 RANK_COLUMN="athena_group"
+SCORE_INDEX="athena_perf_merit_score"
+
+def score_definition(schema):
+    # This exact canonical expression matches discovery_frontier.MERIT_SCORE.
+    return (f"CREATE INDEX {SCORE_INDEX} ON {schema}.discovery_merit USING btree "
+            "((((abs(signed_sum) / (((n)::numeric + 2.0))::double precision) * "
+            "((1.0 - ((0.5 * (tradeoffs)::numeric) / (n)::numeric)))::double precision)) DESC, group_key)")
+
+def install_score(raw,schema):
+    from .postgres_ledger import schema_name
+    schema_name(schema)
+    expected=score_definition(schema)
+    row=raw.execute("""SELECT pg_get_indexdef(i.oid),k.indisvalid,k.indisready
+        FROM pg_index k JOIN pg_class i ON i.oid=k.indexrelid JOIN pg_namespace n ON n.oid=i.relnamespace
+        WHERE n.nspname=%s AND i.relname=%s""",(schema,SCORE_INDEX)).fetchone()
+    if row is not None:
+        if row!=(expected,True,True):
+            raise ValueError("Native merit score index differs from qualified definition")
+        return False
+    raw.execute(expected)
+    return True
+
 
 
 def rank_presence(raw,schema):

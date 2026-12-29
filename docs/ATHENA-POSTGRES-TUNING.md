@@ -211,3 +211,61 @@ Admission-only fixture records are not scientific evidence. Runtime
 throughput and PostgreSQL 18/ZFS resource tuning still require live-host
 qualification. No shared-cluster settings or durability guarantees are
 weakened.
+
+## Scientific throughput: independent derivation turns
+
+A live 120-second comparison after the previous index release exposed a
+new downstream constraint: the reservoir improved but committed and derived
+throughput fell, and the oldest scientific debt increased. The director now:
+
+- batches native merit source membership and aggregate updates (including
+  first-seen condition deduplication, labels, and exact chronological floating
+  arithmetic), while retaining the original scientific transaction, evidence
+  validation, and proposal ordering;
+- dynamically admits one to four scientific writers, independently from
+  primary receipt writers. Only fully prepared, footprint-disjoint receipts
+  can use parallel tails, including transitive dependencies on skipped
+  predecessors. Unknown work remains ordered. Two pressured observations can
+  increase capacity; contention, primary stalling or measured host pressure
+  reduce it. The hard combined three-wave debt bound is unchanged;
+- first probes a bounded merit-ordered page to find the highest scoring active
+  groups. For sparse frontiers, it enumerates up to 65 groups directly using the
+  pending membership index, skipping historical members and duplicate groups.
+  Larger frontiers and score ties retain exact fallback paths;
+- installs additive partial indexes for analysis markers, recent completed
+  studies and recent terminal reviews. Catalog and durability verification
+  still runs on every reused writer turn, combining manifest and catalog
+  inspection into one round trip; no fingerprint fields are omitted;
+- fetches only a bounded worklist of native receipt keys/digests before loading
+  large evidence records during recovery, and adjusts group-commit coalescing
+  within the existing 4–12 ms envelope using measured turn cost.
+
+Scientific writers of a verified locally managed PostgreSQL installation (or
+a Unix socket connection) may use a private 8 MiB work-memory profile when
+at least 2 GiB of conservative host/cgroup memory headroom is known and the
+operator's existing value is lower. This setting is scoped to those
+connections and cannot alter the PostgreSQL server configuration; remote
+or unknown location/headroom uses the existing setting. The live PostgreSQL
+cluster may serve other workloads. Global shared buffers, WAL/checkpoint and
+I/O timing remain measured operator qualification candidates, not automatic
+configuration changes. Durability is never reduced.
+
+The dashboard and diagnostics show actual and permitted scientific writers,
+the current adjustment reason, conflicts, and recent index counters. Status
+lifetime totals remain exact queries; we deliberately avoid introducing
+hot singleton counters into the scientific or approval writer path. Compare
+equivalent 120-second diagnostics across the next deployment before making
+further cluster-wide settings changes.
+
+For an already migrated PostgreSQL installation, activate the new indexes
+only through the guarded, drained lifecycle:
+
+```sh
+athena shutdown && athena update && athena storage indexes --start
+```
+
+The index activation is atomic and repeatable. No existing research is
+rewritten; SQLite remains supported. Check `athena storage status` for
+`throughput_indexes: true`. A 64-receipt native fixture exercises four actual
+independent derivation workers, failure rollback, replay and exact marker
+retirement; corpus fixture timings are not live-host throughput measurements.

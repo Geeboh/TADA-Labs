@@ -56,11 +56,17 @@ def load(db, keys, *, lock=False):
 def pending(db, limit=32):
     if not has_store(db):
         return []
-    return db.execute("""SELECT r.key,r.sha256,r.record FROM receipt_objects r
+    # Identify the bounded worklist using only receipt identities/digests.
+    # Load wide evidence payloads after LIMIT; never hash or sort the corpus
+    # of full receipt bodies on a restart or drain.
+    return db.execute("""WITH pending_keys AS MATERIALIZED (
+        SELECT r.key FROM receipt_objects r
         LEFT JOIN projected_receipts ack ON ack.key=r.key
         LEFT JOIN projected_receipts marker ON marker.key='analysis-pending:'||r.key
         WHERE ack.key IS NULL OR ack.sha256<>r.sha256 OR marker.key IS NOT NULL
-        ORDER BY r.key LIMIT ?""", (limit,)).fetchall()
+        ORDER BY r.key LIMIT ?)
+        SELECT r.key,r.sha256,r.record FROM pending_keys p JOIN receipt_objects r ON r.key=p.key
+        ORDER BY r.key""", (limit,)).fetchall()
 
 
 def _verify_session(db):
@@ -107,6 +113,7 @@ class Pool:
         self.counts=dict(submitted=0,committed=0,fallback=0,failed=0,batches=0,
                          verification_ms=0.,commit_ms=0.,largest_batch=0)
         self.coalesce_seconds=COALESCE_SECONDS
+        self.turn_ms=0.
         self.outage_until=0
         self.db=None
         self.thread=threading.Thread(target=self._run,name="athena-receipt-inbox")
@@ -123,6 +130,7 @@ class Pool:
                         pending=len(self.waiting),
                         oldest_seconds=round(max((now-at for at in self.waiting.values()),default=0),3),
                         retrying=now<self.outage_until,coalesce_ms=round(self.coalesce_seconds*1000,2),
+                        mean_turn_ms=round(self.turn_ms,2),
                         mean_batch=round(self.counts["committed"]/max(1,self.counts["batches"]),3))
 
     def publish(self,key,checksum,raw):
@@ -186,6 +194,8 @@ class Pool:
             self.counts["verification_ms"]+=(verified-started)*1000
             self.counts["commit_ms"]+=(time.monotonic()-verified)*1000
             self.counts["largest_batch"]=max(self.counts["largest_batch"],len(batch))
+            turn=(time.monotonic()-started)*1000
+            self.turn_ms=turn if not self.turn_ms else .75*self.turn_ms+.25*turn
 
     def _apply(self,batch):
         from .result_journal import JournalError
@@ -241,9 +251,13 @@ class Pool:
                     batch.append(following)
                 self._apply(batch)
                 with self.lock:
-                    # Busy bursts amortise catalog and durable commit costs;
-                    # sparse workloads promptly return to the 4 ms floor.
-                    self.coalesce_seconds=min(.012,self.coalesce_seconds+.002) if len(batch)>1 else max(COALESCE_SECONDS,self.coalesce_seconds-.002)
+                    # Bound batching latency; pay a few extra milliseconds
+                    # only when arrivals can amortise a measured writer turn.
+                    target=min(.012,max(COALESCE_SECONDS,self.turn_ms/4000))
+                    if len(batch)>1 and time.monotonic()>=self.outage_until:
+                        self.coalesce_seconds=min(target,self.coalesce_seconds+.002)
+                    else:
+                        self.coalesce_seconds=max(COALESCE_SECONDS,self.coalesce_seconds-.002)
                 if stopping:
                     break
         finally:

@@ -6,7 +6,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from athena import discovery, institution, ledger, operational_storage, pg_tuning, work_queue
 
@@ -76,6 +76,38 @@ class PostgreSQLTuning(unittest.TestCase):
         self.assertTrue(result["cluster_wal_counters_unavailable"])
         self.assertNotIn("private",json.dumps(result))
         self.assertEqual(raw.execute.call_count,7)
+
+    def test_analysis_profile_is_bounded_local_and_preserves_operator_settings(self):
+        self.assertEqual(pg_tuning.session_profile({"work_mem":4096},4<<30,local=True,analytical=True),
+                         {"work_mem":8192})
+        for settings,headroom,local,analytical in (
+                ({"work_mem":4096},None,True,True),({"work_mem":4096},1<<30,True,True),
+                ({"work_mem":4096},4<<30,False,True),({"work_mem":4096},4<<30,True,False),
+                ({"work_mem":16384},4<<30,True,True)):
+            self.assertEqual(pg_tuning.session_profile(settings,headroom,local=local,analytical=analytical),{})
+        raw=Mock()
+        raw.execute.return_value.fetchone.return_value=(4096,True,False)
+        self.assertEqual(pg_tuning.tune_analysis_session(raw,4<<30),{"work_mem":8192})
+        self.assertEqual(raw.execute.call_args.args,
+                         ("SELECT set_config('work_mem',%s,false)",("8192kB",)))
+
+    def test_managed_local_detection_never_creates_credentials_or_blocks_writer(self):
+        from athena import managed_storage
+        from types import SimpleNamespace
+        base=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        raw=SimpleNamespace(info=SimpleNamespace(host="127.0.0.1",port=5432,user="athena_fixture",dbname="athena_fixture"))
+        self.assertFalse(pg_tuning.managed_local_connection(base,raw))
+        self.assertFalse((base/managed_storage.CONFIG).exists())
+        with patch.object(managed_storage,"local_config",return_value={"name":"athena_fixture"}) as config:
+            self.assertTrue(pg_tuning.managed_local_connection(base,raw))
+            config.assert_called_once_with(base,create=False)
+        for error in (TypeError(),RecursionError(),ValueError()):
+            with patch.object(managed_storage,"local_config",side_effect=error):
+                self.assertFalse(pg_tuning.managed_local_connection(base,raw))
+        raw.info.host="remote.example"
+        with patch.object(managed_storage,"local_config") as config:
+            self.assertFalse(pg_tuning.managed_local_connection(base,raw))
+            config.assert_not_called()
 
     def test_index_counters_are_numeric_and_allowlisted(self):
         from athena.pg_indexes import INDEXES

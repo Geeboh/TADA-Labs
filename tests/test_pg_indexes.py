@@ -36,6 +36,7 @@ class QualifiedIndexes(unittest.TestCase):
         import psycopg
         with psycopg.connect(self.dsn) as raw:
             raw.execute("SET search_path TO "+postgres_ledger.schema_name(self.schema)+",pg_catalog")
+            raw.execute("DROP INDEX "+pg_indexes.SCORE_INDEX)
             for name,*_ in pg_indexes.INDEXES:
                 raw.execute("DROP INDEX "+name)
             for trigger,table in zip(pg_indexes.RANK_TRIGGERS,("discovery_leads","discovery_merit_sources","discovery_merit_sources")):
@@ -68,6 +69,70 @@ class QualifiedIndexes(unittest.TestCase):
             self.assertEqual(db.contract_sha256,postgres_ledger.contract_hash())
             self.assertEqual([tuple(r) for r in db.execute("SELECT id,lab,number FROM trials ORDER BY id")],
                              [tuple(r) for r in before])
+
+    def test_batched_merit_exact_order_condition_dedup_and_provenance(self):
+        with closing(ledger.connect(self.base)) as db:
+            observations=[]
+            # Repeated groups, duplicate conditions under distinct job IDs,
+            # conflicting directions, secondary tradeoffs, existing totals.
+            for i in range(65):
+                size=256*(2**((i//8)%3))
+                params=discovery.recipe("multichannel",size,i%8,"Bs",[64,[]],[64,["xor"]])
+                job=dict(id="merit-fixture-"+str(i),params=params,topic=discovery.TOPIC,revision="fixture")
+                with db:
+                    db.execute("""INSERT INTO research_jobs(id,revision,kind,topic,programme,title,metric,question,recipe,depth,atlas)
+                        VALUES(?,?,?,?,?,?,?,?,?,?,?)""",(job["id"],"fixture","phase",discovery.TOPIC,"p","t","Bs","q",str(i),0,0))
+                control=dict(Bs=101+i,touched=201,unrecovered=19)
+                candidate=dict(Bs=77+i if i%2 else 131+i,touched=219,unrecovered=17)
+                observations.append((job,control,candidate))
+            with db:
+                f.record_merit(db,*observations[0])
+            # The rollback benchmark and committed candidate share the same
+            # starting state. Compare full provenance and exact float totals.
+            tables=("discovery_merit","discovery_merit_sources","discovery_leads","discovery_links")
+            def snapshot():
+                return {table:sorted(tuple(row) for row in db.execute("SELECT * FROM "+table)) for table in tables}
+            start=time.monotonic()
+            with self.assertRaisesRegex(RuntimeError,"rollback benchmark"):
+                with db:
+                    proposals=[]
+                    for job,control,candidate in observations[1:]:
+                        f.record_merit(db,job,control,candidate,proposals=proposals)
+                    f._leads(db,proposals)
+                    expected=snapshot()
+                    elapsed_scalar=time.monotonic()-start
+                    raise RuntimeError("rollback benchmark")
+            start=time.monotonic()
+            with db:
+                # Production batches are <=16. Test the same chronological
+                # order across four independent transaction-size batches.
+                for i in range(1,65,16):
+                    part=observations[i:i+16]
+                    proposals=f._record_merit_many(db,part)
+                    f._leads(db,[proposal for job,_,_ in part for proposal in proposals.get(job["id"],())])
+                elapsed_batch=time.monotonic()-start
+                self.assertEqual(snapshot(),expected)
+            print("64 merit contributions scalar/batched ms:",round(elapsed_scalar*1000,3),round(elapsed_batch*1000,3))
+
+    def test_score_index_preserves_native_numeric_expression_and_order(self):
+        with closing(ledger.connect(self.base)) as db:
+            with db.raw.transaction():
+                db.raw.execute("""INSERT INTO discovery_merit SELECT 'score-'||n,'fixture',n+1,
+                    (n%13)::double precision/7,0,0,n%3 FROM generate_series(1,20000) n""")
+                db.raw.execute("ANALYZE discovery_merit")
+            sql="SELECT m.group_key,"+f.MERIT_SCORE+" score FROM discovery_merit m ORDER BY score DESC,m.group_key LIMIT 17"
+            result=db.execute(sql).fetchall()
+            plan=db.raw.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+sql).fetchone()[0][0]
+            def nodes(node):
+                yield node
+                for child in node.get("Plans",[]):
+                    yield from nodes(child)
+            self.assertTrue(any(node.get("Index Name")==pg_indexes.SCORE_INDEX for node in nodes(plan["Plan"])))
+            with db.raw.transaction():
+                db.raw.execute("SET LOCAL enable_indexscan=off")
+                db.raw.execute("SET LOCAL enable_indexonlyscan=off")
+                self.assertEqual([tuple(row) for row in result],list(db.raw.execute(sql)))
+            print("Ordered score index 20k groups (ms):",plan["Execution Time"])
 
     def test_ranked_claim_and_lead_parity_on_70000_history_rows(self):
         with closing(ledger.connect(self.base)) as db:

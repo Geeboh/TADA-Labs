@@ -78,9 +78,9 @@ def verify_backup(base,path):
     if expected!=actual: raise ValueError("Runtime changed during backup or archive verification failed")
 
 
-def local_config(base):
+def local_config(base,*,create=True):
     path=base/CONFIG
-    if not path.exists() and not path.is_symlink():
+    if create and not path.exists() and not path.is_symlink():
         data=dict(name="athena_"+secrets.token_hex(12),password=secrets.token_hex(32),salt=secrets.token_hex(16))
         fd,tmp=tempfile.mkstemp(prefix=".managed-postgres-",dir=base)
         try:

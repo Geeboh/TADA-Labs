@@ -10,7 +10,7 @@ import stat
 import threading
 import time
 
-from . import diagnose, ledger, maintenance
+from . import diagnose, ledger, maintenance, projection
 
 FILE="meta-slowdowns.json"
 RETAIN=36
@@ -21,7 +21,7 @@ IO_STAGES=("Check journal segments","Verify journal evidence","Link and sync evi
            "Retire committed journal segments","Sync archive partitions","Sync archive root",
            "Sync journal partitions","Verify archived objects")
 FIELDS=("at","oldest_seconds","pending","derivations","conflicts","committed","derived","stage_seconds",
-        "blocked_sessions","database_io","active_sessions","slots","limit","study_lanes","analysis_lanes","level",
+        "blocked_sessions","database_io","active_sessions","slots","limit","study_lanes","analysis_lanes","analysis_active_lanes","analysis_new_conflicts","level",
         "primary_oldest_seconds","analysis_oldest_seconds","primary_pending_slots","analysis_pending_slots",
         "primary_limit","absolute_limit","projection_per_min","derivation_per_min","inbox_per_min",
         "memory_headroom_bytes","cgroup_mount_memory_limit_bytes","cgroup_mount_memory_current_bytes","cgroup_mount_cpu_limit",
@@ -36,14 +36,15 @@ FIELDS=("at","oldest_seconds","pending","derivations","conflicts","committed","d
         "research_jobs_seq_tup_read","projected_receipts_seq_tup_read","meta_trial_reviews_seq_tup_read",
         "discovery_leads_seq_tup_read","discovery_measurements_seq_tup_read",
         "discovery_merit_seq_tup_read","discovery_merit_sources_seq_tup_read",
-        "athena_perf_lead_parent_idx_scan","athena_perf_rank_group_idx_scan","athena_perf_recoverable_idx_tup_read")
+        "athena_perf_lead_parent_idx_scan","athena_perf_rank_group_idx_scan","athena_perf_recoverable_idx_tup_read",
+        "athena_perf_merit_score_idx_scan","athena_perf_analysis_pending_idx_scan","athena_perf_discovery_recent_idx_scan","athena_perf_review_recent_idx_scan")
 
 
 def _public(item):
     if not isinstance(item,dict):
         return {}
     row=diagnose._metrics(item,FIELDS)
-    for key,allowed in (("cause",CAUSES),("lane",diagnose._LANES),("stage",diagnose._STAGES)):
+    for key,allowed in (("cause",CAUSES),("lane",diagnose._LANES),("stage",diagnose._STAGES),("analysis_reason",("contention","primary pressure","host pressure","scientific debt","idle","observing"))):
         if item.get(key) in allowed:
             row[key]=item[key]
     return row
@@ -76,7 +77,7 @@ def classify(row):
         return "executor queue"
     if row["director_seconds"]>=5 and not row.get("stage"):
         return "director delay"
-    if row.get("lane") in ("analysis","analysis-1") or row["derivations"]>row["pending"]:
+    if row.get("lane") in projection.ANALYSIS_LANES or row["derivations"]>row["pending"]:
         return "scientific derivation"
     if row.get("memory_full_avg10_pct",0)>=5:
         return "memory pressure"
@@ -109,7 +110,9 @@ def _capture(base, row):
         if count is not None:
             row[name+"_seq_tup_read"]=count
     for index,field in (("athena_perf_lead_parent","idx_scan"),("athena_perf_rank_group","idx_scan"),
-                        ("athena_perf_recoverable","idx_tup_read")):
+                        ("athena_perf_recoverable","idx_tup_read"),("athena_perf_merit_score","idx_scan"),
+                        ("athena_perf_analysis_pending","idx_scan"),("athena_perf_discovery_recent","idx_scan"),
+                        ("athena_perf_review_recent","idx_scan")):
         value=pg.get("performance_index_counters",{}).get(index,{}).get(field)
         if value is not None:
             row[index+"_"+field]=value
@@ -145,6 +148,8 @@ class Supervisor:
         self.observation=None
         self.watch_task=None
         self.rate_sample=None
+        self.analysis_conflicts=0
+        self.analysis_good=self.analysis_idle=0
 
     @contextmanager
     def watchdog(self,pool):
@@ -211,7 +216,7 @@ class Supervisor:
         stages=[(v["current"]["stage_seconds"],k,v["current"]["stage"])
                 for k,v in lanes.items() if v["current"]]
         slowest=max(stages,default=(0,None,None))
-        primary_slowest=max((stage for stage in stages if stage[1] not in ("analysis","analysis-1")),default=(0,None,None))
+        primary_slowest=max((stage for stage in stages if stage[1] not in projection.ANALYSIS_LANES),default=(0,None,None))
         inbox=service.journal.direct_status() if service.journal is not None else None
         if inbox and inbox["pending"]:
             stage=(inbox["oldest_seconds"],"inbox",inbox["stage"])
@@ -230,8 +235,8 @@ class Supervisor:
                  analysis_pending_slots=sum(j["cost"] for j,_ in window.analysis.values()),
                  stage_seconds=slowest[0],lane=slowest[1],stage=slowest[2],
                  director_seconds=gap,eligible_seconds=eligible,slots=slots,
-                 committed=sum(v["committed"] for k,v in lanes.items() if k not in ("analysis","analysis-1")),
-                 derived=sum(service.completed.get(k,0) for k in ("analysis","analysis-1")),conflicts=conflicts-self.conflicts)
+                 committed=sum(v["committed"] for k,v in lanes.items() if k not in projection.ANALYSIS_LANES),
+                 derived=sum(service.completed.get(k,0) for k in projection.ANALYSIS_LANES),conflicts=conflicts-self.conflicts)
         if inbox:
             row.update(inbox_pending=inbox["pending"],inbox_committed=inbox["committed"],
                        inbox_fallback=inbox["fallback"],inbox_failed=inbox["failed"])
@@ -275,13 +280,48 @@ class Supervisor:
         window.soft_limit=max(slots,3*slots-(slots*self.level+1)//2)
         service.study_lanes=max(1,4-self.level) if self.cause in (
             "database contention","database I/O","storage pressure","memory pressure","CPU pressure") else 4
-        service.analysis_lanes=2 if self.level==0 else 1
-        row.update(analysis_lanes=service.analysis_lanes,limit=window.soft_limit,primary_limit=window.soft_limit,absolute_limit=3*slots,
+        # Separate feedback from primary intake. Grow only under recurring
+        # scientific debt with no new conflicts; back off on observed contention,
+        # slow primary intake, or corroborated host pressure.
+        analysis_conflicts=sum(v["conflicts"] for k,v in lanes.items() if projection.is_analysis(k))
+        new_conflicts=analysis_conflicts>self.analysis_conflicts
+        self.analysis_conflicts=analysis_conflicts
+        fresh=0<=row["at"]-self.last.get("at",0)<=10
+        pressure=fresh and (self.last.get("io_full_avg10_pct",0)>=20 or
+                            self.last.get("memory_full_avg10_pct",0)>=5 or
+                            self.last.get("cpu_some_avg10_pct",0)>=30)
+        cap=min(len(projection.ANALYSIS_LANES),max(1,slots//8))
+        analysis_reason="observing"
+        if new_conflicts or congested or pressure:
+            analysis_reason="contention" if new_conflicts else "primary pressure" if congested else "host pressure"
+            service.analysis_lanes=max(1,service.analysis_lanes-1)
+            self.analysis_good=self.analysis_idle=0
+        elif len(window.analysis)>=max(8,slots//2) and analysis_age>=2:
+            analysis_reason="scientific debt"
+            self.analysis_good+=1
+            self.analysis_idle=0
+            if self.analysis_good>=2:
+                service.analysis_lanes+=1
+                self.analysis_good=0
+        else:
+            self.analysis_good=0
+            self.analysis_idle+=1
+            if self.analysis_idle>=3:
+                analysis_reason="idle"
+                service.analysis_lanes=max(1,service.analysis_lanes-1)
+                self.analysis_idle=0
+        service.analysis_lanes=min(cap,service.analysis_lanes)
+        row.update(analysis_lanes=service.analysis_lanes,analysis_reason=analysis_reason,
+                   analysis_active_lanes=sum(projection.is_analysis(k) and v["active"] for k,v in lanes.items()),
+                   analysis_new_conflicts=new_conflicts,limit=window.soft_limit,primary_limit=window.soft_limit,absolute_limit=3*slots,
                    level=self.level,study_lanes=service.study_lanes,cause=self.cause)
         comparisons.tuning=dict(cause=self.cause,level=self.level,limit=window.soft_limit,
                                 study_lanes=service.study_lanes,analysis_lanes=service.analysis_lanes,last=self.last,
+                                analysis_reason=analysis_reason,analysis_active_lanes=row["analysis_active_lanes"],
+                                analysis_new_conflicts=new_conflicts,
                                 **{k:row[k] for k in ("primary_limit","absolute_limit","primary_oldest_seconds",
                                      "analysis_oldest_seconds","projection_per_min","derivation_per_min","inbox_per_min") if k in row})
+        self.observation=(now,dict(row))
         if (slow or previous) and not self.probe:
             if not slow:
                 row["cause"]="recovering"

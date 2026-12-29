@@ -258,16 +258,19 @@ def main():
             state["receipt_objects"]=False
             state["performance_indexes"]=False
             state["merit_projection"]=False
+            state["throughput_indexes"]=False
             if cfg["backend"]=="postgresql":
                 state["receipt_objects"]="unavailable"
                 state["performance_indexes"]="unavailable"
                 state["merit_projection"]="unavailable"
+                state["throughput_indexes"]="unavailable"
                 if cfg.get("phase","active")=="active":
                     try:
                         with closing(ledger.connect(base,read_only=True,timeout=.2,statement_timeout=2)) as db:
                             state["receipt_objects"]=db.receipt_objects
                             state["performance_indexes"]=db.performance_indexes
                             state["merit_projection"]=db.merit_projection
+                            state["throughput_indexes"]=db.throughput_indexes
                     except (ValueError,RuntimeError,sqlite3.Error,OSError):
                         pass
             show(state)

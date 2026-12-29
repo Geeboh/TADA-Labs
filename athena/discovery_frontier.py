@@ -154,8 +154,7 @@ def merit_group(p):
     return d.digest([PROFILE,p["family"],p["objective"],*sorted((a,b))]), 1 if a<b else -1
 
 
-def record_merit(db,job,control,candidate,*,proposals=None):
-    """Only called for replay-checked stored synthetic measurements."""
+def _merit_values(job,control,candidate):
     p=job["params"]
     if (set(control)!=set(d.OBJECTIVES) or set(candidate)!=set(d.OBJECTIVES)
             or any(type(v) is not int or not 0<=v<1<<24 for v in (*control.values(),*candidate.values()))):
@@ -167,25 +166,84 @@ def record_merit(db,job,control,candidate,*,proposals=None):
     signed=direction*(a-b)/max(1,a,b)
     winner,loser=(candidate,control) if b<a else (control,candidate)
     tradeoffs=int(any(winner[k]>loser[k] for k in d.OBJECTIVES if k!=metric)) if a!=b else 0
-    if not db.execute("INSERT OR IGNORE INTO discovery_merit_sources VALUES(?,?,?)",(job["id"],condition,group)).rowcount:
-        return
     label=p["family"]+" · "+metric+" · "+" + ".join(p["a"][1] or ["identity"])+" vs "+" + ".join(p["b"][1] or ["identity"])
-    db.execute("""INSERT INTO discovery_merit VALUES(?,?,1,?,?,?,?)
-        ON CONFLICT(group_key) DO UPDATE SET n=discovery_merit.n+1,signed_sum=discovery_merit.signed_sum+excluded.signed_sum,
-        wins=discovery_merit.wins+excluded.wins,losses=discovery_merit.losses+excluded.losses,tradeoffs=discovery_merit.tradeoffs+excluded.tradeoffs""",
-        (group,label,signed,int(signed>0),int(signed<0),tradeoffs))
+    return condition,group,label,signed,int(signed>0),int(signed<0),tradeoffs
+
+
+def _scale_proposals(job,control,candidate,signed):
     # Independently vary input extent and stress, retaining exact recipe and
     # evidence identity. Never create a paid or previously denied deep dive.
+    p=job["params"]
+    metric=p["objective"]
+    a,b=control[metric],candidate[metric]
     if a!=b and abs(signed)>=.05:
         size=p["size"]
         for extent in (size*2,size//2):
             if extent in d.SIZES and max(p["a"][0],p["b"][0])<=extent:
                 child=d.recipe(p["family"],extent,p["stress"],metric,p["a"],p["b"])
-                proposal=(child,"Scale independently measured effect",[dict(source(job),values=[a,b])],job["id"])
-                if proposals is None:
-                    _lead(db,*proposal)
-                else:
-                    proposals.append(proposal)
+                yield child,"Scale independently measured effect",[dict(source(job),values=[a,b])],job["id"]
+
+
+def record_merit(db,job,control,candidate,*,proposals=None):
+    """Only called for replay-checked stored synthetic measurements."""
+    values=_merit_values(job,control,candidate)
+    if values is None:
+        return
+    condition,group,label,signed,wins,losses,tradeoffs=values
+    if not db.execute("INSERT OR IGNORE INTO discovery_merit_sources VALUES(?,?,?)",(job["id"],condition,group)).rowcount:
+        return
+    db.execute("""INSERT INTO discovery_merit VALUES(?,?,1,?,?,?,?)
+        ON CONFLICT(group_key) DO UPDATE SET n=discovery_merit.n+1,signed_sum=discovery_merit.signed_sum+excluded.signed_sum,
+        wins=discovery_merit.wins+excluded.wins,losses=discovery_merit.losses+excluded.losses,tradeoffs=discovery_merit.tradeoffs+excluded.tradeoffs""",
+        (group,label,signed,wins,losses,tradeoffs))
+    for proposal in _scale_proposals(job,control,candidate,signed):
+        if proposals is None:
+            _lead(db,*proposal)
+        else:
+            proposals.append(proposal)
+
+
+@instrument.measured("Batch discovery merit")
+def _record_merit_many(db,observations):
+    """Batch native source membership and aggregate writes, retaining receipt order.
+
+    Scientific writers retain SERIALIZABLE isolation. Lock existing aggregates
+    in deterministic order; a concurrent insert/update is retried as a whole.
+    Do not reassociate floating sums or change first-seen labels/provenance.
+    """
+    result={}
+    prepared=[(job,control,candidate,_merit_values(job,control,candidate))
+              for job,control,candidate in observations]
+    prepared=[item for item in prepared if item[-1] is not None]
+    if not prepared:
+        return result
+    sources=[(job["id"],values[0],values[1]) for job,_,_,values in prepared]
+    if len({row[0] for row in sources})!=len(sources):
+        raise ValueError("Repeated merit source in native batch")
+    inserted={row[0] for row in db.execute("INSERT INTO discovery_merit_sources(job,condition,group_key) VALUES "+
+        ",".join(["(?,?,?)"]*len(sources))+" ON CONFLICT DO NOTHING RETURNING job",
+        [v for row in sources for v in row])}
+    accepted=[item for item in prepared if item[0]["id"] in inserted]
+    if not accepted:
+        return result
+    groups=sorted({item[-1][1] for item in accepted})
+    totals={row[0]:list(row[1:]) for row in db.execute(
+        "SELECT group_key,label,n,signed_sum,wins,losses,tradeoffs FROM discovery_merit WHERE group_key IN ("+
+        ",".join("?" for _ in groups)+") ORDER BY group_key FOR UPDATE",groups)}
+    for job,control,candidate,(_,group,label,signed,wins,losses,tradeoffs) in accepted:
+        total=totals.setdefault(group,[label,0,0.0,0,0,0])
+        # Same IEEE-754 operation order as the scalar accumulator.
+        total[1]+=1
+        total[2]+=signed
+        total[3]+=wins
+        total[4]+=losses
+        total[5]+=tradeoffs
+        result[job["id"]]=list(_scale_proposals(job,control,candidate,signed))
+    db.execute("INSERT INTO discovery_merit(group_key,label,n,signed_sum,wins,losses,tradeoffs) VALUES "+
+        ",".join(["(?,?,?,?,?,?,?)"]*len(groups))+""" ON CONFLICT(group_key) DO UPDATE SET
+        n=excluded.n,signed_sum=excluded.signed_sum,wins=excluded.wins,losses=excluded.losses,tradeoffs=excluded.tradeoffs""",
+        [v for group in groups for v in (group,*totals[group])])
+    return result
 
 
 # This score is a bounded screening heuristic, not scientific confidence.
@@ -293,9 +351,15 @@ def learn_many(db,observations):
     db.execute("INSERT INTO discovery_measurements VALUES "+
                ",".join(["(?,?,?,?)"]*len(rows)),[v for row in rows for v in row])
     proposals=[]
+    native=getattr(db,"concurrent",False)
+    merit=_record_merit_many(db,[(dict(job,report=row["id"]),row["arms"][0]["values"],
+                                  row["arms"][1]["values"]) for job,row,_ in observations]) if native else {}
     for job,row,planned in observations:
-        record_merit(db,dict(job,report=row["id"]),row["arms"][0]["values"],
-                     row["arms"][1]["values"],proposals=proposals)
+        if native:
+            proposals.extend(merit.get(job["id"],()))
+        else:
+            record_merit(db,dict(job,report=row["id"]),row["arms"][0]["values"],
+                         row["arms"][1]["values"],proposals=proposals)
         proposals.extend(prepare_learning(job,row,row["decision"]) if planned is None else planned)
     _leads(db,proposals)
 
@@ -473,12 +537,40 @@ def ranked_leads(db, budget):
         return db.execute("SELECT "+fields+","+MERIT_SCORE+" score FROM discovery_leads l "+
             source+" JOIN discovery_merit m ON m.group_key=s.group_key ORDER BY score DESC,l.rowid LIMIT ?",
             (budget,)).fetchall()
-    # Find only groups that actually have live leads. One extra group lets us
-    # prove the cutoff even when the bounded page ends exactly at a tie.
-    groups=db.execute("SELECT m.group_key,"+MERIT_SCORE+""" score FROM discovery_merit m
-        WHERE EXISTS (SELECT 1 FROM discovery_leads l WHERE l.athena_group=m.group_key
-                      AND l.athena_group IS NOT NULL)
-        ORDER BY score DESC,m.group_key LIMIT 17""").fetchall()
+    # Try a bounded merit-ordered page first. Dense active frontiers can
+    # prove the top 17 with a small index walk, without enumerating groups.
+    groups=db.execute("WITH candidates AS MATERIALIZED (SELECT m.group_key,"+MERIT_SCORE+""" score
+        FROM discovery_merit m ORDER BY score DESC,m.group_key LIMIT 64)
+        SELECT c.group_key,c.score FROM candidates c
+        JOIN LATERAL (SELECT 1 FROM discovery_leads l WHERE l.athena_group=c.group_key
+                      AND l.athena_group IS NOT NULL LIMIT 1) active ON true
+        ORDER BY c.score DESC,c.group_key LIMIT 17""").fetchall()
+    if len(groups)<17:
+        # Sparse frontier: enumerate a small active group registry using the
+        # partial membership index. Jump to the next group, not each lead.
+        # At the bounded cutoff choose the exact score-first path instead.
+        active=db.execute("""WITH RECURSIVE active(group_key,depth) AS (
+            (SELECT athena_group,1 FROM discovery_leads WHERE athena_group IS NOT NULL
+             ORDER BY athena_group LIMIT 1)
+            UNION ALL
+            SELECT next_group.group_key,a.depth+1 FROM active a
+            JOIN LATERAL (SELECT athena_group group_key FROM discovery_leads
+                WHERE athena_group IS NOT NULL AND athena_group>a.group_key
+                ORDER BY athena_group LIMIT 1) next_group ON true
+            WHERE a.depth<65)
+            SELECT group_key FROM active""").fetchall()
+        if not active:
+            return []
+        if len(active)<65:
+            # The active registry is complete inside the caller's snapshot.
+            groups=db.execute("SELECT m.group_key,"+MERIT_SCORE+""" score FROM discovery_merit m
+                WHERE m.group_key IN ("""+",".join("?" for _ in active)+""")
+                ORDER BY score DESC,m.group_key LIMIT 17""",[row[0] for row in active]).fetchall()
+        else:
+            groups=db.execute("SELECT m.group_key,"+MERIT_SCORE+""" score FROM discovery_merit m
+                JOIN LATERAL (SELECT 1 FROM discovery_leads l WHERE l.athena_group=m.group_key
+                              AND l.athena_group IS NOT NULL LIMIT 1) active ON true
+                ORDER BY score DESC,m.group_key LIMIT 17""").fetchall()
     if not groups:
         return []
     page=groups[:16]

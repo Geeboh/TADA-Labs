@@ -199,16 +199,18 @@ class Native(unittest.TestCase):
         with self.assertRaises(j.JournalError):
             j.replay(self.journal,self.db,self.engine)
 
-    def test_two_real_native_derivation_workers_and_atomic_rollback(self):
-        from athena import discovery as d, discovery_frontier as f, work_queue as q, projection, execution
+    def test_four_real_native_derivation_workers_and_atomic_rollback(self):
+        from athena import discovery as d, discovery_frontier as f, work_queue as q, projection, execution, meta
         ledger.control(self.db,{"slots":64,"seconds":60})
         with self.db:
-            for family in ("terrain","multichannel"):
-                for stress in range(8):
-                    q.add(self.db,d.TOPIC,d.recipe(family,256,stress,"Bs",[64,[]],[64,["xor"]]))
-        jobs=q.claim(self.db,16,{})
-        self.assertEqual(len(jobs),16)
-        # Choose two intentionally disjoint families in receipt FIFO order.
+            for family,block,op in (("terrain",64,"xor"),("multichannel",32,"planes"),
+                                    ("imagery",128,"delta"),("periodic",256,"reverse")):
+                for size in (256,512):
+                    for stress in range(8):
+                        q.add(self.db,d.TOPIC,d.recipe(family,size,stress,"Bs",[block,[]],[block,[op]]))
+        jobs=q.claim(self.db,64,{})
+        self.assertEqual(len(jobs),64)
+        # Choose four intentionally disjoint families in receipt FIFO order.
         jobs.sort(key=lambda job:job["params"]["family"])
         window=execution.Window()
         entries=[]
@@ -222,35 +224,40 @@ class Native(unittest.TestCase):
                 entry=j.stage(self.journal,"study",job,self.engine,row)
                 entries.append(entry)
                 window.release(self.journal,job,entry)
-        self.assertEqual(len(j.project_many(self.journal,self.db,entries,self.engine,defer_analysis=True)),16)
+        for start in range(0,64,16):
+            self.assertEqual(len(j.project_many(self.journal,self.db,entries[start:start+16],self.engine,defer_analysis=True)),16)
         for job in jobs:
             window.defer(job)
-        self.assertEqual(len(projection.independent_tail(list(window.analysis.values())[:8],
-                                                        list(window.analysis.values())[8:])),8)
+        self.assertEqual(len(projection.independent_tail(list(window.analysis.values())[:16],
+                                                        list(window.analysis.values())[16:])),16)
         with patch.object(f,"_leads",side_effect=RuntimeError("injected derivation failure")):
             with self.assertRaisesRegex(j.JournalError,"receipt retained"):
                 j.project_many(self.journal,self.db,entries[:8],self.engine)
         self.assertEqual(self.db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],0)
-        self.assertEqual(self.db.execute("SELECT count(*) FROM projected_receipts WHERE key LIKE 'analysis-pending:%'").fetchone()[0],16)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM projected_receipts WHERE key LIKE 'analysis-pending:%'").fetchone()[0],64)
         service=projection.Native(self.base,self.journal,self.engine,window,lambda job:None)
+        service.analysis_lanes=4
+        for name in projection.ANALYSIS_LANES:
+            service.budgets[name]=meta.ProjectionBudget()
+            service.budgets[name].limit=16
         work=service.work
-        barrier=threading.Barrier(2)
+        barrier=threading.Barrier(4)
         launched=[]
         def paired(batch,defer):
-            if len(launched)<2:
+            if len(launched)<4:
                 launched.append(threading.get_ident())
                 barrier.wait(10)
             return work(batch,defer)
-        with service, ThreadPoolExecutor(2) as pool, patch.object(service,"work",side_effect=paired):
+        with service, ThreadPoolExecutor(4) as pool, patch.object(service,"work",side_effect=paired):
             service.poll(pool,pool)
-            self.assertEqual(set(service.tasks),{"analysis","analysis-1"})
+            self.assertEqual(set(service.tasks),set(projection.ANALYSIS_LANES))
             deadline=time.monotonic()+45
             while window.analysis:
                 service.poll(pool,pool)
                 self.assertLess(time.monotonic(),deadline)
                 time.sleep(.01)
-        self.assertEqual(len(set(launched)),2)
-        self.assertEqual(self.db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],16)
-        self.assertEqual(self.db.execute("SELECT count(*) FROM discovery_merit_sources").fetchone()[0],16)
+        self.assertEqual(len(set(launched)),4)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],64)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM discovery_merit_sources").fetchone()[0],64)
         self.assertEqual(self.db.execute("SELECT count(*) FROM projected_receipts WHERE key LIKE 'analysis-pending:%'").fetchone()[0],0)
         self.assertEqual(j.replay(self.journal,self.db,self.engine),0)

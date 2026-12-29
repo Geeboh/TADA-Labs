@@ -309,6 +309,12 @@ class Research(ExitStack):
             task,self.refill_task=self.refill_task,None
             try:
                 result=task.result()
+                if result is None:
+                    # A cancelled/deferred refill has no measured result.
+                    # Allow the next history turn and retry without inventing elapsed work.
+                    self.refill_turns+=1
+                    self.refill_added=0
+                    return
                 added,elapsed=result[:2]
                 if len(result)>2:
                     self.recovery_pending=result[2]

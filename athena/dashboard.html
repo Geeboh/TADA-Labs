@@ -902,6 +902,7 @@ function projectionTimings(sample, fresh) {
   put($("projectionSummary"),title+(level?" · pacing at "+tune.limit+" outstanding slots":""));
   const parts=["Safety limit "+sample.backlog_capacity+" outstanding slots"];
   if (tune.study_lanes) parts.push("Up to "+tune.study_lanes+" study writers");
+  if (tune.analysis_lanes) parts.push((tune.analysis_active_lanes??0)+"/"+tune.analysis_lanes+" scientific derivation writers"+(tune.analysis_reason?" · "+tune.analysis_reason:""));
   if (Number.isFinite(last.at)) {
     parts.push("Last slowdown sample "+Math.max(0,Math.round(Date.now()/1000-last.at))+"s ago");
     if (Number.isFinite(last.io_full_avg10_pct)) parts.push("Full I/O pressure "+last.io_full_avg10_pct+"%");
