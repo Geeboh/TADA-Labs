@@ -110,6 +110,23 @@ class KnowledgeLearning(unittest.TestCase):
         self.assertEqual(scan["groups"],expected["groups"])
         self.assertEqual(scan["counts"],expected["counts"])
 
+    def test_packet_path_adapts_to_real_cost_and_retries(self):
+        state={}
+        self.assertFalse(k.packet_path(state,True))
+        k.packet_cost(state,False,{"packet_path":"source"},100,.1)
+        self.assertTrue(k.packet_path(state,True))
+        k.packet_cost(state,True,{"packet_path":"projection"},100,.2)
+        self.assertFalse(k.packet_path(state,True))
+        # A forced probe on a later changed/slow source can reverse selection.
+        state["packet_strategy"]["batches"]=31
+        self.assertTrue(k.packet_path(state,True))
+        for _ in range(12):
+            k.packet_cost(state,True,{"packet_path":"projection"},100,.01)
+        self.assertTrue(k.packet_path(state,True))
+        k.packet_cost(state,True,{"packet_path":"source"},100,.5)
+        self.assertFalse(k.packet_path(state,True))
+        self.assertFalse(k.packet_path(state,False))
+
     def test_budget_and_backlog(self):
         self.assertGreater(k.budget(64,0,0),k.budget(64,64,0))
         self.assertEqual(k.budget(64,0,100),16)

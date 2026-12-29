@@ -7,6 +7,7 @@ pass. No derived statistic grants approval or modifies an experiment.
 from contextlib import closing, ExitStack
 from hashlib import sha256
 import json
+import math
 import sqlite3
 import time
 
@@ -185,9 +186,11 @@ def transfer(scan, row):
             count(scan,"transfer_accepted")
 
 
-def scan_step(db, state, budget, *, base=None, cache=None):
+def scan_step(db, state, budget, *, base=None, cache=None, telemetry=None):
     scan = state["scan"]
     source = SOURCES[scan["source"]]
+    if telemetry is not None:
+        telemetry["packet_path"]="source" if source=="trials" else None
     if scan["upper"] is None:
         scan["upper"] = db.execute("SELECT coalesce(max(rowid),0) FROM "+source).fetchone()[0]
     sql = {
@@ -202,6 +205,9 @@ def scan_step(db, state, budget, *, base=None, cache=None):
         from . import analytics
         batch=analytics.learning_batch(base,db,scan["cursor"],scan["upper"],size)
         if batch is not None:
+            if telemetry is not None:
+                telemetry["packet_path"]="projection"
+                telemetry["packet_hits"]=sum(row[-1] for row in batch)
             for seq,key,lab,number,status,review,summary,reused in batch:
                 count(scan,"trial_"+status)
                 if status=="done":
@@ -357,6 +363,46 @@ def budget(slots, occupied, debt):
     return max(16,min(512,32+8*max(0,slots-occupied)))
 
 
+def packet_path(state, available):
+    """Learn local cost; prefer the source when cache opening costs more.
+
+    Probe the alternative every 32 eligible batches so a changing corpus,
+    storage device or contention regime can reverse the decision. No extra
+    experiment or database scan is launched just to obtain measurements.
+    """
+    strategy=state.setdefault("packet_strategy",{})
+    tick=strategy["batches"]=strategy.get("batches",0)+1
+    if not available or tick<strategy.get("retry_after",0):
+        return False
+    raw,projected=(strategy.get(key) for key in ("source_seconds_per_row","projection_seconds_per_row"))
+    def valid(value):
+        return type(value) in (float,int) and math.isfinite(value) and value>=0
+    if not valid(raw):
+        return False
+    if not valid(projected):
+        return True
+    # Include a small hysteresis favouring the simpler path.
+    preferred=projected<.9*raw
+    return not preferred if tick%32==0 else preferred
+
+
+def packet_cost(state, requested, telemetry, rows, seconds):
+    if rows<=0 or telemetry.get("packet_path") not in ("projection","source"):
+        return
+    strategy=state.setdefault("packet_strategy",{})
+    actual=telemetry["packet_path"]
+    if requested and actual=="source":
+        # Don't bias the source baseline with failed cache-open overhead.
+        strategy["retry_after"]=strategy.get("batches",0)+16
+        return
+    key=actual+"_seconds_per_row"
+    sample=seconds/rows
+    previous=strategy.get(key)
+    strategy[key]=(.75*previous+.25*sample if type(previous) in (float,int)
+                   and math.isfinite(previous) and previous>=0 else sample)
+    strategy["last_path"]=actual
+
+
 def step(base, limit):
     start=time.monotonic()
     state=load(base)
@@ -375,7 +421,16 @@ def step(base, limit):
                     cache=stack.enter_context(learning_proofs.open_cache(base,db,verified))
                 except (OSError,ValueError,sqlite3.Error):
                     pass
-            n=scan_step(db,state,limit,base=base,cache=cache)
+            source=SOURCES[current["source"]]
+            requested=False
+            if source=="trials" and limit>16 and getattr(db,"concurrent",False):
+                from . import analytics
+                requested=packet_path(state,(base/analytics.NAME/"packets.duckdb").is_file())
+            telemetry={}
+            scan_start=time.monotonic()
+            n=scan_step(db,state,limit,base=base if requested else None,cache=cache,telemetry=telemetry)
+            if source=="trials" and limit>16 and getattr(db,"concurrent",False):
+                packet_cost(state,requested,telemetry,n,time.monotonic()-scan_start)
         # Forecast scoring is outside the census transaction. Every use
         # still checks current inputs against the authenticated proof.
         if limit>16:
@@ -384,7 +439,7 @@ def step(base, limit):
             challenge(base,state,cache)
     current.pop("rank_cutoff",None)
     current["elapsed"]+=time.monotonic()-start
-    state["last_step"]=dict(at=time.time(),rows=n,budget=limit,seconds=time.monotonic()-start)
+    state["last_step"]=dict(at=time.time(),rows=n,budget=limit,seconds=time.monotonic()-start,**telemetry)
     maintenance.write(base,FILE,json.dumps(state,sort_keys=False,allow_nan=False,separators=(",",":")))
 
 
@@ -416,7 +471,7 @@ def dashboard(base):
             ("Meta-learning",state["cycles"],"completed reconciliation passes; predictive scoring below"),
         ]
         return dict(cycles=state["cycles"],nominated=state.get("nominated",0),complete=previous is not None,counts=c,progress={k:state["scan"][k] for k in ("source","cursor","upper")},
-                    source=SOURCES[state["scan"]["source"]],last_step=state.get("last_step"),departments=rows,
+                    source=SOURCES[state["scan"]["source"]],last_step=state.get("last_step"),packet_strategy=state.get("packet_strategy",{}),departments=rows,
                     candidates=sorted(candidates,key=lambda g:abs(g["magnitude"])/g["n"],reverse=True)[:8],
                     contradictions=contradictions[:8],cross_domain=cross[:8],
                     forecast=dict(n=n,pending=len(state["forecasts"]),excluded=s.get("excluded",0),ties=s.get("ties",0),

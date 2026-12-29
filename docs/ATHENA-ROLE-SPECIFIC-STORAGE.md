@@ -146,3 +146,12 @@ about PostgreSQL TOAST or physical storage, or enable an alternative
 authority. Actual corpus qualification, durable deduplicated storage,
 restore tests for a full migration and comparative analytical-engine
 benchmarks remain prerequisites to any production layout change.
+
+The source/projection path is selected adaptively using measured elapsed time
+per row in ordinary eligible learning batches, with a periodically sampled
+alternative and cooldown after an unavailable projection. On an 8,192-row
+synthetic locally cached PostgreSQL fixture (12 KiB logical packets), direct
+reads took 0.69 s versus 1.17 s for point-summary reads, though all payload
+transfers were avoided on the latter path. This is why the slower path is
+not forced: the measured host cost, rather than a database preference,
+determines the choice. Both paths have identical census counts.
