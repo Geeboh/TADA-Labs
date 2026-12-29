@@ -368,6 +368,9 @@ def verify(base, db, *, full=False, cached=True):
     """Requires caller-held snapshot in read-only mode for native caching."""
     if hasattr(db,"stream") and not db.in_transaction:
         db.execute("BEGIN")
+    if getattr(db,"parquet_ready",False):
+        from . import cold_storage
+        return cold_storage.verify(base,db,full=full or not cached or not getattr(db,"read_only",False))
     if not (hasattr(db, "stream") and cached and getattr(db,"read_only",False) and getattr(db,"_snapshot",False)):
         return _check(db, None, full=True)
     if not full and hasattr(db,"raw"):

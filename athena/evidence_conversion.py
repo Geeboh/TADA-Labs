@@ -431,7 +431,7 @@ def convert(base):
         if cfg["backend"]!="postgresql" or cfg.get("phase","active")!="active":
             raise ValueError("Offline archive requires active PostgreSQL authority")
         def connect():
-            return pg.Session(cfg["dsn"],cfg["schema"],concurrent=True)
+            return pg.Session(cfg["dsn"],cfg["schema"],concurrent=True,base=base)
         with closing(connect()) as db:
             db.own_director()
             db.own_authority(cfg["authority_id"],exclusive=True)

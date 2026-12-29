@@ -122,6 +122,7 @@ _CATALOG_STATEMENTS=(
 def catalog_hash(db,schema,*,expected_manifest=None,auxiliary=None):
     """Fingerprint live structural safeguards, not mutable sequence values."""
     statements=_CATALOG_STATEMENTS
+    auxiliaries=[] if auxiliary is None else ([auxiliary] if isinstance(auxiliary[0],str) else auxiliary)
     # Client-side binding uses psycopg's quoting, including on a migration
     # connection using the regular cursor. Fetch all five ordered result sets
     # in one round trip; preserve the exact existing fingerprint byte format.
@@ -132,8 +133,7 @@ def catalog_hash(db,schema,*,expected_manifest=None,auxiliary=None):
                         "current_setting('fsync'),current_setting('full_page_writes'),current_setting('synchronous_commit') "
                         "FROM athena_native_manifest",*statements)
         args=(schema,)*len(_CATALOG_STATEMENTS)
-        if auxiliary is not None:
-            aux_schema,aux_digest=auxiliary
+        for aux_schema,aux_digest in auxiliaries:
             statements=(*statements,*_CATALOG_STATEMENTS)
             args+= (aux_schema,)*len(_CATALOG_STATEMENTS)
         cursor.execute(";".join(statements),args)
@@ -147,14 +147,14 @@ def catalog_hash(db,schema,*,expected_manifest=None,auxiliary=None):
             if index and not cursor.nextset():
                 raise ValueError("Incomplete native catalog verification")
             rows.append(cursor.fetchall())
-        if auxiliary is not None:
+        for aux_schema,aux_digest in auxiliaries:
             aux_rows=[]
             for _ in _CATALOG_STATEMENTS:
                 if not cursor.nextset():
                     raise ValueError("Incomplete native status projection verification")
                 aux_rows.append(cursor.fetchall())
             if sha256(json.dumps(aux_rows,sort_keys=True).encode()).hexdigest()!=aux_digest:
-                raise ValueError("Native status projection catalog differs from activation")
+                raise ValueError("Native "+("status projection catalog" if aux_schema.endswith("_perf") else "Parquet evidence catalog")+" differs from activation")
         if cursor.nextset():
             raise ValueError("Unexpected native catalog verification result")
     return sha256(json.dumps(rows,sort_keys=True).encode()).hexdigest()
@@ -291,6 +291,10 @@ def migrate(path,dsn,schema):
     return manifest
 
 
+def cold_contract_hash():
+    return sha256((contract_hash()+":parquet-evidence-v1").encode()).hexdigest()
+
+
 class Row:
     """SQLite Row-compatible indexing/iteration, including dict(row)."""
     def __init__(self,names,values):
@@ -306,7 +310,8 @@ class Row:
 
 
 class Cursor:
-    def __init__(self,cursor,sql="",lastrowid=None):
+    def __init__(self,cursor,sql="",lastrowid=None,resolver=None):
+        self.resolver=resolver
         self.cursor=cursor
         self.rowcount=cursor.rowcount
         self.lastrowid=lastrowid
@@ -324,7 +329,7 @@ class Cursor:
             existing.add(n)
         self.names=[names[i] for i in self.indices]
     def convert(self,row):
-        return Row(self.names,[row[i] for i in self.indices]) if row is not None else None
+        return Row(self.names,[self.resolver(row[i],self.names[n]) if self.resolver else row[i] for n,i in enumerate(self.indices)]) if row is not None else None
     def fetchone(self): return self.convert(self.cursor.fetchone())
     def fetchall(self): return [self.convert(r) for r in self.cursor.fetchall()]
     def __iter__(self): return (self.convert(r) for r in self.cursor)
@@ -339,7 +344,7 @@ class Result:
 
 
 @lru_cache(maxsize=2048)
-def translate(statement):
+def translate(statement,cold=False):
     """Deliberately limited, auditable translations for the current ledger SQL."""
     statement=re.sub(r"\bCROSS JOIN ("+_IDENT+r"\s+"+_IDENT+r") ON\b",r"JOIN \1 ON",statement,flags=re.I)
     # Only the fixed field-lab glob occurs in the repository.
@@ -349,6 +354,23 @@ def translate(statement):
     s=re.sub(r"\benabled AND NOT paused\b","enabled<>0 AND paused=0",s,flags=re.I)
     s=re.sub(r"\bNOT \(SELECT paused FROM labs WHERE lab='FRA-01'\)", "(SELECT paused=0 FROM labs WHERE lab='FRA-01')",s,flags=re.I)
     s=s.replace("e.matches AND","e.matches<>0 AND").replace("WHEN e.matches THEN","WHEN e.matches<>0 THEN").replace("WHEN o.hit THEN","WHEN o.hit<>0 THEN")
+    if cold:
+        from .cold_storage import FIELDS,ARRAYS
+        arg=r"((?:[A-Za-z_][A-Za-z0-9_]*\.)?result)"
+        def projection(m):
+            if m[2] not in FIELDS:
+                raise ValueError("Unsupported cold evidence projection")
+            return "(athena_cold_json("+m[1]+")->>'"+m[2]+"')"
+        def array(m):
+            if m[2] not in ARRAYS:
+                raise ValueError("Unsupported cold evidence array")
+            return "athena_cold_array("+m[1]+",'"+m[2]+"')"
+        s=re.sub(r"json_extract\(t.result,\s*'\$\.question','\$\.outcome','\$\.input_sha256','\$\.decision'\)",
+                 "jsonb_build_array(athena_cold_json(t.result)->'question',athena_cold_json(t.result)->'outcome',athena_cold_json(t.result)->'input_sha256',athena_cold_json(t.result)->'decision')::text",s)
+        s=re.sub(r"json_extract\("+arg+r",\s*'\$\.([A-Za-z0-9_]+)'\)",projection,s,flags=re.I)
+        s=re.sub(r"json_array_length\("+arg+r",\s*'\$\.([A-Za-z0-9_]+)'\)",array,s,flags=re.I)
+        s=re.sub(r"\bjson_valid\("+arg+r"\)",r"athena_cold_valid(\1)",s,flags=re.I)
+        s=re.sub(r"\blength\("+arg+r"\)",r"athena_cold_length(\1)",s,flags=re.I)
     s=s.replace("json_valid(","athena_json_valid(")
     s=s.replace("AS 'case'",'AS "case"')
     s=re.sub(r"\b((?:[a-z]+\.)?(?:finished|enqueued)) DESC(?!\s+NULLS)",r"\1 DESC NULLS LAST",s,flags=re.I)
@@ -392,7 +414,9 @@ class Session:
     control_path=None
     admission_seconds=22
     control_owner=False
-    def __init__(self,dsn,schema,*,read_only=False,timeout=15,concurrent=False,statement_timeout=None):
+    def __init__(self,dsn,schema,*,read_only=False,timeout=15,concurrent=False,statement_timeout=None,base=None):
+        self.base=base
+        self.cold_reader=None
         import psycopg
         self.driver=psycopg
         self.schema=schema
@@ -465,12 +489,12 @@ class Session:
             # ClientCursor quotes arguments; the named cursor fetches
             # bounded server batches.
             with self.raw.cursor() as compiler:
-                query=compiler.mogrify(translate(statement),args)
+                query=compiler.mogrify(translate(statement,self.cold_payloads),args)
             with self.raw.cursor(name="athena_stream") as cursor:
                 # A packet may contain large measurement arrays.
                 cursor.itersize=fetch_rows
                 cursor.execute(query)
-                for row in Cursor(cursor,statement):
+                for row in Cursor(cursor,statement,resolver=self.hydrate):
                     yield row
         except self.driver.Error as exc:
             self._sql_error(exc)
@@ -515,18 +539,38 @@ class Session:
 
     def verify_contract(self,*,expected_manifest=None):
         legacy=self.contract_sha256==contract_hash(legacy=True)
-        if not legacy and self.contract_sha256!=contract_hash():
+        self.cold_payloads=self.contract_sha256==cold_contract_hash()
+        if not legacy and not self.cold_payloads and self.contract_sha256!=contract_hash():
             raise ValueError("Native ledger schema contract differs from this runtime")
         actual={k for k in self.columns if k!="athena_native_manifest"}
         expected={name for kind,name in (legacy_schema() if legacy else canonical_schema()) if kind=="table"}
         if actual!=expected:
             raise ValueError("Native ledger table inventory differs from contract")
+        auxiliaries=[a for a in (getattr(self,"status_projection_catalog",None),
+                         getattr(self,"parquet_catalog",None) if expected_manifest is not None else None) if a]
         if self.catalog_sha256!=catalog_hash(self.raw,self.schema,expected_manifest=expected_manifest,
-                auxiliary=getattr(self,"status_projection_catalog",None)):
+                auxiliary=auxiliaries or None):
             raise ValueError("Native ledger catalog safeguards differ from migration")
         # Direct writes are available only with the verified v2 catalog.
         self.receipt_objects=not legacy
+        if expected_manifest is None:
+            from . import cold_storage
+            self.parquet_catalog=cold_storage.catalog_identity(self)
+            self.parquet_ready=bool(self.parquet_catalog)
+        if self.cold_payloads and not self.parquet_ready:
+            raise ValueError("Missing cold evidence catalog")
         return True
+
+    def hydrate(self,value,column=None):
+        if self.cold_payloads and (column is None or column in ("result","record","case")) and isinstance(value,str):
+            from . import cold_storage
+            if value.startswith(cold_storage.PREFIX):
+                if self.cold_reader is None:
+                    if self.base is None:
+                        raise ValueError("Parquet evidence runtime path required")
+                    self.cold_reader=cold_storage.Reader(self.base,self)
+                return self.cold_reader.read(value)
+        return value
 
     def verify_write_session(self):
         """Recheck all authority, durability and catalog safeguards per batch."""
@@ -540,7 +584,10 @@ class Session:
         return self.raw.info.transaction_status!=self.driver.pq.TransactionStatus.IDLE
 
     def close(self):
-        try: self.raw.close()
+        try:
+            if self.cold_reader is not None:
+                self.cold_reader.close()
+            self.raw.close()
         finally:
             fd=getattr(self,"authority_fd",None)
             if fd is not None:
@@ -646,7 +693,7 @@ class Session:
             # Boolean arguments in INSERT/UPDATE values correspond to SQLite
             # INTEGER columns. Predicate parameters retain their bool type.
             if re.match(r"INSERT|UPDATE labs SET cap=",s,re.I): args=tuple(int(v) if type(v) is bool else v for v in args)
-            native=translate(s)
+            native=translate(s,self.cold_payloads)
             gen=re.match(r"INSERT INTO (method_probes|meta_choices|improvements)\b",s,re.I)
             lastrowid=None
             if gen and gen[1] in ("meta_choices","improvements"):
@@ -654,10 +701,10 @@ class Session:
                 cursor=self.raw.execute(native,args)
                 lastrowid=cursor.fetchone()[0]
                 self.total_changes+=1
-                return Cursor(cursor,s,lastrowid)
+                return Cursor(cursor,s,lastrowid,resolver=self.hydrate)
             res=self.raw.execute(native,args)
             if write: self.total_changes+=max(0,res.rowcount)
-            return Cursor(res,re.sub(r"\s+"," ",s))
+            return Cursor(res,re.sub(r"\s+"," ",s),resolver=self.hydrate)
         except self.driver.Error as exc:
             self._sql_error(exc)
 

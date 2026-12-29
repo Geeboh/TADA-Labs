@@ -360,6 +360,10 @@ def _report_drain(base, running, window, parallel, serial):
 def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=None, session=None):
     with w.exclusive(base), closing(l.initialize(base)) as db, flow_events.recording(base):
         if hasattr(db,"own_director"): db.own_director()
+        if getattr(db,"cold_payloads",False):
+            from . import cold_storage
+            with closing(cold_storage.Reader(base,db)) as reader:
+                reader.check_inventory(full=True)
         db.execute("PRAGMA busy_timeout=150")
         db.admission_seconds=.15
         engine = l.settings(db)["engine"]

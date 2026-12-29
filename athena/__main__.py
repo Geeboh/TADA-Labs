@@ -27,7 +27,7 @@ def cli():
     diagnostics.add_argument("--seconds", type=int, choices=range(121), default=30, metavar="0-120",
                              help="sample every five seconds for this long, or 0 for a snapshot")
     storage=subs.add_parser("storage",help="inspect or transfer the stopped ledger authority")
-    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts","indexes","profile","archive-convert","archive-audit"])
+    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts","indexes","profile","archive-convert","archive-audit","cold-prepare","cold-reclaim","cold-restore","cold-audit"])
     storage.add_argument("--sample",type=int,choices=range(1,4097),default=None,metavar="1-4096",
                          help="profile only: maximum completed trial rows (default 512)")
     storage.add_argument("--backup-confirmed",action="store_true")
@@ -99,7 +99,7 @@ def cli():
         p.error("--without-status-projection requires storage indexes")
     if args.command=="storage" and args.sample is not None and args.action!="profile":
         p.error("--sample requires storage profile")
-    if args.command=="storage" and args.action in ("profile","archive-audit","archive-convert") and (args.start or args.backup_confirmed):
+    if args.command=="storage" and args.action in ("profile","archive-audit","archive-convert","cold-prepare","cold-audit") and (args.start or args.backup_confirmed):
         p.error("storage profile is read-only")
     return args
 
@@ -262,6 +262,26 @@ def main():
     base = workspace.home()
     if cmd=="storage":
         from . import backend, operational_storage
+        if args.action.startswith("cold-"):
+            from . import cold_storage,doctor_verify
+            workspace.guard(workspace.ROOT)
+            if args.action=="cold-prepare":
+                show(cold_storage.prepare(base))
+            elif args.action=="cold-audit":
+                with closing(ledger.connect(base,read_only=True)) as db:
+                    db.execute("BEGIN")
+                    if not getattr(db,"parquet_ready",False):
+                        raise ValueError("No qualified Parquet evidence catalog")
+                    show(dict(zip(("trials","receipts","proofs"),doctor_verify.verify(base,db,full=True))))
+            else:
+                # This command requires an already drained dashboard and a
+                # verified recoverable backup. It never kills active workers.
+                show(cold_storage.reclaim(base,backup_confirmed=args.backup_confirmed,
+                                         restore=args.action=="cold-restore"))
+                if args.start:
+                    subprocess.run([sys.executable,str(workspace.ROOT/"athena-install"),"launch"],
+                                   cwd=workspace.ROOT,check=True,timeout=180)
+            return
         if args.action=="archive-convert":
             from . import evidence_conversion
             workspace.guard(workspace.ROOT)
@@ -292,12 +312,16 @@ def main():
             env=environment.read_ready(base,cfg["backend"]=="postgresql")
             state={k:v for k,v in cfg.items() if k not in ("dsn","authority_id")}
             state["environment"]=str(env) if env else None
+            state["parquet_prepared"]=False
+            state["cold_payloads"]=False
             state["receipt_objects"]=False
             state["performance_indexes"]=False
             state["merit_projection"]=False
             state["status_projection"]=False
             state["throughput_indexes"]=False
             if cfg["backend"]=="postgresql":
+                state["parquet_prepared"]="unavailable"
+                state["cold_payloads"]="unavailable"
                 state["receipt_objects"]="unavailable"
                 state["performance_indexes"]="unavailable"
                 state["merit_projection"]="unavailable"
@@ -306,6 +330,8 @@ def main():
                 if cfg.get("phase","active")=="active":
                     try:
                         with closing(ledger.connect(base,read_only=True,timeout=.2,statement_timeout=2)) as db:
+                            state["parquet_prepared"]=db.parquet_ready
+                            state["cold_payloads"]=db.cold_payloads
                             state["receipt_objects"]=db.receipt_objects
                             state["performance_indexes"]=db.performance_indexes
                             state["merit_projection"]=db.merit_projection

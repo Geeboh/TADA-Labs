@@ -190,7 +190,7 @@ def setup(base,dsn=None,*,provisioner=provision):
             environment.ensure(base,True,install_system=True)
             backend.driver(base)
             from . import postgres_ledger
-            with closing(postgres_ledger.Session(cfg["dsn"],cfg["schema"],read_only=True,concurrent=True)) as db:
+            with closing(postgres_ledger.Session(cfg["dsn"],cfg["schema"],read_only=True,concurrent=True,base=base)) as db:
                 db.own_authority(cfg["authority_id"],exclusive=True)
                 if db.source_sha256!=cfg["source_sha256"]: raise ValueError("Wrong PostgreSQL authority")
                 db.verify_contract()

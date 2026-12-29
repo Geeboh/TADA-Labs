@@ -236,7 +236,7 @@ class ManualLifecycleTests(unittest.TestCase):
             if args[-1] == "stop":
                 events.append("stop")
                 return subprocess.CompletedProcess(args, 0)
-            if args[-1] == "archive-convert":
+            if args[-1] == "cold-prepare":
                 events.append("convert")
                 self.assertEqual(kwargs["cwd"].name, NEW)
                 self.assertTrue(self.app["running_dashboard"](self.base) is False)

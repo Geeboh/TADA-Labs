@@ -333,3 +333,8 @@ fails after the durable review commit, regenerate the edition using
 `athena library --reviewed` rather than replaying the decisions.
 
 See [Scientific operations centre](ATHENA-OPERATIONS-CENTRE.md) for the unified scheduler telemetry contract.
+
+For migration to the compressed historical tier, follow the guarded
+[direct Parquet preparation and physical reclamation procedure](ATHENA-STORAGE-TRANSITION.md#direct-parquet-evidence-tier-next-phase).
+The first command is resumable and retains PostgreSQL originals; only the
+separate backup-confirmed reclaim command changes their physical representation.

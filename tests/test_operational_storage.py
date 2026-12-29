@@ -68,7 +68,13 @@ class OperationalStorage(unittest.TestCase):
                         conn.execute("DROP SCHEMA "+postgres_ledger.schema_name(schema)+" CASCADE")
 
     def test_large_payload_meta_and_live_status_under_writer(self):
-        """66k real packet-shaped rows exceed the historical worker's 512 MiB buffer."""
+        self.large_payload_meta(False)
+
+    def test_compacted_payload_meta_and_live_status_under_writer(self):
+        self.large_payload_meta(True)
+
+    def large_payload_meta(self,cold):
+        """Historical packets are processed under the actual 512 MiB worker limit."""
         import psycopg
         import sys
         import time
@@ -81,34 +87,48 @@ class OperationalStorage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp)
             self.install_driver(base,psycopg)
-            for name in ("duckdb","_duckdb"):
-                spec=importlib.util.find_spec(name)
-                path=Path(spec.origin)
-                if path.name=="__init__.py":
-                    shutil.copytree(path.parent,base/backend.DRIVER/name)
-                else:
-                    shutil.copy2(path,base/backend.DRIVER/path.name)
+            # Modules may have been imported from a previous fixture's
+            # private driver directory; its cached spec survives cleanup.
+            # Locate installed wheel files rather than the loaded module.
             from importlib.metadata import distribution
-            distribution_files=distribution("duckdb").files
+            dist=distribution("duckdb")
+            distribution_files=dist.files
+            package=next(f for f in distribution_files if str(f)=="duckdb/__init__.py")
+            extension=next(f for f in distribution_files if f.name.startswith("_duckdb.") and f.suffix in (".so",".pyd"))
+            path=Path(dist.locate_file(package))
+            shutil.copytree(path.parent,base/backend.DRIVER/"duckdb")
+            path=Path(dist.locate_file(extension))
+            shutil.copy2(path,base/backend.DRIVER/path.name)
             metadata=next(f for f in distribution_files if f.name=="METADATA" and f.parent.name.endswith(".dist-info"))
-            info=Path(distribution("duckdb").locate_file(metadata)).parent
+            info=Path(dist.locate_file(metadata)).parent
             shutil.copytree(info,base/backend.DRIVER/info.name)
             ledger.initialize(base).close()
             try:
                 operational_storage.migrate(base,dsn,backup_confirmed=True)
                 schema=backend.configuration(base)["schema"]
+                rows=8000 if cold else 66000
+                if cold:
+                    from athena import cold_storage
+                    with closing(ledger.connect(base)) as db,db.raw.transaction():
+                        with db.raw.cursor() as cur,cur.copy("COPY trials(id,lab,number,state,finished,result,digest) FROM STDIN") as cp:
+                            for i in range(rows):
+                                n=1000000+i
+                                data={"lab":"LAB-001","case":n,"outcome":"Negative","question":"Fixture","payload":os.urandom(10000).hex()}
+                                cp.write_row(("LAB-001-"+str(n),"LAB-001",n,"done",n,research.dump(data),research.digest(data)))
+                    self.assertTrue(cold_storage.reclaim(base,backup_confirmed=True)["cold_payloads"])
                 with closing(ledger.connect(base)) as db:
                     # Fixture-only native bulk loading. The payloads are
                     # synthetic, not approved discoveries or review decisions.
-                    with db.raw.transaction():
-                        db.raw.execute("""INSERT INTO trials(id,lab,number,state,finished,result,digest)
+                    if not cold:
+                        with db.raw.transaction():
+                            db.raw.execute("""INSERT INTO trials(id,lab,number,state,finished,result,digest)
                             SELECT 'LAB-001-'||n,'LAB-001',n,'done',n,packet,
                             encode(sha256(convert_to(packet,'UTF8')),'hex')
                             FROM (SELECT n,json_build_object('lab','LAB-001','case',n,
                              'outcome','Negative','question','Fixture','payload',repeat('x',12000))::text packet
                              FROM generate_series(1000000,1065999) n) q""")
-                        db.raw.execute("ANALYZE trials")
-                    self.assertEqual(db.execute("SELECT count(*) FROM trials WHERE state='done'").fetchone()[0],66000)
+                            db.raw.execute("ANALYZE trials")
+                    self.assertEqual(db.execute("SELECT count(*) FROM trials WHERE state='done'").fetchone()[0],rows)
                     work_queue.seed(db)
                     # Stream under the same process memory limit used in META.
                     worker_code="""import sys,resource,os,faulthandler
@@ -119,16 +139,17 @@ sys.path.insert(0,sys.argv[1])
 resource.setrlimit(resource.RLIMIT_AS,(512<<20,512<<20))
 from athena import intelligence
 analysis=intelligence.analyze(Path(sys.argv[2]),{})
-assert analysis['history']['totals']['done']==66000
-assert sum(i['n'] for i in analysis['meta']['outcomes'] if i['outcome']=='Negative')==66000
+n=int(sys.argv[4])
+assert analysis['history']['totals']['done']==n
+assert sum(i['n'] for i in analysis['meta']['outcomes'] if i['outcome']=='Negative')==n
 assert analysis['analytics']['mode']=='duckdb',analysis['analytics']
 if sys.argv[3]=="cold":
-    assert analysis['analytics']['misses']==66000,analysis['analytics']
+    assert analysis['analytics']['misses']==n,analysis['analytics']
 else:
-    assert analysis['analytics']['hits']==66000 and analysis['analytics']['payload_bytes']==0,analysis['analytics']
+    assert analysis['analytics']['hits']==n and analysis['analytics']['payload_bytes']==0,analysis['analytics']
 """
                     task=subprocess.Popen([sys.executable,"-I","-B","-S","-c",worker_code,
-                                           str(ledger.__file__.split("/athena/")[0]),str(base),"cold"],
+                                           str(ledger.__file__.split("/athena/")[0]),str(base),"cold",str(rows)],
                                           stdout=subprocess.PIPE,stderr=subprocess.PIPE,env={"LC_ALL":"C.UTF-8","MALLOC_ARENA_MAX":"2"})
                     try:
                         with web.server(base,0,lambda:None) as server:
@@ -154,7 +175,7 @@ else:
                                         self.assertLess(time.monotonic(),deadline,(code,data))
                                         time.sleep(.2)
                                     self.assertEqual(data["slots"],slots)
-                                    self.assertEqual(data["pending"],66000)
+                                    self.assertEqual(data["pending"],rows)
                                     self.assertLess(time.monotonic()-start,15)
                                     db.rollback()
                             finally:
@@ -163,7 +184,7 @@ else:
                         out,err=task.communicate(timeout=180)
                         self.assertEqual(task.returncode,0,err.decode("utf8","replace"))
                         warm=subprocess.run([sys.executable,"-I","-B","-S","-c",worker_code,
-                            str(ledger.__file__.split("/athena/")[0]),str(base),"warm"],
+                            str(ledger.__file__.split("/athena/")[0]),str(base),"warm",str(rows)],
                             stdout=subprocess.PIPE,stderr=subprocess.PIPE,timeout=180,
                             env={"LC_ALL":"C.UTF-8","MALLOC_ARENA_MAX":"2"})
                         self.assertEqual(warm.returncode,0,warm.stderr.decode("utf8","replace"))
@@ -423,7 +444,10 @@ else:
     def test_sustained_mixed_64_slot_direct_on_authority(self):
         self.sustained_mixed_64(True)
 
-    def sustained_mixed_64(self,direct):
+    def test_sustained_mixed_64_slot_on_compacted_authority(self):
+        self.sustained_mixed_64(True,cold=True)
+
+    def sustained_mixed_64(self,direct,cold=False):
         import psycopg
         from athena import discovery as d, discovery_frontier as f
         dsn=os.environ["ATHENA_TEST_POSTGRES_DSN"]
@@ -441,12 +465,24 @@ else:
                         identity=ledger.propose(source,"LAB-001",case,None,"fixture",1) or f"LAB-001-{case:05d}"
                         source.execute("UPDATE trials SET state='done',result=?,digest=?,finished=? WHERE id=?",
                             (research.dump(result),research.digest(result),i,identity))
-                    source.executemany("""INSERT INTO trials(id,lab,number,state,finished)
-                        VALUES(?,'LAB-001',?,'done',1000000)""",
-                        ((f"historical-{i}",1000000+i) for i in range(66000)))
+                    if cold:
+                        # Real canonical evidence only: no malformed
+                        # historical placeholders may enter the cold store.
+                        case=99000000
+                        data={"lab":"LAB-001","case":case,"payload":os.urandom(8192).hex()}
+                        source.execute("""INSERT INTO trials(id,lab,number,state,finished,result,digest)
+                            VALUES(?,'LAB-001',?,'done',9999999,?,?)""",
+                            ("cold-qualification",case,research.dump(data),research.digest(data)))
+                    else:
+                        source.executemany("""INSERT INTO trials(id,lab,number,state,finished)
+                            VALUES(?,'LAB-001',?,'done',1000000)""",
+                            ((f"historical-{i}",1000000+i) for i in range(66000)))
             try:
                 schema=operational_storage.migrate(base,dsn,backup_confirmed=True)["schema"]
                 operational_storage.activate_indexes(base)
+                if cold:
+                    from athena import cold_storage
+                    self.assertTrue(cold_storage.reclaim(base,backup_confirmed=True)["cold_payloads"])
                 engine=research.engine()
                 journal=result_journal.Journal(base)
                 def measurement(job):
@@ -568,6 +604,9 @@ else:
                     with psycopg.connect(dsn) as conn:
                         conn.execute("DROP SCHEMA IF EXISTS "+postgres_ledger.schema_name(schema)+" CASCADE")
                         conn.execute("DROP SCHEMA IF EXISTS "+postgres_ledger.quote(schema+"_perf")+" CASCADE")
+                        if cold:
+                            for suffix in ("_archive","_cold"):
+                                conn.execute("DROP SCHEMA IF EXISTS "+postgres_ledger.quote(schema+suffix)+" CASCADE")
 
     def test_native_retroactive_learning_and_publication(self):
         import psycopg

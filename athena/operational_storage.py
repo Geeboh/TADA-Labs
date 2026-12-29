@@ -38,7 +38,7 @@ def migrate(base,dsn,*,backup_confirmed=False,prepare=None):
             source=Path(cfg["source_snapshot"])
             if storage_transition.qualified_snapshot(source)!=cfg["source_sha256"]:
                 raise ValueError("Prepared migration source has changed")
-            with closing(postgres_ledger.Session(cfg["dsn"],cfg["schema"],concurrent=True)) as db:
+            with closing(postgres_ledger.Session(cfg["dsn"],cfg["schema"],concurrent=True,base=base)) as db:
                 db.own_director()
                 db.own_authority(cfg["authority_id"],exclusive=True)
                 if db.source_sha256!=cfg["source_sha256"]: raise ValueError("Wrong prepared migration")
@@ -56,7 +56,7 @@ def migrate(base,dsn,*,backup_confirmed=False,prepare=None):
         schema="athena_native_"+uuid4().hex
         manifest=postgres_ledger.migrate(source,dsn,schema)
         identity=uuid4().hex
-        with closing(postgres_ledger.Session(dsn,schema,concurrent=True)) as db:
+        with closing(postgres_ledger.Session(dsn,schema,concurrent=True,base=base)) as db:
             db.own_director()
             if drained(base,db)!=archived: raise ValueError("Archive inventory differs after migration")
             db.raw.execute("UPDATE athena_native_manifest SET authority_id=%s",(identity,))
@@ -85,7 +85,7 @@ def activate_receipts(base):
         cfg=backend.configuration(base)
         if cfg["backend"]!="postgresql" or cfg.get("phase","active")!="active":
             raise ValueError("Receipt activation requires an active PostgreSQL authority")
-        with closing(postgres_ledger.Session(cfg["dsn"],cfg["schema"],concurrent=True)) as db:
+        with closing(postgres_ledger.Session(cfg["dsn"],cfg["schema"],concurrent=True,base=base)) as db:
             db.own_director()
             db.own_authority(cfg["authority_id"],exclusive=True)
             if db.source_sha256!=cfg["source_sha256"]:
@@ -128,7 +128,7 @@ def activate_indexes(base, *, status_projection=True):
         cfg=backend.configuration(base)
         if cfg["backend"]!="postgresql" or cfg.get("phase","active")!="active":
             raise ValueError("Index activation requires an active PostgreSQL authority")
-        with closing(postgres_ledger.Session(cfg["dsn"],cfg["schema"],concurrent=True)) as db:
+        with closing(postgres_ledger.Session(cfg["dsn"],cfg["schema"],concurrent=True,base=base)) as db:
             db.own_director()
             db.own_authority(cfg["authority_id"],exclusive=True)
             if db.source_sha256!=cfg["source_sha256"]:
@@ -209,10 +209,10 @@ def export_sqlite(db,target):
                 statement=f"SELECT {columns} FROM {q} ORDER BY {order}"
                 with db.raw.cursor(name="athena_export") as rows:
                     rows.execute(statement)
-                    sink.executemany(f"INSERT INTO {q}({columns}) VALUES("+",".join("?" for _ in fields)+")",rows)
+                    sink.executemany(f"INSERT INTO {q}({columns}) VALUES("+",".join("?" for _ in fields)+")",(tuple(db.hydrate(v,k) for k,v in zip(fields,row)) for row in rows))
                 with db.raw.cursor(name="athena_export") as rows:
                     rows.execute(statement)
-                    expected=storage_transition.fingerprint(rows)
+                    expected=storage_transition.fingerprint(tuple(db.hydrate(v,k) for k,v in zip(fields,row)) for row in rows)
                 if expected!=storage_transition.fingerprint(sink.execute(statement)):
                     raise ValueError("Reverse migration hash mismatch: "+table)
                 manifest[table]=expected
@@ -262,7 +262,7 @@ def rollback(base,*,backup_confirmed=False):
         destination=Path(tempfile.mkdtemp(prefix="rollback-",dir=root))
         result_journal.sync_directory(root)
         fresh=destination/"director.db"
-        with closing(postgres_ledger.Session(cfg["dsn"],cfg["schema"],concurrent=True)) as db:
+        with closing(postgres_ledger.Session(cfg["dsn"],cfg["schema"],concurrent=True,base=base)) as db:
             db.own_director()
             if db.source_sha256!=cfg["source_sha256"]:
                 raise ValueError("Wrong PostgreSQL authority")

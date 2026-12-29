@@ -727,9 +727,10 @@ def main(args):
     parser = argparse.ArgumentParser(prog="athena " + cmd)
     if cmd in ("install", "update"):
         parser.add_argument("--start", action="store_true")
+        parser.add_argument("--parquet", action="store_true", help="stop and prepare resumable Parquet evidence before release qualification")
         parser.add_argument("--archive", action="store_true", help="stop and perform resumable offline evidence conversion before release qualification")
         parser.add_argument("--revision", help="pin a fetched commit by full SHA")
-    parser.set_defaults(network=None, auto_update=None, revision=None, start=False, archive=False)
+    parser.set_defaults(network=None, auto_update=None, revision=None, start=False, archive=False, parquet=False)
     if cmd in ("install", "update", "launch"):
         parser.add_argument("--auto-update", action=argparse.BooleanOptionalAction,
                             help="check for tested ATHENA updates on managed runs (default on)")
@@ -739,6 +740,8 @@ def main(args):
         selection.add_argument("--local", dest="network", action="store_const", const="local",
                                help="return to loopback-only access")
     options = parser.parse_args(args[1:])
+    if options.archive and options.parquet:
+        parser.error("--archive and --parquet are mutually exclusive")
     if options.revision or cmd == "rollback":
         if options.auto_update:
             parser.error("a revision pin and --auto-update cannot be combined")
@@ -756,7 +759,7 @@ def main(args):
             try:
                 fcntl.flock(running, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                if options.network is None and not options.start and not options.archive:
+                if options.network is None and not options.start and not options.archive and not options.parquet:
                     if cmd == "launch":
                         policy(state, options.auto_update)
                         print("Dashboard already running. Use athena url for its address.")
@@ -799,8 +802,10 @@ def main(args):
             else:
                 target, candidate_app = stage_candidate(root, versions, ref, explicit_legacy=bool(options.revision))
             compatible(state, target)
-            if options.archive:
-                if candidate_app is None or not (target.parent/"athena"/"evidence_conversion.py").is_file():
+            if options.archive or options.parquet:
+                parquet=options.parquet or (target.parent/"athena"/"cold_storage.py").is_file()
+                module="cold_storage.py" if parquet else "evidence_conversion.py"
+                if candidate_app is None or not (target.parent/"athena"/module).is_file():
                     raise ValueError("Selected release does not support offline evidence conversion")
                 if not current:
                     raise ValueError("Offline conversion requires an existing ATHENA installation")
@@ -809,7 +814,7 @@ def main(args):
                                cwd=current.parent,check=True,timeout=120)
                 candidate_app["drain"](state,candidate_app["selected_address"](current.parent,mode))
                 candidate_app["run_doctor"]([candidate_app["runtime_python"](state,target.parent),
-                    "-B","-S","-m","athena","storage","archive-convert"],target.parent)
+                    "-B","-S","-m","athena","storage","cold-prepare" if parquet else "archive-convert"],target.parent)
             print("ATHENA · Checking compatibility, branch pins and evidence",flush=True)
             if candidate_app is not None:
                 candidate_app["compatible"](state,target)
