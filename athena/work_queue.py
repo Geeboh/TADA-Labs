@@ -47,7 +47,7 @@ def record_peak(db, total):
     db.execute("UPDATE research_state SET peak=? WHERE revision=? AND peak<?", (total,w.ROOT.name,total))
 
 
-def add(db, topic, params, parent=None, *, kind="phase", spec=None):
+def _job_values(topic,params,parent=None,*,kind="phase",spec=None):
     depth = parent["depth"] + 1 if parent else 0
     recipe = json.dumps(params, sort_keys=True, separators=(",",":"), allow_nan=False)
     if len(recipe)>2048:
@@ -68,12 +68,29 @@ def add(db, topic, params, parent=None, *, kind="phase", spec=None):
     revision = w.ROOT.name
     identity = hashlib.sha256(json.dumps([revision,kind,topic,recipe]).encode()).hexdigest()
     job_id = "R-"+identity[:24]
-    db.execute("""INSERT INTO research_jobs(id,revision,kind,topic,programme,title,metric,question,
-        recipe,parent,depth,atlas,owner) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
-        ON CONFLICT(revision,kind,topic,recipe) DO NOTHING""",
-        (job_id,revision,kind,topic,programme,title,metric,question,recipe,
-         parent["id"] if parent else None,depth,int(topic in phase.phase_atlas.TOPICS or topic==discovery.TOPIC),owner))
-    return job_id
+    return (job_id,revision,kind,topic,programme,title,metric,question,recipe,
+            parent["id"] if parent else None,depth,int(topic in phase.phase_atlas.TOPICS or topic==discovery.TOPIC),owner)
+
+
+_INSERT_JOB="""INSERT INTO research_jobs(id,revision,kind,topic,programme,title,metric,question,
+        recipe,parent,depth,atlas,owner) VALUES """
+_JOB_CONFLICT=" ON CONFLICT(revision,kind,topic,recipe) DO NOTHING"
+
+
+def add(db, topic, params, parent=None, *, kind="phase", spec=None):
+    row=_job_values(topic,params,parent,kind=kind,spec=spec)
+    db.execute(_INSERT_JOB+"(?,?,?,?,?,?,?,?,?,?,?,?,?)"+_JOB_CONFLICT,row)
+    return row[0]
+
+
+def add_grammar(db,recipes):
+    """Identical job identities and ordering, at most 832 bind values."""
+    if not 1<=len(recipes)<=64:
+        raise ValueError("Invalid grammar batch")
+    rows=[_job_values(discovery.TOPIC,p) for p in recipes]
+    db.execute(_INSERT_JOB+",".join(["(?,?,?,?,?,?,?,?,?,?,?,?,?)"]*len(rows))+_JOB_CONFLICT,
+               [v for row in rows for v in row])
+    return [row[0] for row in rows]
 
 
 @resilience.transaction

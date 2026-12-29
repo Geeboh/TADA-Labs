@@ -42,7 +42,7 @@ _FIELDS = (
     "backlog_capacity", "sample_interval_seconds", "phase_eligible", "resource_slots", "review_slots",
     "nontechnical_slots", "idle_with_eligible_seconds", "projection_batch_limit", "storage_timing_deferred",
     "unexplained_seconds", "primary_claim_slots", "primary_claim_limit", "durable_admission_headroom", "split_budget",
-    "reservoir_queued", "reservoir_watermark", "refill_seconds", "refill_added", "refill_active", "history_active",
+    "reservoir_queued", "reservoir_watermark", "refill_seconds", "refill_added", "refill_active", "history_active", "refill_rate", "recovery_pending",
 )
 
 

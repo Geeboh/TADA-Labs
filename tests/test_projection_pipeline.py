@@ -62,6 +62,28 @@ class Pipeline(unittest.TestCase):
             all_items[0][1].learning_keys=None
             self.assertEqual(projection.independent_tail(all_items[:1],all_items[1:]),[])
 
+    def test_tail_never_overtakes_conflicting_predecessor(self):
+        def item(n,*keys):
+            return ({"id":n},SimpleNamespace(record=b"native",learning_keys=frozenset(keys)))
+        first=[item(0,"a")]
+        remaining=[item(1,"a","b"),item(2,"c"),item(3,"b","d"),item(4,"d"),item(5,"e"),
+                   ({"id":6},SimpleNamespace(record=b"native",learning_keys=None)),item(7,"f")]
+        self.assertEqual([job["id"] for job,_ in projection.independent_tail(first,remaining)],[2,5])
+
+    def test_proactive_reservoir_at_full_slots_and_rate_decay(self):
+        r=dispatch.Research(self.base,"fixture")
+        r.tuning={"projection_per_min":1200}
+        r.maintenance_pool=ManualPool()
+        r.refill_seconds=4
+        db=SimpleNamespace(execute=lambda *args:[])
+        with patch.object(dispatch.phase.q,"live",return_value=True), patch.object(dispatch.phase,"pin",return_value=True), patch.object(dispatch.queue,"eligible_count",return_value=30):
+            r.reservoir_tick(db,{"busy":{"kind":"phase","cost":64}},64)
+        self.assertIsNotNone(r.refill_task)
+        old=r.reservoir_watermark
+        r.tuning={"projection_per_min":0}
+        self.assertGreaterEqual(r.reservoir_threshold(64),old-2)
+        self.assertLessEqual(r.reservoir_threshold(64),448)
+
     def test_predictive_refill_and_no_progress_history_turn(self):
         r=dispatch.Research(self.base,"fixture")
         r.tuning={"projection_per_min":1200}

@@ -3,6 +3,7 @@ from contextlib import closing
 import time
 import statistics
 import os
+import sqlite3
 from pathlib import Path
 import tempfile
 import unittest
@@ -25,6 +26,7 @@ class QualifiedIndexes(unittest.TestCase):
     def test_native_additive_index_activation_is_atomic_idempotent(self):
         with closing(ledger.connect(self.base)) as db:
             self.assertTrue(db.performance_indexes)
+            self.assertTrue(db.merit_projection)
             before=db.execute("SELECT id,lab,number FROM trials ORDER BY id").fetchall()
             # Cannot change a live native catalog under another session.
             with self.assertRaises(RuntimeError):
@@ -36,10 +38,16 @@ class QualifiedIndexes(unittest.TestCase):
             raw.execute("SET search_path TO "+postgres_ledger.schema_name(self.schema)+",pg_catalog")
             for name,*_ in pg_indexes.INDEXES:
                 raw.execute("DROP INDEX "+name)
+            for trigger,table in zip(pg_indexes.RANK_TRIGGERS,("discovery_leads","discovery_merit_sources","discovery_merit_sources")):
+                raw.execute("DROP TRIGGER "+trigger+" ON "+table)
+            for function in pg_indexes.RANK_FUNCTIONS:
+                raw.execute("DROP FUNCTION "+function+"()")
+            raw.execute("ALTER TABLE discovery_leads DROP COLUMN athena_group")
             raw.execute("UPDATE athena_native_manifest SET catalog_sha256=%s",
                         (postgres_ledger.catalog_hash(raw,self.schema),))
         with closing(ledger.connect(self.base)) as db:
             self.assertFalse(db.performance_indexes)
+            self.assertFalse(db.merit_projection)
         original=pg_indexes.install
         def fail(raw,schema):
             original(raw,schema)
@@ -49,12 +57,14 @@ class QualifiedIndexes(unittest.TestCase):
                 operational_storage.activate_indexes(self.base)
         with closing(ledger.connect(self.base)) as db:
             self.assertFalse(db.performance_indexes)
+            self.assertFalse(db.merit_projection)
             self.assertEqual([tuple(r) for r in db.execute("SELECT id,lab,number FROM trials ORDER BY id")],
                              [tuple(r) for r in before])
         self.assertEqual(operational_storage.activate_indexes(self.base)["added"],len(pg_indexes.INDEXES))
         self.assertEqual(operational_storage.activate_indexes(self.base)["added"],0)
         with closing(ledger.connect(self.base)) as db:
             self.assertTrue(db.performance_indexes)
+            self.assertTrue(db.merit_projection)
             self.assertEqual(db.contract_sha256,postgres_ledger.contract_hash())
             self.assertEqual([tuple(r) for r in db.execute("SELECT id,lab,number FROM trials ORDER BY id")],
                              [tuple(r) for r in before])
@@ -97,6 +107,7 @@ class QualifiedIndexes(unittest.TestCase):
             for _ in range(3):
                 for flag in (False,True):
                     db.performance_indexes=flag
+                    db.merit_projection=flag
                     start=time.monotonic()
                     rows=f.ranked_leads(db,128)
                     samples[flag].append((time.monotonic()-start)*1000)
@@ -110,7 +121,158 @@ class QualifiedIndexes(unittest.TestCase):
             with db:
                 db.execute("UPDATE discovery_merit SET signed_sum=10")
             db.performance_indexes=False
+            db.merit_projection=False
             expected=f.ranked_leads(db,128)
             db.performance_indexes=True
+            db.merit_projection=True
             self.assertEqual([(r["signature"],r["score"]) for r in expected],
                              [(r["signature"],r["score"]) for r in f.ranked_leads(db,128)])
+
+    def test_sparse_frontier_and_transactional_membership(self):
+        with closing(ledger.connect(self.base)) as db:
+            with db.raw.transaction():
+                db.raw.execute("""INSERT INTO research_jobs(id,revision,kind,topic,programme,title,metric,question,recipe,depth,atlas,state,finished)
+                    SELECT 'hist-'||n,'history','phase','fixture','p','t','Bs','q','recipe-'||n,0,0,'done',n
+                    FROM generate_series(1,70000) n""")
+                db.raw.execute("""INSERT INTO research_jobs(id,revision,kind,topic,programme,title,metric,question,recipe,depth,atlas)
+                    VALUES ('late-source','history','phase','fixture','p','t','Bs','q','late-source',0,0),
+                           ('unknown','history','phase','fixture','p','t','Bs','q','unknown',0,0)""")
+                db.raw.execute("""INSERT INTO discovery_merit SELECT 'group-'||n,'fixture',100,
+                    CASE WHEN n<=3 THEN 90.0 ELSE n/10.0 END,100,0,0
+                    FROM generate_series(1,100) n""")
+                db.raw.execute("""INSERT INTO discovery_merit_sources SELECT 'hist-'||n,'cond-'||n,
+                    'group-'||(1+n%100) FROM generate_series(1,70000) n""")
+                db.raw.execute("""INSERT INTO discovery_leads SELECT 'lead-'||n,'{}','fixture','[]','hist-'||n
+                    FROM generate_series(1,70000) n WHERE n%371=0""")
+                db.raw.execute("INSERT INTO discovery_leads(signature,recipe,motive,sources,parent) VALUES('late','{}','fixture','[]','late-source')")
+                db.raw.execute("INSERT INTO discovery_merit_sources VALUES('late-source','late-condition','group-1')")
+                for tab in ("discovery_leads","discovery_merit","discovery_merit_sources"):
+                    db.raw.execute("ANALYZE "+tab)
+            pg_indexes.verify_rank(db.raw)
+            self.assertEqual(tuple(db.execute("SELECT * FROM discovery_leads WHERE signature='late'").fetchone()),
+                             ('late','{}','fixture','[]','late-source'))
+            self.assertNotIn("athena_group",db.columns["discovery_leads"])
+            self.assertEqual(db.execute("SELECT athena_group FROM discovery_leads WHERE signature='late'").fetchone()[0],"group-1")
+            samples={}
+            for mode in ("portable","legacy","native"):
+                db.performance_indexes=mode!="portable"
+                db.merit_projection=mode=="native"
+                times=[]
+                for _ in range(5):
+                    start=time.monotonic()
+                    ranked=f.ranked_leads(db,64)
+                    times.append((time.monotonic()-start)*1000)
+                    values=[(r["signature"],r["score"]) for r in ranked]
+                    if mode=="portable":
+                        expected=values
+                    else:
+                        self.assertEqual(values,expected)
+                samples[mode]=round(statistics.median(times),3)
+            # Compare the former historical-member probe itself, rather
+            # than conflating it with the exact reference join.
+            old_page="""SELECT l.signature FROM discovery_merit_sources s JOIN LATERAL
+                (SELECT signature,rowid FROM discovery_leads WHERE parent=s.job OFFSET 0) l ON true
+                WHERE s.group_key=%s ORDER BY l.rowid LIMIT 64"""
+            new_page="""SELECT signature FROM discovery_leads WHERE athena_group=%s
+                AND athena_group IS NOT NULL ORDER BY rowid LIMIT 64"""
+            plan=[]
+            for sql in (old_page,new_page):
+                expected_page=db.raw.execute(sql,("group-1",)).fetchall() if not plan else expected_page
+                self.assertEqual(db.raw.execute(sql,("group-1",)).fetchall(),expected_page)
+                measured=db.raw.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+sql,("group-1",)).fetchone()[0][0]
+                plan.append((round(measured["Execution Time"],3),measured["Plan"].get("Shared Hit Blocks",0)+measured["Plan"].get("Shared Read Blocks",0)))
+            print("Sparse group lookup (old member probes, projected pending index) ms/buffers:",plan)
+            print("Sparse 70k source / 189 pending median rank ms:",samples)
+            with db.raw.transaction():
+                db.raw.execute("UPDATE discovery_merit_sources SET group_key='group-2' WHERE job='late-source'")
+                self.assertEqual(db.raw.execute("SELECT athena_group FROM discovery_leads WHERE signature='late'").fetchone()[0],"group-2")
+                db.raw.execute("UPDATE discovery_leads SET parent='unknown' WHERE signature='late'")
+                self.assertIsNone(db.raw.execute("SELECT athena_group FROM discovery_leads WHERE signature='late'").fetchone()[0])
+                db.raw.execute("UPDATE discovery_leads SET parent='late-source' WHERE signature='late'")
+                db.raw.execute("DELETE FROM discovery_merit_sources WHERE job='late-source'")
+                self.assertIsNone(db.raw.execute("SELECT athena_group FROM discovery_leads WHERE signature='late'").fetchone()[0])
+            with self.assertRaisesRegex(RuntimeError,"abort"):
+                with db.raw.transaction():
+                    db.raw.execute("INSERT INTO discovery_merit_sources VALUES('late-source','late-condition','group-1')")
+                    raise RuntimeError("abort")
+            pg_indexes.verify_rank(db.raw)
+            self.assertIsNone(db.raw.execute("SELECT athena_group FROM discovery_leads WHERE signature='late'").fetchone()[0])
+
+    def test_projection_concurrent_arrivals_and_portable_roundtrip(self):
+        with closing(ledger.connect(self.base)) as db:
+            with db.raw.transaction():
+                db.raw.execute("""INSERT INTO research_jobs(id,revision,kind,topic,programme,title,metric,question,recipe,depth,atlas)
+                    VALUES ('simultaneous','history','phase','fixture','p','t','Bs','q','simultaneous',0,0)""")
+        # Both transactions start without seeing the other. SSI must abort
+        # an incompatible concurrent arrival, or leave the correct mapping.
+        import psycopg
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        barrier=Barrier(2)
+        statements=("INSERT INTO discovery_leads(signature,recipe,motive,sources,parent) VALUES('concurrent','{}','fixture','[]','simultaneous')",
+                    "INSERT INTO discovery_merit_sources VALUES('simultaneous','unique-condition','some-group')")
+        def arrival(statement):
+            with psycopg.connect(self.dsn,autocommit=True) as raw:
+                raw.execute("SET search_path TO "+self.schema+",pg_catalog")
+                try:
+                    with raw.transaction():
+                        raw.execute("SET TRANSACTION ISOLATION LEVEL SERIALIZABLE")
+                        # Establish both snapshots before either write.
+                        raw.execute("SELECT count(*) FROM discovery_leads")
+                        barrier.wait(timeout=10)
+                        raw.execute(statement)
+                    return True
+                except psycopg.errors.SerializationFailure:
+                    return False
+                except psycopg.errors.DeadlockDetected:
+                    return False
+        with ThreadPoolExecutor(2) as pool:
+            success=list(pool.map(arrival,statements))
+        with closing(ledger.connect(self.base)) as db:
+            for statement,ok in zip(statements,success):
+                if not ok:
+                    db.raw.execute(statement)
+            pg_indexes.verify_rank(db.raw)
+            self.assertEqual(db.raw.execute("SELECT athena_group FROM discovery_leads WHERE signature='concurrent'").fetchone()[0],"some-group")
+            # Exercise the actual native batch path and canonical export.
+            target=self.base/"export.db"
+            operational_storage.export_sqlite(db,target)
+            with closing(sqlite3.connect(target)) as copy:
+                self.assertEqual(copy.execute("SELECT * FROM discovery_leads WHERE signature='concurrent'").fetchone(),
+                                 tuple(db.execute("SELECT * FROM discovery_leads WHERE signature='concurrent'").fetchone()))
+                self.assertEqual(copy.execute("SELECT count(*) FROM discovery_questions").fetchone()[0],
+                                 db.execute("SELECT count(*) FROM discovery_questions").fetchone()[0])
+
+            with db:
+                db.execute("DELETE FROM discovery_leads WHERE signature='concurrent'")
+            ledger.control(db,{"mode":"running"})
+            ledger.control(db,{"slots":64,"seconds":60})
+            # Benchmark the same 64 grammar recipes under rolled-back
+            # transactions, then qualify six complete native queue waves.
+            recipes=[f.systematic(i)[0] for i in range(64)]
+            timings=[]
+            for batch in (False,True):
+                began=time.monotonic()
+                with self.assertRaisesRegex(RuntimeError,"rollback benchmark"):
+                    with db:
+                        db.execute("BEGIN IMMEDIATE")
+                        if batch:
+                            f._grammar_batch(db,recipes)
+                        else:
+                            for recipe in recipes:
+                                f._add(db,recipe,"Independent grammar exploration",[])
+                        raise RuntimeError("rollback benchmark")
+                timings.append(round((time.monotonic()-began)*1000,3))
+            print("64 grammar recipe native transaction ms (scalar, batched):",timings)
+            seen=set()
+            for _ in range(6):
+                f.refill(db,64,{},history=False,target_hint=256)
+                jobs=q.claim(db,64,{})
+                self.assertEqual(len(jobs),64)
+                for job in jobs:
+                    self.assertNotIn(job["id"],seen)
+                    seen.add(job["id"])
+                # Disposable admission-only fixture, not scientific evidence.
+                with db:
+                    db.execute("UPDATE research_jobs SET state='done',finished=? WHERE state='running'",(time.time(),))
+            self.assertEqual(len(seen),384)

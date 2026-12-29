@@ -259,6 +259,7 @@ def migrate(path,dsn,schema):
             EXCEPTION WHEN invalid_text_representation THEN RETURN false; END $$""")
         from . import pg_indexes
         pg_indexes.install(db,schema)
+        pg_indexes.install_rank(db,schema)
         db.execute("INSERT INTO athena_native_manifest(source_sha256,manifest,contract_sha256,catalog_sha256) VALUES(%s,%s,%s,%s)",(before,json.dumps(manifest,sort_keys=True),contract_hash(),catalog_hash(db,schema)))
         # Imported tables have no planner statistics until autovacuum runs.
         # Analyze only the new isolated schema, never another database owner.
@@ -295,6 +296,7 @@ class Cursor:
         existing=set()
         for i,n in enumerate(names):
             if n=="rowid" and (not explicit or n in existing): continue
+            if n=="athena_group" and (not re.search(r"\bATHENA_GROUP\b",projection) or n in existing): continue
             self.indices.append(i)
             existing.add(n)
         self.names=[names[i] for i in self.indices]
@@ -401,14 +403,15 @@ class Session:
                 JOIN pg_attribute a ON a.attrelid=c.oid AND a.attnum=k.att
                 WHERE i.indisprimary AND n.nspname=%s GROUP BY c.relname""",(schema,))}
             self.columns={r[0]:tuple(r[1]) for r in self.raw.execute("""SELECT table_name,array_agg(column_name::text ORDER BY ordinal_position)
-                  FROM information_schema.columns WHERE table_schema=%s AND column_name<>'rowid' GROUP BY table_name""",(schema,))}
+                  FROM information_schema.columns WHERE table_schema=%s AND column_name<>'rowid' AND NOT (table_name='discovery_leads' AND column_name='athena_group') GROUP BY table_name""",(schema,))}
             manifests=self.raw.execute("SELECT source_sha256,contract_sha256,catalog_sha256,authority_id FROM athena_native_manifest").fetchall()
             if len(manifests)!=1:
                 self.close();raise ValueError("Missing qualified native migration manifest")
             self.source_sha256,self.contract_sha256,self.catalog_sha256,self.authority_id=manifests[0]
             try:
                 self.verify_contract()
-                from .pg_indexes import INDEXES
+                from .pg_indexes import INDEXES, rank_presence
+                self.merit_projection=rank_presence(self.raw,schema)
                 self.performance_indexes=self.raw.execute("""SELECT count(*) FROM pg_catalog.pg_indexes
                      WHERE schemaname=%s AND indexname=ANY(%s)""",
                      (schema,[item[0] for item in INDEXES])).fetchone()[0]==len(INDEXES)

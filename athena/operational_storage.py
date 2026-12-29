@@ -142,7 +142,8 @@ def activate_indexes(base):
                 db.raw.execute("SET LOCAL synchronous_commit=on")
                 db.raw.execute("SET LOCAL statement_timeout='120s'")
                 added=pg_indexes.install(db.raw,db.schema)
-                if added:
+                rank_added=pg_indexes.install_rank(db.raw,db.schema)
+                if added or rank_added:
                     catalog=postgres_ledger.catalog_hash(db.raw,db.schema)
                     changed=db.raw.execute("""UPDATE athena_native_manifest SET catalog_sha256=%s
                         WHERE contract_sha256=%s AND catalog_sha256=%s AND authority_id=%s AND source_sha256=%s""",
@@ -151,7 +152,8 @@ def activate_indexes(base):
                         raise ValueError("Native catalog changed during index activation")
                     for table in dict.fromkeys(item[1] for item in pg_indexes.INDEXES if item[0] in added):
                         db.raw.execute("ANALYZE "+postgres_ledger.schema_name(db.schema)+"."+postgres_ledger.quote(table))
-            return dict(backend="postgresql",indexes=len(pg_indexes.INDEXES),added=len(added))
+            return dict(backend="postgresql",indexes=len(pg_indexes.INDEXES)+1,added=len(added),
+                        merit_projection=True,merit_projection_added=rank_added)
 
 
 def finish_migration(base,source,cfg):

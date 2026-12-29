@@ -756,9 +756,11 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                             and shutil.disk_usage(base).free>=512<<20):
                         publication=publisher.submit(pages.refresh,base)
                 comparisons.publication_active=publication is not None and not publication.done()
-                if (continuous and not full and shutil.disk_usage(base).free>=512<<20):
-                    comparisons.history_tick(reservoir,mode,running,config["slots"],len(window.pending)+len(window.analysis))
                 journal_ready=not journal_writes or result_journal.admission_ready(base)
+                if (continuous and not full and shutil.disk_usage(base).free>=512<<20):
+                    if mode=="running" and not stopping() and journal_ready:
+                        observed("Discovery reservoir",comparisons.reservoir_tick,db,running,config["slots"])
+                    comparisons.history_tick(reservoir,mode,running,config["slots"],len(window.pending)+len(window.analysis))
                 if mode=="running" and not journal_ready:
                     comparisons.hold="Result journal disk reserve: waiting for free space"
                 # Known-aborted native projection gets a short exclusive turn

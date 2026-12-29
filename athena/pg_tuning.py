@@ -94,8 +94,8 @@ def _tables(raw):
 
 
 def _index_activity(raw):
-    from .pg_indexes import INDEXES
-    names=[item[0] for item in INDEXES]
+    from .pg_indexes import INDEXES,RANK_INDEX
+    names=[item[0] for item in INDEXES]+[RANK_INDEX]
     fields=("idx_scan","idx_tup_read","idx_tup_fetch","idx_blks_read","idx_blks_hit")
     rows=raw.execute("""SELECT s.indexrelname,s.idx_scan,s.idx_tup_read,s.idx_tup_fetch,
         i.idx_blks_read,i.idx_blks_hit FROM pg_catalog.pg_stat_user_indexes s
