@@ -101,6 +101,7 @@ class ReceiptStorage(unittest.TestCase):
                 order.append("activate")
                 return {"backend":"postgresql","receipt_objects":True}
             app={"drain":lambda *a:order.append("drain"),
+                 "run_doctor":lambda argv,root:subprocess.run(argv,cwd=root,check=True,timeout=600),
                  "selected_address":lambda *a:"127.0.0.1"}
             with (patch.object(cli,"cli",return_value=args),patch.object(cli.workspace,"home",return_value=base),
                   patch.object(cli.workspace,"guard",side_effect=lambda *a:order.append("guard")),

@@ -124,13 +124,27 @@ def has_receipt_objects(db):
     return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='receipt_objects'").fetchone() is not None
 
 
-def verify_receipt_objects(db,*,allow_pending=False):
+def verify_receipt_record(key,checksum,raw):
+    """Exact canonical verification shared by full and content-proof scans."""
+    from . import result_journal as journal
+    try:
+        if not isinstance(raw,str) or not 0<len(raw)<=journal.MAX_RECORD:
+            raise ValueError("Invalid direct receipt size")
+        encoded=raw.encode("ascii")
+        record=journal.decode_record(encoded,key)
+        if (record["sha256"]!=checksum
+                or journal.task_key(record["body"].get("kind","trial"),record["body"]["job"])!=key):
+            raise ValueError("Direct receipt differs from durable identity")
+    except (journal.JournalError,ValueError,TypeError,UnicodeError,KeyError,OverflowError,RecursionError,AttributeError) as exc:
+        raise ValueError("Direct receipt integrity or acknowledgement differs") from exc
+
+
+def verify_receipt_objects(db,*,allow_pending=False,progress=None):
     """Verify canonical direct receipts in a bounded stream.
 
     File-backed duplicates may exist after ambiguous commits and fallback;
     check both representations but count each unique evidence key once.
     """
-    from . import result_journal as journal
     if not has_receipt_objects(db):
         return 0
     count=0
@@ -143,17 +157,11 @@ def verify_receipt_objects(db,*,allow_pending=False):
         for key,checksum,raw,ack,duplicate in scan("""SELECT r.key,r.sha256,r.record,p.sha256,e.key
                  FROM receipt_objects r LEFT JOIN projected_receipts p ON p.key=r.key
                  LEFT JOIN evidence_objects e ON e.key=r.key"""):
-            try:
-                if not isinstance(raw,str) or not 0<len(raw)<=journal.MAX_RECORD:
-                    raise ValueError("Invalid direct receipt size")
-                encoded=raw.encode("ascii")
-                record=journal.decode_record(encoded,key)
-                if (record["sha256"]!=checksum
-                        or journal.task_key(record["body"].get("kind","trial"),record["body"]["job"])!=key
-                        or (ack!=checksum and (ack is not None or not allow_pending))):
-                    raise ValueError("Direct receipt differs from durable identity")
-            except (journal.JournalError,ValueError,TypeError,UnicodeError,KeyError,OverflowError,RecursionError,AttributeError) as exc:
-                raise ValueError("Direct receipt integrity or acknowledgement differs") from exc
+            verify_receipt_record(key,checksum,raw)
+            if ack!=checksum and (ack is not None or not allow_pending):
+                raise ValueError("Direct receipt integrity or acknowledgement differs")
+            if progress is not None:
+                progress()
             if duplicate is None:
                 count+=1
     finally:

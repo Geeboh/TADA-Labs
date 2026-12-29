@@ -120,3 +120,5 @@ complexity. It must not become an unqualified approval/claim authority,
 dual writer, or replacement for the canonical evidence. No external engine
 is installed or selected by this change. PostgreSQL cluster-wide tuning
 also requires a separate measured host qualification.
+
+Release qualification also uses [corpus-scale evidence verification](ATHENA-DOCTOR-VERIFICATION.md).

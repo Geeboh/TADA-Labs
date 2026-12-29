@@ -208,7 +208,8 @@ class EnvironmentLifecycle(unittest.TestCase):
                 events.append(name)
                 if name=="launch":
                     self.assertNotIn("ATHENA_POSTGRES_DSN",kw["env"])
-            app={"drain":lambda *a:events.append("drain"),"selected_address":lambda *a:"127.0.0.1"}
+            app={"drain":lambda *a:events.append("drain"),"selected_address":lambda *a:"127.0.0.1",
+                 "run_doctor":lambda command,root:subprocess.run(command,cwd=root,check=True,timeout=600)}
             def setup(*a):
                 events.append("setup")
                 return {"backend":"postgresql"}

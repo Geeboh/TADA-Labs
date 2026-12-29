@@ -7,6 +7,8 @@ import json
 import os
 from pathlib import Path
 import re
+import selectors
+import signal
 import socket
 import sqlite3
 import stat
@@ -209,14 +211,81 @@ def compatible(state, target):
         db.close()
 
 
+DOCTOR_STALL_TIMEOUT = 180
+DOCTOR_PREFIX = "ATHENA · Doctor · ".encode("utf8")
+
+
+def run_doctor(command, root, *, stall_timeout=None):
+    """Allow arbitrarily large *progressing* audits, stop stalled children.
+
+    The child emits deliberately bounded stage/progress lines on stderr.
+    Its JSON result remains on stdout; an error/timeout never becomes a
+    successful qualification. Legacy candidates retain the fixed deadline.
+    """
+    if not (Path(root)/"athena"/"doctor_verify.py").is_file():
+        subprocess.run(command,cwd=root,check=True,timeout=600)
+        return
+    timeout=DOCTOR_STALL_TIMEOUT if stall_timeout is None else stall_timeout
+    # Spawn in a separate process group to reap any hung branch-pin helpers.
+    with subprocess.Popen(command,cwd=root,stderr=subprocess.PIPE,start_new_session=True) as child:
+        try:
+            with selectors.DefaultSelector() as selector:
+                selector.register(child.stderr, selectors.EVENT_READ)
+                last=time.monotonic()
+                pending=b""
+                stage="starting"
+                while selector.get_map() or child.poll() is None:
+                    if time.monotonic()-last>timeout:
+                        raise RuntimeError(f"Evidence verification made no progress for {timeout:g}s ({stage})")
+                    for key,_ in selector.select(timeout=.2):
+                        chunk=os.read(key.fileobj.fileno(),8192)
+                        if not chunk:
+                            selector.unregister(key.fileobj)
+                            continue
+                        pending+=chunk
+                        while b"\n" in pending:
+                            line,pending=pending.split(b"\n",1)
+                            print(line.decode("utf8","replace"),file=sys.stderr,flush=True)
+                            if line.startswith(DOCTOR_PREFIX):
+                                stage=line[len(DOCTOR_PREFIX):].decode("utf8","replace")[:200]
+                                last=time.monotonic()
+                        if len(pending)>65536:
+                            # Unexpected long error lines cannot accumulate
+                            # unbounded memory or reset the progress watchdog.
+                            print(pending.decode("utf8","replace"),file=sys.stderr,flush=True)
+                            pending=b""
+                if pending:
+                    print(pending.decode("utf8","replace"),file=sys.stderr,flush=True)
+                code=child.wait()
+                if code:
+                    raise subprocess.CalledProcessError(code,command)
+        except BaseException:
+            # Also terminate helpers that inherited stderr after their parent
+            # exited. The process group belongs exclusively to this child.
+            try:
+                os.killpg(child.pid,signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            try:
+                os.killpg(child.pid,signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            child.wait()
+            raise
+
+
 def candidate_doctor(state, target, *, explicit_legacy=False):
     """Never run a legacy write-mode doctor against an active director."""
     command = [runtime_python(state,target.parent), "-B", "-S", "-m", "athena", "doctor"]
     if not (state / "director.db").is_file() and not (state/"ledger-backend.json").exists():
-        subprocess.run(command, cwd=target.parent, check=True, timeout=600)
+        run_doctor(command,target.parent)
         return
     if '"--read-only"' in (target.parent / "athena" / "__main__.py").read_text():
-        subprocess.run(command + ["--read-only"], cwd=target.parent, check=True, timeout=600)
+        run_doctor(command + ["--read-only"],target.parent)
         return
     if not explicit_legacy:
         raise ValueError("Candidate lacks read-only doctor. An explicit offline rollback or revision pin is required.")
@@ -228,7 +297,7 @@ def candidate_doctor(state, target, *, explicit_legacy=False):
             fcntl.flock(director, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise ValueError("Stop the dashboard and any independent director before legacy validation.") from exc
-        subprocess.run(command, cwd=target.parent, check=True, timeout=600)
+        run_doctor(command,target.parent)
 
 
 def selected_address(version, mode):
