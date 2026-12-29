@@ -100,6 +100,7 @@ class ManualLifecycleTests(unittest.TestCase):
             "launch": self.fixture_launch, "STARTUP_STOP_TIMEOUT": .3,
             "git": self.git, "check": Mock(), "qualify_stage": self.qualification,
             "runtime_python": lambda *a,**k:sys.executable,
+            "run_doctor": lambda command,root: subprocess.run(command,cwd=root,check=True,timeout=600),
         }))
         self.real_popen = subprocess.Popen
         self.enterContext(patch.object(subprocess, "run", side_effect=self.command))

@@ -37,6 +37,8 @@ def cli():
     subs.add_parser("rules", help="show the mathematical rules supported by current experiments").add_argument(
         "--replay", type=int, metavar="GENERATION", help="repeat a relationship lab search and its checks")
     subs.choices["doctor"].add_argument("--read-only", action="store_true", help=argparse.SUPPRESS)
+    subs.choices["doctor"].add_argument("--full", action="store_true",
+        help="revalidate all canonical evidence without reusing content proofs")
     site.add_argument("--publish", action="store_true", help="refresh the public edition now")
     methods = subs.add_parser("methods", help="inspect the autonomous methods laboratory")
     methods.add_argument("--develop", action="store_true", help="queue one early generation, without waiting for exhaustion")
@@ -299,15 +301,17 @@ def main():
                 preference=base/"dashboard.network"
                 mode=preference.read_text().strip() if preference.is_file() else "local"
                 app["drain"](base,app["selected_address"](workspace.ROOT,mode))
-                subprocess.run([sys.executable,"-B","-S","-m","athena","doctor","--read-only"],
-                               cwd=workspace.ROOT,check=True,timeout=600)
+                app["run_doctor"]([sys.executable,"-B","-S","-m","athena","doctor","--read-only"],
+                                  workspace.ROOT)
             if args.action=="receipts":
                 show(operational_storage.activate_receipts(base))
             elif args.action=="indexes":
                 show(operational_storage.activate_indexes(base,status_projection=not args.without_status_projection))
             else:
                 show(managed_storage.setup(base,os.environ.get("ATHENA_POSTGRES_DSN")))
-            subprocess.run([sys.executable,"-B","-S","-m","athena","doctor","--read-only"],cwd=workspace.ROOT,check=True,timeout=600)
+            if cfg.get("phase","active")!="active":
+                app=runpy.run_path(str(workspace.ROOT/"athena-install"))
+            app["run_doctor"]([sys.executable,"-B","-S","-m","athena","doctor","--read-only"],workspace.ROOT)
             if args.start:
                 subprocess.run([sys.executable,str(workspace.ROOT/"athena-install"),"launch"],cwd=workspace.ROOT,check=True,timeout=180,
                                env={k:v for k,v in os.environ.items() if k!="ATHENA_POSTGRES_DSN"})
@@ -341,8 +345,10 @@ def main():
         from . import intelligence
         show(intelligence.dashboard(base))
         return
-    if cmd == "doctor" and args.read_only:
-        connection = ledger.connect(base,read_only=True)
+    if cmd == "doctor" and (args.read_only or (base / "ledger-backend.json").exists() or (base / "ledger-backend.json").is_symlink()):
+        from . import doctor_verify
+        doctor_verify.report("Opening read-only authority snapshot")
+        connection = ledger.connect(base,read_only=True,statement_timeout=120)
         connection.execute("BEGIN")
     elif cmd in ("status", "history", "rules", "brief", "configure", "review-queue", "pause", "resume", "stop") and ((base / "director.db").is_file() or ((base / "ledger-backend.json").exists() or (base / "ledger-backend.json").is_symlink())):
         connection = ledger.connect(base,read_only=cmd=="status",timeout=.25 if cmd=="status" else 15,
@@ -392,6 +398,8 @@ def main():
             db.execute("BEGIN")
             show(rules.report(db, base) if args.replay is None else relationship_lab.replay(db, args.replay))
         elif cmd == "doctor":
+            from . import doctor_verify
+            doctor_verify.report("Checking GitGuard, engine and ledger contract")
             workspace.guard(workspace.ROOT)
             if cfg["engine"] != research.engine():
                 raise ValueError("engine revision changed")
@@ -399,7 +407,6 @@ def main():
             elif db.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
                 raise ValueError("ledger corruption")
             # Additive tables may not yet exist on a pre-methods ledger.
-            # Absence is safe only if no corresponding work was ever recorded.
             tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if "method_rounds" in tables:
                 frontier.check_runtime(db)
@@ -408,24 +415,15 @@ def main():
             if "field_labs" not in tables and db.execute("SELECT 1 FROM labs WHERE lab GLOB 'FIELD-*'").fetchone():
                 raise ValueError("missing field runtime evidence")
             exchange.check_runtime(db)
+            doctor_verify.report("Checking laboratory branch pins")
             for lab, revision in db.execute("SELECT lab,revision FROM labs WHERE revision!=''"):
                 if workspace.check_tree(base / "trees" / lab, lab) != revision:
                     raise ValueError(f"{lab} revision changed")
-            # Verify every stored trial without depending on newly added
-            # review/metadata tables. The digest and identity checks match records().
-            evidence = 0
-            scan=getattr(db,"stream",db.execute)
-            for row in scan("SELECT id,lab,number,result,digest FROM trials WHERE state='done'"):
-                result = json.loads(row["result"])
-                if research.digest(result) != row["digest"] or (result["lab"], result["case"]) != (row["lab"], row["number"]):
-                    raise ValueError(f"invalid evidence for {row['id']}")
-                evidence += 1
-            from . import backend
-            # Direct records survive restart independently of journal files.
-            # A running read-only doctor may observe an inbox row before its
-            # projection, but every record must still match its canonical hash.
-            backend.verify_receipt_objects(db,allow_pending=True)
+                doctor_verify.report(f"Verified branch pin: {lab}")
+            evidence,receipts,reused = doctor_verify.verify(base,db,
+                full=getattr(args,"full",False),cached=getattr(db,"read_only",False))
             show({"gitGuard": True, "engine": cfg["engine"], "evidence": evidence,
+                  "direct_receipts": receipts, "unchanged_proofs": reused,
                   "active": workspace.active(base), "store": str(base)})
         elif cmd == "flag":
             ledger.control(db, {"topic": args.topic, "level": args.level})
