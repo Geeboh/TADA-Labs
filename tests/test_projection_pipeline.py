@@ -70,6 +70,47 @@ class Pipeline(unittest.TestCase):
                    ({"id":6},SimpleNamespace(record=b"native",learning_keys=None)),item(7,"f")]
         self.assertEqual([job["id"] for job,_ in projection.independent_tail(first,remaining)],[2,5])
 
+    def test_four_lane_turns_do_not_bypass_truncated_predecessors(self):
+        self.add(64,6)
+        for job,entry in self.window.batch(64):
+            self.window.defer(job)
+            entry.record=b"native"
+            entry.learning_keys=frozenset({job["id"]})
+        self.service.analysis_lanes=4
+        self.service.slow_limit["analysis"]=8
+        self.service.slow_limit["analysis-1"]=4
+        items=list(self.window.analysis.values())
+        # Item 8 cannot run alongside the head; item 15 must not overtake 8.
+        items[8][1].learning_keys=frozenset({"0","shared"})
+        items[15][1].learning_keys=frozenset({"shared"})
+        pool=ManualPool()
+        self.service.poll(pool,pool)
+        self.assertEqual(set(self.service.tasks),set(projection.ANALYSIS_LANES))
+        assigned=[job["id"] for _,batch,_ in self.service.tasks.values() for job,_ in batch]
+        self.assertEqual(len(assigned),len(set(assigned)))
+        self.assertNotIn("8",assigned)
+        self.assertNotIn("15",assigned)
+        self.assertEqual(len(self.service.tasks["analysis-1"][1]),4)
+        for name,(future,_,_) in self.service.tasks.items():
+            if name!="analysis":
+                future.set_result(set())
+        self.service.poll(pool,pool)
+        self.assertEqual(set(self.service.tasks),{"analysis"})
+        supervisor=adaptive.Supervisor(self.base)
+        comparison=dispatch.Research(self.base,"active")
+        self.service.analysis_lanes=2
+        self.window.split_budget=True
+        with patch.object(adaptive,"_capture",return_value={}):
+            for _ in range(4):
+                supervisor.next=0
+                supervisor.tick(pool,self.service,64,comparison)
+            self.assertEqual(self.service.analysis_lanes,4)
+            self.service.conflicts["analysis"]=1
+            supervisor.next=0
+            supervisor.tick(pool,self.service,64,comparison)
+            self.assertEqual(self.service.analysis_lanes,3)
+            self.assertLessEqual(self.window.soft_limit,192)
+
     def test_proactive_reservoir_at_full_slots_and_rate_decay(self):
         r=dispatch.Research(self.base,"fixture")
         r.tuning={"projection_per_min":1200}

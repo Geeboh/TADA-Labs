@@ -7,9 +7,10 @@ import time
 import threading
 
 ANALYSIS_MAX=16
+ANALYSIS_LANES=("analysis","analysis-1","analysis-2","analysis-3")
 
 def is_analysis(name):
-    return name in ("analysis","analysis-1")
+    return name in ANALYSIS_LANES
 
 def independent_tail(first,remaining):
     """Select a disjoint second lane without passing any conflicting predecessor."""
@@ -119,10 +120,21 @@ class Native:
             db.close()
         self.sessions.clear()
 
-    def connect(self):
+    def connect(self,*,analytical=False):
         began=time.monotonic()
         db=ledger.connect(self.base,timeout=1)
         db.admission_seconds=1
+        if analytical:
+            from . import memory_research, pg_tuning
+            try:
+                pg_tuning.tune_analysis_session(db.raw,memory_research.memory_headroom(),
+                    managed_local=pg_tuning.managed_local_connection(self.base,db.raw))
+            except db.driver.Error as exc:
+                db.close()
+                db._sql_error(exc)
+            except BaseException:
+                db.close()
+                raise
         instrument.emit("Projection connection setup",time.monotonic()-began)
         return db
 
@@ -137,13 +149,13 @@ class Native:
     def work(self,batch,defer):
         entries=[entry for _,entry in batch]
         if not self.reuse:
-            with closing(self.connect()) as db:
+            with closing(self.connect(analytical=not defer)) as db:
                 return result_journal.project_many(self.journal,db,entries,self.engine,defer_analysis=defer)
         key=threading.get_ident()
         db=self.sessions.get(key)
         try:
             if db is None:
-                db=self.sessions[key]=self.connect()
+                db=self.sessions[key]=self.connect(analytical=not defer)
             else:
                 instrument.stage("verify session")
                 self.verify_session(db)
@@ -181,7 +193,7 @@ class Native:
                 budget.observe(now-began,0)
                 self.retry[name]=now+.1
                 if is_analysis(name):
-                    self.analysis_cooldown=now+10
+                    self.analysis_cooldown=now+min(10,2+2*min(4,self.conflicts[name]))
                 if name.startswith("study"):
                     self.cooling.update({execution.identity(job):self.retry[name] for job,_ in batch})
                 if now>=self.last_fault.get(name,0):
@@ -243,14 +255,7 @@ class Native:
                 width=(len(studies)+count-1)//count
                 for i,name in enumerate(names[:count]):
                     groups[name]=studies[i*width:(i+1)*width]
-        # A homogeneous, verified-disjoint native tail may share the head's
-        # turn. No new analysis turn starts until both prior futures resolve.
-        if self.window.analysis and not any(is_analysis(k) for k in self.tasks):
-            groups["analysis"]=sorted(self.window.analysis.values(),key=lambda item:item[1].finished)
-        scheduled=list(groups.items())
-        for name,items in scheduled:
-            if name in self.tasks or now<self.retry.get(name,0):
-                continue
+        def bounded(name,items):
             budget=self.budgets.setdefault(name,meta.ProjectionBudget())
             size=min(budget.select(len(items)),self.slow_limit.get(name,32),ANALYSIS_MAX if is_analysis(name) else 32)
             batch=[]
@@ -261,13 +266,36 @@ class Native:
                     break
                 batch.append(item)
                 payload+=amount
-            if name=="analysis" and self.analysis_lanes>1 and now>=self.analysis_cooldown:
-                tail=independent_tail(batch,items[len(batch):])
-                if len(tail)>=4:
-                    scheduled.append(("analysis-1",tail))
-            pool=analysis if is_analysis(name) else primary
+            return batch
+
+        def submit(name,batch,pool):
             trace=self.traces[name]=BatchTrace(time.monotonic())
             self.tasks[name]=(pool.submit(_traced,trace,self.work,batch,not is_analysis(name)),batch,trace.started)
+
+        for name,items in groups.items():
+            if name not in self.tasks and now>=self.retry.get(name,0):
+                submit(name,bounded(name,items),primary)
+        # Complete each turn before admitting another. Every later lane is
+        # disjoint from ALL actual submitted batches and skipped predecessors.
+        # Unknown or fallback records may only travel in the ordered head.
+        if (self.window.analysis and not any(is_analysis(k) for k in self.tasks)
+                and now>=self.retry.get("analysis",0)):
+            remaining=sorted(self.window.analysis.values(),key=lambda item:item[1].finished)
+            chosen=bounded("analysis",remaining)
+            submit("analysis",chosen,analysis)
+            remaining=remaining[len(chosen):]
+            if now>=self.analysis_cooldown:
+                for name in ANALYSIS_LANES[1:self.analysis_lanes]:
+                    if now<self.retry.get(name,0):
+                        continue
+                    tail=independent_tail(chosen,remaining)
+                    if len(tail)<4:
+                        break
+                    batch=bounded(name,tail)
+                    submit(name,batch,analysis)
+                    chosen=chosen+batch
+                    identities={execution.identity(job) for job,_ in batch}
+                    remaining=[item for item in remaining if execution.identity(item[0]) not in identities]
         self.window.inflight=tuple(item for name,(_,batch,_) in self.tasks.items()
                                    if not is_analysis(name) for item in batch)
 

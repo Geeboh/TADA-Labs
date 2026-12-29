@@ -94,8 +94,8 @@ def _tables(raw):
 
 
 def _index_activity(raw):
-    from .pg_indexes import INDEXES,RANK_INDEX
-    names=[item[0] for item in INDEXES]+[RANK_INDEX]
+    from .pg_indexes import INDEXES,RANK_INDEX,SCORE_INDEX
+    names=[item[0] for item in INDEXES]+[RANK_INDEX,SCORE_INDEX]
     fields=("idx_scan","idx_tup_read","idx_tup_fetch","idx_blks_read","idx_blks_hit")
     rows=raw.execute("""SELECT s.indexrelname,s.idx_scan,s.idx_tup_read,s.idx_tup_fetch,
         i.idx_blks_read,i.idx_blks_hit FROM pg_catalog.pg_stat_user_indexes s
@@ -130,3 +130,64 @@ def sample(raw):
             # Never export error messages which can contain connection data.
             result[section+"_unavailable"]=True
     return result
+
+
+def session_profile(settings, headroom, *, local, analytical):
+    """Bound only ATHENA's analytical session; never infer remote server RAM.
+
+    The allowance covers four concurrent scientific sessions, each with room
+    for multiple hash/sort operations. Do not raise an operator's larger value
+    or apply a memory increase when headroom/location is unknown.
+    """
+    current=settings.get("work_mem")
+    if (not analytical or not local or type(headroom) is not int or headroom<2<<30
+            or type(current) is not int or not 0<current<8192):
+        return {}
+    target=min(8192,headroom//(256*1024))
+    return {"work_mem":target} if target>current else {}
+
+
+def tune_analysis_session(raw, headroom, *, managed_local=False):
+    """Private connection setting only; no commit/durability or cluster changes."""
+    row=raw.execute("""SELECT setting::int,inet_server_addr() IS NULL,
+        COALESCE(inet_server_addr() IN ('127.0.0.1'::inet,'::1'::inet),false)
+        FROM pg_settings WHERE name='work_mem' AND unit='kB'""").fetchone()
+    if row is None:
+        return {}
+    profile=session_profile({"work_mem":row[0]},headroom,local=row[1] or (managed_local and row[2]),analytical=True)
+    if profile:
+        raw.execute("SELECT set_config('work_mem',%s,false)",(str(profile["work_mem"])+"kB",))
+    return profile
+
+
+def recommendations(sample, host):
+    """Advisory instance experiments; no global mutation and no guessed budget."""
+    settings=sample.get("settings",{})
+    out={}
+    if settings.get("track_io_timing") is False:
+        out["measure_io_timing"]=True
+    if settings.get("track_wal_io_timing") is False:
+        out["measure_wal_io_timing"]=True
+    # Cluster counters alone cannot assign the checkpoint load to ATHENA.
+    # Require a comparable reset epoch and disk/memory qualification before
+    # selecting actual server settings, rather than tuning from one snapshot.
+    if settings.get("max_wal_size",0)<2048 and "max_wal_size" in settings:
+        out["qualify_wal_headroom"]=True
+    if settings.get("shared_buffers",0)<32768 and "shared_buffers" in settings:
+        out["qualify_buffer_cache"]=True
+    if host.get("memory_headroom_bytes",0)>=2<<30:
+        out["qualify_analytical_work_mem"]=True
+    return out
+
+
+def managed_local_connection(base, raw):
+    """Recognize ATHENA's existing local provision, without creating credentials."""
+    from . import managed_storage
+    try:
+        info=raw.info
+        if info.host!="127.0.0.1" or info.port!=5432 or info.user!=info.dbname:
+            return False
+        config=managed_storage.local_config(base,create=False)
+        return info.user==config["name"]
+    except (OSError,ValueError,KeyError,AttributeError,TypeError,RecursionError):
+        return False

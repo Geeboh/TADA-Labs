@@ -119,7 +119,7 @@ _CATALOG_STATEMENTS=(
 )
 
 
-def catalog_hash(db,schema):
+def catalog_hash(db,schema,*,expected_manifest=None):
     """Fingerprint live structural safeguards, not mutable sequence values."""
     statements=_CATALOG_STATEMENTS
     # Client-side binding uses psycopg's quoting, including on a migration
@@ -127,9 +127,18 @@ def catalog_hash(db,schema):
     # in one round trip; preserve the exact existing fingerprint byte format.
     from psycopg import ClientCursor
     with ClientCursor(db) as cursor:
-        cursor.execute(";".join(statements),(schema,)*len(statements))
+        if expected_manifest is not None:
+            statements=("SELECT source_sha256,contract_sha256,catalog_sha256,authority_id, "
+                        "current_setting('fsync'),current_setting('full_page_writes'),current_setting('synchronous_commit') "
+                        "FROM athena_native_manifest",*statements)
+        cursor.execute(";".join(statements),(schema,)*len(_CATALOG_STATEMENTS))
+        if expected_manifest is not None:
+            if cursor.fetchall()!=[expected_manifest]:
+                raise ValueError("Native writer authority or durability changed")
+            if not cursor.nextset():
+                raise ValueError("Incomplete native catalog verification")
         rows=[]
-        for index in range(len(statements)):
+        for index in range(len(_CATALOG_STATEMENTS)):
             if index and not cursor.nextset():
                 raise ValueError("Incomplete native catalog verification")
             rows.append(cursor.fetchall())
@@ -260,6 +269,7 @@ def migrate(path,dsn,schema):
         from . import pg_indexes
         pg_indexes.install(db,schema)
         pg_indexes.install_rank(db,schema)
+        pg_indexes.install_score(db,schema)
         db.execute("INSERT INTO athena_native_manifest(source_sha256,manifest,contract_sha256,catalog_sha256) VALUES(%s,%s,%s,%s)",(before,json.dumps(manifest,sort_keys=True),contract_hash(),catalog_hash(db,schema)))
         # Imported tables have no planner statistics until autovacuum runs.
         # Analyze only the new isolated schema, never another database owner.
@@ -410,11 +420,12 @@ class Session:
             self.source_sha256,self.contract_sha256,self.catalog_sha256,self.authority_id=manifests[0]
             try:
                 self.verify_contract()
-                from .pg_indexes import INDEXES, rank_presence
+                from .pg_indexes import BASE_INDEXES, INDEXES, SCORE_INDEX, rank_presence
                 self.merit_projection=rank_presence(self.raw,schema)
-                self.performance_indexes=self.raw.execute("""SELECT count(*) FROM pg_catalog.pg_indexes
-                     WHERE schemaname=%s AND indexname=ANY(%s)""",
-                     (schema,[item[0] for item in INDEXES])).fetchone()[0]==len(INDEXES)
+                indexes={row[0] for row in self.raw.execute("""SELECT indexname FROM pg_catalog.pg_indexes
+                     WHERE schemaname=%s AND indexname=ANY(%s)""",(schema,[item[0] for item in INDEXES]+[SCORE_INDEX]))}
+                self.performance_indexes=all(item[0] in indexes for item in BASE_INDEXES)
+                self.throughput_indexes=all(item[0] in indexes for item in INDEXES) and SCORE_INDEX in indexes
             except BaseException:
                 self.close()
                 raise
@@ -485,7 +496,7 @@ class Session:
         if not self.raw.execute("SELECT pg_try_advisory_lock(hashtextextended(%s,1))",(self.schema,)).fetchone()[0]:
             raise RuntimeError("Another PostgreSQL director owns this schema")
 
-    def verify_contract(self):
+    def verify_contract(self,*,expected_manifest=None):
         legacy=self.contract_sha256==contract_hash(legacy=True)
         if not legacy and self.contract_sha256!=contract_hash():
             raise ValueError("Native ledger schema contract differs from this runtime")
@@ -493,7 +504,7 @@ class Session:
         expected={name for kind,name in (legacy_schema() if legacy else canonical_schema()) if kind=="table"}
         if actual!=expected:
             raise ValueError("Native ledger table inventory differs from contract")
-        if self.catalog_sha256!=catalog_hash(self.raw,self.schema):
+        if self.catalog_sha256!=catalog_hash(self.raw,self.schema,expected_manifest=expected_manifest):
             raise ValueError("Native ledger catalog safeguards differ from migration")
         # Direct writes are available only with the verified v2 catalog.
         self.receipt_objects=not legacy
@@ -503,13 +514,8 @@ class Session:
         """Recheck all authority, durability and catalog safeguards per batch."""
         if self.in_transaction:
             raise ValueError("Native writer retained a transaction")
-        rows=self.raw.execute("""SELECT source_sha256,contract_sha256,catalog_sha256,authority_id,
-            current_setting('fsync'),current_setting('full_page_writes'),current_setting('synchronous_commit')
-            FROM athena_native_manifest""").fetchall()
         expected=(self.source_sha256,self.contract_sha256,self.catalog_sha256,self.authority_id,"on","on","on")
-        if rows!=[expected]:
-            raise ValueError("Native writer authority or durability changed")
-        return self.verify_contract()
+        return self.verify_contract(expected_manifest=expected)
 
     @property
     def in_transaction(self):

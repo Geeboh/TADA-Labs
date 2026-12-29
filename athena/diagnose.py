@@ -11,7 +11,7 @@ import time
 
 from . import backend, drain, environment, ledger, workspace
 
-_LANES = ("study", "study-1", "study-2", "study-3", "trial", "special", "review-0", "review-1", "analysis", "analysis-1", "inbox")
+_LANES = ("study", "study-1", "study-2", "study-3", "trial", "special", "review-0", "review-1", "analysis", "analysis-1", "analysis-2", "analysis-3", "inbox")
 _STAGES = (
     "executor queue", "connection", "verify session", "awaiting director",
     "Check journal segments", "Read receipt acknowledgments", "Verify journal evidence",
@@ -92,7 +92,7 @@ def _supervision(db):
     if isinstance(data.get("native_inbox"),dict):
         inbox=data["native_inbox"]
         result["native_inbox"]=_metrics(inbox,("submitted","committed","fallback","failed","batches",
-                                               "stage_seconds","pending","oldest_seconds","retrying","verification_ms","commit_ms","largest_batch","coalesce_ms","mean_batch"))
+                                               "stage_seconds","pending","oldest_seconds","retrying","verification_ms","commit_ms","largest_batch","coalesce_ms","mean_batch","mean_turn_ms"))
         result["native_inbox"]["stage"]=inbox.get("stage") if inbox.get("stage") in _STAGES else "other"
     rates=(data.get("execution") or {}).get("rates")
     if isinstance(rates,dict):
@@ -228,6 +228,8 @@ def _postgres(sample, db):
         from . import pg_tuning
         # Shared counters have a distinct scope from authority-specific waits.
         sample["postgres_performance"] = pg_tuning.sample(db.raw)
+        sample["postgres_performance"]["recommendations"]=pg_tuning.recommendations(
+            sample["postgres_performance"],sample["host"])
 
 
 def capture(base, db):

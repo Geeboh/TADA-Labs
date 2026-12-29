@@ -662,7 +662,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             analyst=enter(service("extraction"))
             knowledge=enter(service("knowledge exchange"))
             projector=enter(service("projector pool",4 if parallel else 1))
-            derivations=enter(service("scientific derivation",2 if parallel else 1))
+            derivations=enter(service("scientific derivation",len(projection_service.ANALYSIS_LANES) if parallel else 1))
             planning=enter(service("method planning"))
             reservoir=enter(service("historical learning"))
             publisher=enter(service("publisher"))
