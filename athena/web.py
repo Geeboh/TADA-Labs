@@ -181,9 +181,17 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
             db.execute("BEGIN")
             if route=="/api/history":
                 from .history import report
-                return report(db,flow_index=flow_index)
-            from . import rules
-            return rules.report(db,base)
+                data=report(db,flow_index=flow_index)
+            else:
+                from . import rules
+                return rules.report(db,base)
+        # The bounded META cache has its own age and scope. Never read this
+        # under a live ledger snapshot or on the hot status path.
+        from . import knowledge_learning
+        learned=knowledge_learning.dashboard(base)
+        data["learning"]={k:learned[k] for k in ("error","last_step","complete","counts",
+            "source","progress","departments","forecast","cycles","nominated","boundary") if k in learned}
+        return data
 
     # History and rules are independently refreshed, never on the status
     # worker; multiple open tabs cannot multiply corpus-scale scans.

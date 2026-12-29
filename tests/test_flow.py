@@ -1,6 +1,7 @@
 """Cross-lab evidence routes must not be inferred from truncated job lists."""
 from contextlib import closing
 import json
+import time
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -50,6 +51,27 @@ class FlowTests(unittest.TestCase):
             self.db.execute("UPDATE labs SET paused=1 WHERE lab='FRA-01'")
         edge = routes(self.status(active=False))[key]
         self.assertEqual((edge["held"], edge["interrupted"], edge["running"], edge["queued"]), (4, 1, 0, 0))
+
+    def test_running_claims_are_not_observed_transfer_recipients(self):
+        source = "LAB-001-00000"
+        with self.db:
+            self.db.execute("UPDATE trials SET state='done',finished=1 WHERE id=?", (source,))
+            self.db.execute("""INSERT INTO trials(id,lab,number,parent,state)
+                VALUES('FRA-01-00010','FRA-01',10,?,'running')""", (source,))
+        work_queue.seed(self.db)
+        sample=dict(time=time.time(),execution=dict(version=1,workers=[
+            dict(id="FRA-01-00010",stage="executing")]))
+        work_queue.progress(self.db,[],"",sample=sample)
+        key=("LAB-001","FRA-01")
+        edge=routes(self.status())[key]
+        self.assertEqual((edge["running"],edge["observed"]),(1,1))
+        sample["execution"]["workers"][0]["stage"]="receipt intake"
+        work_queue.progress(self.db,[],"",sample=sample)
+        self.assertEqual(routes(self.status())[key]["observed"],0)
+        sample["execution"]["workers"][0]["stage"]="executing"
+        sample["time"]-=30
+        work_queue.progress(self.db,[],"",sample=sample)
+        self.assertEqual(routes(self.status())[key]["observed"],0)
 
     def test_discovery_deduplicates_direct_and_converging_receipts_outside_preview(self):
         work_queue.seed(self.db)

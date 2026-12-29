@@ -441,6 +441,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     try:
                         running[(workers.submit(result_journal.perform_review,journal,base,job,engine) if journal_writes
                                  else workers.submit(trial_review.perform,base,job))] = job
+                        flow_events.emit(base,"start",job)
                     except Exception as exc:
                         raise dispatch.SubmissionError("Claimed META review could not start") from exc
                 return jobs
@@ -551,6 +552,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
 
         from . import projection as projection_service
         def projected(job):
+            flow_events.tally(base,"review_projected" if job.get("review_task") else "projected")
             if not job.get("review_task"):
                 flow_events.emit(base,"done",job)
                 successes["Result commit"]=time.time()
@@ -621,6 +623,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             projection.observe(time.monotonic()-began,len(batch),len(window.pending))
             for job,entry in batch:
                 window.retire(job)
+                flow_events.tally(base,"review_projected" if job.get("review_task") else "projected")
                 if not job.get("review_task"):
                     flow_events.emit(base,"done",job)
                     if not continuous and "kind" not in job and job["number"]>frontier.OFFSET:

@@ -272,9 +272,9 @@ footer{color:var(--soft);font-size:14px}
 <a class="brand" href="/"><span class="logo" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>ATHENA / TADA Labs</a>
 <nav aria-label="Research views"><a href="/athena" class="more">ATHENA Intelligence</a><a href="#history" class="more">History</a><a href="/rules" class="more">Foundational Rules</a><a href="/archive" class="more">Trial archive</a><a href="/library/index.html">Discovery library →</a></nav>
 </header>
-<h1>Research directorate</h1>
+<h1>Scientific operations centre</h1>
 <div class="row" style="margin-bottom:20px">
-<p class="sub">Track experiments, follow-up questions and results across all programmes.</p>
+<p class="sub">Monitor execution, durable evidence, scientific learning and knowledge transfer.</p>
 <span class="sync" id="sync"><i class="dot"></i><span id="refresh">Connecting…</span></span>
 </div>
 <!-- NETWORK -->
@@ -292,9 +292,9 @@ footer{color:var(--soft);font-size:14px}
 <div class="metrics">
 <div><strong id="slotsUsed">–</strong><small>Slots in use</small></div>
 <div><strong id="workers">–</strong><small>Busy workers</small></div>
-<div><strong id="queued">–</strong><small>Queued</small></div>
-<div><strong id="done">–</strong><small>Completed</small></div>
-<div><strong id="failed">–</strong><small>Failed</small></div>
+<div><strong id="queued">–</strong><small>Queued work</small></div>
+<div><strong id="done">–</strong><small>Completed trials + current-build studies</small></div>
+<div><strong id="failed">–</strong><small>Failed trials + current-build studies</small></div>
 </div>
 <div id="meter" class="track" aria-hidden="true"></div>
 <form class="settings" id="limits" aria-label="Director limits">
@@ -306,12 +306,13 @@ footer{color:var(--soft);font-size:14px}
 </section>
 <p id="feedback" role="status"></p>
 <section id="researchFlow" aria-labelledby="flowHeading">
-<div class="row"><h2 id="flowHeading">Research flow</h2><span id="flowState">Connecting…</span></div>
+<div class="row"><h2 id="flowHeading">Scientific operations</h2><span id="flowState">Connecting…</span></div>
 <div id="cycle">
 <div class="cycle-tools">
 <div role="group" aria-label="Diagram view"><button id="cycleMain" aria-pressed="true">Research cycle</button><button id="cycleRoutes" aria-pressed="false">Lab transfers</button></div>
 <div><button id="cycleFit" aria-pressed="false">Fit</button><button id="cycleMotion" aria-pressed="false">Pause motion</button><button id="cycleExpand" aria-pressed="false">Expand</button></div>
 </div>
+<div class="ops-observation" id="opsSample">Awaiting director observation</div>
 <div id="cycleViewport" tabindex="0" role="region" aria-label="Research diagram. Scroll on small screens or choose an item below."><div id="cycleScene"></div></div>
 <div id="cycleHot" role="group" aria-label="Evidence links to running jobs" hidden></div>
 <div class="cycle-readout">
@@ -319,6 +320,11 @@ footer{color:var(--soft);font-size:14px}
 <div id="cycleInfo"></div>
 </div>
 <div id="cycleNotice"></div>
+<details id="opsLearning" class="ops-learning"><summary>Scientific learning · department measurements</summary>
+<p id="opsLearningStatus">Awaiting first learning scan</p>
+<div id="opsDepartments"></div><p id="opsForecast"></p>
+<a href="/athena#meta">Open ATHENA-META learning and qualification →</a>
+</details>
 <details id="cycleLog"><summary id="cycleLogHeading">Director events</summary><div id="cycleLogRows"></div></details>
 </div>
 <details id="flowBreakdown"><summary>Lab totals and evidence links</summary>
@@ -594,7 +600,7 @@ function showLab(lab) {
     }), lab.lab+" worker settings");
   }
   const studies = lab.studyBusy || lab.studyQueued ?
-    lab.studyBusy+" studies running · "+lab.studyQueued+" studies queued · " : "";
+    (lab.unknown?"Studies unconfirmed":lab.studyBusy+" studies running")+" · "+lab.studyQueued+" studies queued · " : "";
   put(row.querySelector(".allocation"),studies+lab.allocation);
   put(row.querySelector(".tag"),lab.lab);
   put(row.querySelector("h3"),lab.name);
@@ -602,9 +608,9 @@ function showLab(lab) {
   const flag = row.querySelector(".flag");
   const paused = lab.mode === "paused";
   put(flag,lab.blocked ? "Blocked" : lab.interrupted ? "Recovery pending" : paused ? "Paused" :
-    lab.busy ? lab.busy+" running" : lab.queued ? "Queued" : "Idle");
+    lab.unknown ? "Unconfirmed" : lab.busy ? lab.busy+" running" : lab.queued ? "Queued" : "Idle");
   flag.classList.toggle("warning",!!lab.blocked || !!lab.interrupted || paused);
-  const values = [lab.cost+" / "+lab.cap, lab.trialQueued, lab.done, lab.failed];
+  const values = [(lab.unknown?"—":lab.cost)+" / "+lab.cap, lab.trialQueued, lab.done, lab.failed];
   row.querySelectorAll(".numbers b").forEach((b,i) => put(b,values[i]));
   syncForm(row.querySelector("form"),{cap:lab.cap,paused});
   row.querySelector(".blocked").hidden = !lab.blocked;
@@ -622,11 +628,17 @@ function reorderLabs(enabled, container, rows) {
     if (container.children[i] !== row) container.insertBefore(row,container.children[i] || null);
   });
 }
-function labActivity(lab, research, inactive=false) {
+function labActivity(lab, research, inactive=false, observed=null) {
   // The FRA-01 switch also pauses studies. Its trial cap and counts stay distinct.
   const studyBusy = lab.lab==="FRA-01" ? research?.atlas_running || 0 : 0;
-  const studyQueued = lab.lab==="FRA-01" ? research?.atlas_queued || 0 : 0;
+  const studyQueued = research?.lanes?.[lab.lab]?.queued ?? (lab.lab==="FRA-01" ? research?.atlas_queued || 0 : 0);
   const busy=lab.busy+studyBusy;
+  if(observed && !inactive) {
+    const workers=observed.workers.filter(w=>w.lab===lab.lab);
+    const trials=workers.filter(w=>w.kind==="trial");
+    return {...lab,unknown:observed.unknown,studyBusy:workers.length-trials.length,studyQueued,
+      trialQueued:lab.queued,cost:trials.reduce((n,w)=>n+w.cost,0),busy:workers.length,queued:lab.queued+studyQueued};
+  }
   return {...lab, studyBusy:inactive ? 0 : studyBusy, studyQueued, trialQueued:lab.queued,
     interrupted:inactive && busy, cost:inactive ? 0 : lab.cost, busy:inactive ? 0 : busy, queued:lab.queued+studyQueued};
 }
@@ -635,7 +647,7 @@ function groupLabs(labs, rows, visible, idle) {
   for (const lab of labs) {
     const row = rows.get(lab.lab);
     const editing = row.contains(document.activeElement);
-    const quiet = !lab.busy && !lab.queued && !lab.blocked && !lab.interrupted && lab.mode==="active";
+    const quiet = !lab.unknown && !lab.busy && !lab.queued && !lab.blocked && !lab.interrupted && lab.mode==="active";
     const fold = editing ? idle.contains(row) : quiet && !row.querySelector("form").dataset.dirty;
     const container = fold ? idle : visible;
     if (!container.contains(row)) container.append(row);
@@ -698,12 +710,13 @@ function render(s) {
   for (const [key,row] of labRows) {
     if (!enabled.some(l => l.lab === key)) { row.remove(); labRows.delete(key); }
   }
-  const labs = enabled.map(l=>labActivity(l,s.research,!s.active));
+  const observed=executionView(s);
+  const labs = enabled.map(l=>labActivity(l,s.research,!s.active,observed));
   labs.forEach(showLab);
   const folded = groupLabs(labs,labRows,$("labs"),$("idleRows"));
   $("idleLabs").hidden = !folded;
   put($("idleLabel"),"Idle labs ("+folded+") · Configure limits and pauses");
-  put($("labCount"),labs.filter(l=>l.busy).length+" running · "+
+  put($("labCount"),(unknown?"Occupancy unconfirmed":labs.filter(l=>l.busy).length+" running")+" · "+
     labs.filter(l=>!l.busy && l.queued).length+" with work waiting · "+labs.length+" configurable");
   $("inactive").hidden = !inactive.length;
   put($("inactive").querySelector("summary"),"Other programmes ("+inactive.length+")");
@@ -720,7 +733,7 @@ function render(s) {
     }));
   }
   const mr=s.meta_review;
-  put($("reviews"),mr?.policy ? mr.queued+" awaiting META · "+mr.running+" verifying · "+mr.verified+" machine verified · "+mr.escalated+" escalated · "+s.accepted+" manually accepted · "+s.rejected+" manually rejected" :
+  put($("reviews"),mr?.policy ? mr.queued+" awaiting META · "+(observed.unknown?"verification occupancy unconfirmed":s.active?observed.workers.filter(w=>w.kind==="review").length+" verifying":mr.running+" claims awaiting recovery")+" · "+mr.verified+" machine verified · "+mr.escalated+" escalated · "+s.accepted+" manually accepted · "+s.rejected+" manually rejected" :
     s.pending+" awaiting review · "+s.accepted+" accepted · "+s.rejected+" rejected");
   const trials = $("recent");
   const signature = JSON.stringify(s.recent);
@@ -744,16 +757,26 @@ function render(s) {
   put($("refresh"),"Updated "+clock.format(new Date()));
 }
 /* STUDY OVERVIEW */
+function executionView(s) {
+  const sample=s.research?.supervision, e=sample?.execution;
+  const age=(Number.isFinite(s.observed_at) ? s.observed_at+(s.snapshot_age_seconds||0) : Date.now()/1000)-sample?.time;
+  const workers=e?.workers;
+  const valid= e?.version===1 && typeof e.session==="string" && !!e.session && Array.isArray(workers) &&
+    workers.every(w=>typeof w.id==="string" && typeof w.lab==="string" &&
+      Number.isInteger(w.cost) && w.cost>0) &&
+    new Set(workers.map(w=>w.id)).size===workers.length &&
+    workers.length===sample.worker_count && workers.reduce((n,w)=>n+w.cost,0)===sample.worker_slots;
+  const sameRun=!s.motion?.active || e?.session===s.motion.session;
+  const fresh=!!s.active && !s.snapshot_stale && age>=0 && age<20 && valid && sameRun;
+  return {sample,age,fresh,workers:fresh?workers:[],unknown:!!s.active&&!fresh};
+}
 function workTotals(s) {
-  const r=s.research || {};
-  const sum = key => s.labs.reduce((n,l)=>n+(l[key] || 0),0);
-  // Claims can survive a director crash. They are not live workers or occupied slots.
-  const running=sum("busy")+(r.running || 0)+(s.meta_review?.running || 0), interrupted=s.active===false ? running : 0;
-  const sample=r.supervision, age=Date.now()/1000-sample?.time;
-  const fresh=s.active && age>=0 && age<20 && Number.isFinite(sample.worker_slots);
-  return {running:fresh ? (sample.worker_count ?? running) : 0, interrupted, unknown:!!s.active && !fresh,
-    slots:fresh ? sample.worker_slots : 0,
-    queued:sum("queued")+(r.queued || 0), done:sum("done")+(r.done || 0), failed:sum("failed")+(r.failed || 0)};
+  const r=s.research || {}, sum=key=>s.labs.reduce((n,l)=>n+(l[key]||0),0);
+  const e=executionView(s);
+  const claims=sum("busy")+(r.running||0)+(s.meta_review?.running||0);
+  return {running:e.workers.length,interrupted:s.active===false?claims:0,unknown:e.unknown,
+    slots:e.workers.reduce((n,w)=>n+w.cost,0),
+    queued:sum("queued")+(r.queued||0)+(s.meta_review?.queued||0), done:sum("done")+(r.done||0),failed:sum("failed")+(r.failed||0)};
 }
 function activity(s) {
   const r=s.research || {}, active=[], queue=[];
@@ -770,6 +793,14 @@ function activity(s) {
   if (s.active===false) {
     for (const job of active) queue.push({...job,state:"interrupted",held:"Awaiting director recovery"});
     active.length=0;
+  } else {
+    const e=executionView(s), byID=new Map(active.map(j=>[j.id,j]));
+    const rows=e.workers.map(w=>{
+      const claim=byID.get(w.id);
+      const details=claim && (claim.started===w.started || claim.started==null && w.started==null)?claim:{};
+      return {...details,...w};
+    });
+    active.splice(0,active.length,...rows);
   }
   return {active, queue:queue.concat(next).sort((a,b)=>Number(!!a.held)-Number(!!b.held)),
     results:results.sort((a,b)=>(b.finished||0)-(a.finished||0)), topics:r.topics || []};
@@ -815,7 +846,8 @@ function runRow(job, now) {
   const lineage=[job.id!==job.topic && job.id,job.parent && "From "+job.parent].filter(Boolean);
   if (lineage.length) method.append(node("code",lineage.join(" · "),"muted"));
   if (live) {
-    if (job.total===4 && job.step>=1 && job.step<=4) {
+    if (job.stage==="receipt intake") result.append(node("strong","Validating / securing receipt","live"));
+    else if (job.total===4 && job.step>=1 && job.step<=4) {
       const arm="ABBA"[job.step-1]==="A" ? "Control" : "Candidate";
       result.append(node("strong",arm+" · run "+job.step+" / 4","live"));
       const bar=node("div","","phase");
@@ -823,6 +855,7 @@ function runRow(job, now) {
       for (let i=1; i<=4; i++) bar.append(node("i","",i===job.step?"now":i<job.step?"complete":""));
       result.append(bar);
     } else if (job.total===4) result.append(node("strong","Starting comparison","live"));
+    else if (job.kind==="review") result.append(node("strong","Independent verification","live"));
     if (job.cost) result.append(node("span",job.cost+(job.cost===1?" slot":" slots")));
   } else if (job.waiting) {
     result.append(node("strong",job.waiting+" queued in lab"));
@@ -911,10 +944,10 @@ function showStudies(s) {
   if (totals.interrupted) notes.push("Worker claims awaiting recovery · "+totals.interrupted+".");
   if (r?.hold && s.active) notes.push(r.hold);
   const supervision=r?.supervision;
-  const age=Date.now()/1000-supervision?.time;
-  projectionTimings(supervision,s.active && age>=0 && age<20);
-  if (s.active && supervision && age>=20) notes.push("META supervision sample is "+Math.round(age)+"s old; current admission state is unknown.");
-  if (s.active && supervision && age>=0 && age<20) {
+  const observed=executionView(s), age=observed.age;
+  projectionTimings(supervision,observed.fresh);
+  if (observed.unknown) notes.push("Current execution roster unavailable or stale; live occupancy is unknown.");
+  if (observed.fresh) {
     if (supervision.awaiting_commit_slots>0)
       notes.push(supervision.awaiting_commit_slots+" durable claim slots awaiting result projection (not live workers) · oldest "+Math.round(supervision.oldest_commit_wait_seconds||0)+"s.");
     if (supervision.analysis_receipts>0)
@@ -922,7 +955,7 @@ function showStudies(s) {
     const retries=Object.entries(supervision.projection_lanes||{}).filter(([,lane])=>lane.retrying).map(([name])=>name);
     if (retries.length) notes.push("Projection retry: "+retries.join(", ")+"; independent lanes continue.");
   }
-  if (s.active && supervision && age>=0 && age<20 && supervision.idle_with_eligible_seconds>=10){
+  if (observed.fresh && supervision.idle_with_eligible_seconds>=10){
     const delay=supervision.unexplained_seconds>=10;
     const ceiling=Number.isFinite(supervision.resource_slots)&&Number.isFinite(s.slots)
       ? " · Headroom supports "+Math.min(supervision.resource_slots,s.slots)+" of "+s.slots+" configured slots" : "";
@@ -934,7 +967,7 @@ function showStudies(s) {
   $("studyReview").hidden=!review;
   if(review){
     const count=k=>Number.isFinite(review[k])?review[k].toLocaleString():"—";
-    put($("studyReviewSummary"),"Trial review · "+count("queued")+" queued · "+(s.active?count("running")+" verifying":count("running")+" claims awaiting recovery")+" · "+
+    put($("studyReviewSummary"),"Trial review · "+count("queued")+" queued · "+(s.active?(observed.fresh?observed.workers.filter(w=>w.kind==="review").length+" verifying":"verification occupancy unknown"):count("running")+" claims awaiting recovery")+" · "+
       count("escalated")+" escalated · "+count("completed_last_5_minutes")+" receipts / 5 min"+
       (review.blocking_reason?" · "+review.blocking_reason:""));
   }
@@ -965,10 +998,10 @@ function showStudies(s) {
   }
   $("studyEmpty").hidden=items.length>0;
   put($("studyEmpty"),term ? "No matching entries in this view." :
-    ({active:"No workers are busy.",queue:"No work waiting.",topics:"No topics reported yet."})[mode] || "No results recorded yet.");
+    ({active:totals.unknown?"Awaiting authoritative execution roster.":"No workers are busy.",queue:"No work waiting.",topics:"No topics reported yet."})[mode] || "No results recorded yet.");
   put($("studyScope"),({
     overview:"Latest activity across programmes. Choose a view to see more. Results show control → candidate.",
-    active:"All running jobs. Matched comparisons run control, candidate, candidate, control.",
+    active:"Observed live workers. Completed receipts and scientific derivations are separate operations stages.",
     queue:"One preview per waiting lab and the next studies. Held work stays visible.",
     results:"Recent lab trials and study outcomes. Measurements show control → candidate.",
     topics:"Initial experiment for each topic. Running, Queue and Results also show follow-ups."
@@ -1018,28 +1051,20 @@ function flowModel(s) {
     review.name="Independent verification · "+(s.meta_review.verified || 0)+" verified · "+(s.meta_review.borrowed_slots || 0)+" borrowed slots";
     review.hold=s.meta_review.queued ? s.meta_review.blocking_reason : "";
   }
-  const laneOf=j=>j.lab || (research.lanes ? studyLane(j) : "ATHENA-RESEARCH");
-  const sample=research.supervision, age=Date.now()/1000-sample?.time;
-  const fresh=s.active && age>=0 && age<20 && Number.isFinite(sample.worker_slots);
-  const wait=new Set(sample?.awaiting_commit_ids || []);
-  const live=Array.isArray(sample?.worker_ids) ? new Set(sample.worker_ids) : null;
-  // The diagram depicts physical workers, not all durable outstanding claims.
-  // Use the same supervision snapshot as the counters; do not invent workers
-  // when a newer ledger read has already changed the roster.
-  for (const lane of lanes.values()) {
-    lane.running=0; lane.slots=0;
-  }
-  if (fresh && live) for (const job of work.active) {
-    if (wait.has(job.id) || !live.has(job.id)) continue;
-    const lane=get(laneOf(job));
+  // One roster owns every worker and slot in the diagram. A completed
+  // ledger row, delayed projection or newer claim can never erase it.
+  for (const lane of lanes.values()) {lane.running=0;lane.slots=0;}
+  const observed=executionView(s);
+  for (const job of observed.workers) {
+    const lane=get(job.lab);
     lane.jobs.push(job);
     lane.running++;
-    lane.slots+=job.cost || 0;
+    lane.slots+=job.cost;
   }
-  const rows=[...lanes.values()];
+  const rows=[...lanes.values()].map(l=>({...l,unknown:observed.unknown}));
   // History is slower. Never add a preview count to its historical total.
   const links=flowRoutes(s.flow?.routes || [],typeof archive==="undefined"?null:archive?.flow);
-  return {rows,links};
+  return {rows,links:links.map(l=>({...l,observed:observed.fresh?(l.observed||0):0}))};
 }
 function flowRoutes(current,history) {
   const key=r=>JSON.stringify([r.from,r.target]);
@@ -1047,7 +1072,7 @@ function flowRoutes(current,history) {
   for (const past of history?.routes || []) {
     const live=routes.get(key(past));
     routes.set(key(past),live ? {...live,done:Math.max(live.done,past.done),failed:Math.max(live.failed,past.failed),
-      examples:[...new Set([...live.examples,...past.examples])].slice(0,3)} : past);
+      examples:[...new Set([...live.examples,...past.examples])].slice(0,3)} : {...past,observed:0,running:0,queued:0,held:0,interrupted:0});
   }
   return [...routes.values()].sort((a,b)=>b.running-a.running || b.queued-a.queued ||
     b.held-a.held || b.interrupted-a.interrupted || b.done-a.done);
@@ -1064,8 +1089,8 @@ function flowLane(l,maxQueued) {
   fill.style.width=(maxQueued ? 100*l.queued/maxQueued : 0)+"%";
   bar.setAttribute("aria-hidden","true");bar.append(fill);queue.append(bar);
   const running=node("div","","flow-running");
-  running.append(node("div",l.running.toLocaleString()+(l.running===1?" worker":" workers"),"flow-count"),
-    node("small",l.slots.toLocaleString()+(l.slots===1?" slot":" slots")+(l.interrupted?" · "+l.interrupted+" recovering":"")));
+  running.append(node("div",l.unknown?"Workers unconfirmed":l.running.toLocaleString()+(l.running===1?" worker":" workers"),"flow-count"),
+    node("small",l.unknown?"Slots unconfirmed":l.slots.toLocaleString()+(l.slots===1?" slot":" slots")+(l.interrupted?" · "+l.interrupted+" recovering":"")));
   if (l.jobs.length) {
     const cells=node("div","","flow-jobs");
     cells.setAttribute("role","img");
@@ -1087,17 +1112,17 @@ function flowLane(l,maxQueued) {
   output.append(node("div",l.done.toLocaleString()+" done","flow-count"));
   if (l.failed) output.append(node("small",l.failed.toLocaleString()+" failed","warning"));
   row.append(label,queue,running,output);
-  row.setAttribute("aria-label",l.id+" · "+l.queued+" queued · "+l.running+" running · "+l.slots+" slots · "+l.done+" completed · "+l.failed+" failed"+(l.interrupted?" · "+l.interrupted+" interrupted":""));
+  row.setAttribute("aria-label",l.id+" · "+l.queued+" queued · "+(l.unknown?"occupancy unconfirmed":l.running+" running · "+l.slots+" slots")+" · "+l.done+" completed · "+l.failed+" failed"+(l.interrupted?" · "+l.interrupted+" interrupted":""));
   return row;
 }
 function showFlow(s) {
   const model=flowModel(s), totals=workTotals(s);
   $("researchFlow").classList.remove("stale");
   const director=s.active===false ? (totals.interrupted?"Recovery pending":"Director inactive") :
-    totals.unknown ? "Execution sample unavailable · claims shown below" :
+    totals.unknown ? "Execution sample unavailable · occupancy unknown" :
     s.mode==="paused" ? (totals.running?"Paused · draining":"Paused") :
     s.mode!=="running" ? (totals.running?"Stopping · draining":"Stopped") :
-    totals.running ? "Live · "+totals.slots+" / "+s.slots+" slots" : "No live workers";
+    totals.running ? "Observed · "+totals.slots+" / "+s.slots+" slots" : "No live workers at sample";
   put($("flowState"),director);
   if (typeof researchCycle!=="undefined") {
     try {
@@ -1123,7 +1148,7 @@ function showFlow(s) {
   $("flowIdle").hidden=!idle.length;
   put($("flowIdleLabel"),"Quiet programmes ("+idle.length+")");
   const notice=s.research?.revision ? "" : " · Study status unavailable";
-  put($("flowHint"),(visible.length? "Each block is one running claim; amber marks the current ABBA run. Counts include all queued work." :
+  put($("flowHint"),(visible.length? "Every worker and slot comes from the same director observation. Queue totals are ledger counts." :
     "No current work reported. Quiet programmes retain their recorded totals.")+
     (s.research?.hold && s.active ? " · Study admission: "+s.research.hold : "")+notice);
   const target=$("flowLinks"), signature=JSON.stringify(model.links);

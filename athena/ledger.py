@@ -547,4 +547,5 @@ def status(db, base):
         if (base / "library" / url.split("#")[0]).is_file():
             item["page"] = url
     response["flow"] = flow.live(db, response)
+    response["observed_at"]=time.time()
     return response

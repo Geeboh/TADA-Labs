@@ -4,6 +4,7 @@ A link is a distinct (source ID, target ID), not a successful replication or
 a second job. Several pieces of evidence can motivate the same discovery.
 """
 import json
+import time
 from threading import Lock
 
 from . import discovery, next_phase as phase, workspace
@@ -11,15 +12,17 @@ from . import discovery, next_phase as phase, workspace
 RESEARCH = "ATHENA-RESEARCH"
 
 
-def add(routes, origin, target, state, source, job, count=1):
+def add(routes, origin, target, state, source, job, count=1, observed=False):
     if not origin or origin == target:
         return
     key = origin, target
     if key not in routes:
         routes[key] = {"from": origin, "target": target, "queued": 0, "running": 0, "held": 0,
-                       "interrupted": 0, "done": 0, "failed": 0, "examples": []}
+                       "interrupted": 0, "done": 0, "failed": 0, "observed": 0, "examples": []}
     edge = routes[key]
     edge[state] += count
+    if observed and state == "running":
+        edge["observed"] += count
     if len(edge["examples"]) < 3:
         edge["examples"].append(f"{source} → {job}")
 
@@ -53,6 +56,12 @@ def live(db, status):
     routes = {}
     labs = {lab["lab"]: lab for lab in status["labs"]}
 
+    sample = (status.get("research") or {}).get("supervision") or {}
+    execution = sample.get("execution") or {}
+    age = time.time() - sample.get("time", 0)
+    roster = execution.get("workers", []) if execution.get("version") == 1 and 0 <= age < 20 and status["active"] else []
+    observed = {w["id"] for w in roster if w.get("stage") == "executing"}
+
     def state_of(state, held):
         if state == "running" and not status["active"]:
             return "interrupted"
@@ -67,7 +76,7 @@ def live(db, status):
             FROM trials t CROSS JOIN trials p ON p.id=t.parent
             WHERE unlikely(t.state IN ('queued','running')) AND p.lab<>t.lab"""):
         lab = labs[target]
-        add(routes, origin, target, state_of(state, lab["blocked"] or lab["mode"] == "paused"), source, job)
+        add(routes, origin, target, state_of(state, lab["blocked"] or lab["mode"] == "paused"), source, job, observed=job in observed)
     for job in status["recent"]:
         add(routes, job["parent_lab"], job["lab"], "done", job["parent"], job["id"])
 
@@ -98,7 +107,7 @@ def live(db, status):
                 for origin, source in _sources(text, labs):
                     if (source, job) not in seen:
                         seen.add((source, job))
-                        add(routes, origin, RESEARCH, state_of(state, held), source, job)
+                        add(routes, origin, RESEARCH, state_of(state, held), source, job, observed=job in observed)
     return dict(routes=list(routes.values()))
 
 

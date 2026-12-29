@@ -38,3 +38,14 @@ body:has(#cycle.expanded){overflow:hidden}
 @media(prefers-reduced-motion:no-preference){#researchFlow:not(.stale,.still,.sleep) #cycleHot .flow-arrow::after{animation:flow-link 1.6s linear infinite}}
 #cycle.fit #cycleScene svg{min-width:0}
 @media(min-width:1060px){#cycleFit{display:none}}
+
+.ops-observation{padding:9px 16px;border-block:1px solid #254666;color:#a7c9de;font:12px var(--mono)}
+.ops-learning{margin:12px 16px 8px;border:1px solid #376580;border-radius:8px;padding:12px;background:#0b223b;color:#e5f7ff}
+.ops-learning summary{cursor:pointer;font-weight:650;color:#70f3cc}
+.ops-learning p{font-size:12px;color:#a8c7da;margin:8px 0}
+.ops-learning a{color:#65eaff;font-size:13px}
+#opsDepartments{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px}
+.ops-dept{display:grid;gap:6px;background:#102b40;border:1px solid #305676;border-radius:6px;padding:10px}
+.ops-dept strong{font-size:13px;color:#c6ebf2}
+.ops-dept b{font:650 21px var(--mono);color:#70f3cc}
+.ops-dept small{font-size:12px;color:#a8c7da}

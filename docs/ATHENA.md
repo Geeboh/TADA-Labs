@@ -331,3 +331,5 @@ automatic proposal authorisation, or publication permission is granted.
 The existing single-trial review command remains supported. If rendering
 fails after the durable review commit, regenerate the edition using
 `athena library --reviewed` rather than replaying the decisions.
+
+See [Scientific operations centre](ATHENA-OPERATIONS-CENTRE.md) for the unified scheduler telemetry contract.
