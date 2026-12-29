@@ -100,6 +100,7 @@ class ManualLifecycleTests(unittest.TestCase):
             "launch": self.fixture_launch, "STARTUP_STOP_TIMEOUT": .3,
             "git": self.git, "check": Mock(), "qualify_stage": self.qualification,
             "runtime_python": lambda *a,**k:sys.executable,
+            "load_installer": lambda path:self.scope,
             "run_doctor": lambda command,root: subprocess.run(command,cwd=root,check=True,timeout=600),
         }))
         self.real_popen = subprocess.Popen
@@ -122,7 +123,10 @@ class ManualLifecycleTests(unittest.TestCase):
             ref = args[-1].removesuffix("^{commit}")
             return self.ref if ref == "refs/remotes/origin/main" else ref
         if args[0] == "ls-tree":
-            return self.entries[args[2]]
+            entries = self.entries[args[2] if args[1] == "-r" else args[1]]
+            if args[-2:] == ("--","athena-install"):
+                return next(line for line in entries.splitlines() if line.endswith("\tathena-install"))
+            return entries
         raise AssertionError(args)
 
     def command(self, command, **kwargs):
@@ -222,6 +226,88 @@ class ManualLifecycleTests(unittest.TestCase):
         self.assertEqual(self.snapshot(), before)
         self.assertEqual(self.qualification.call_count, 4)
 
+    def test_manual_handoff_uses_candidate_staging_doctor_drain_and_activation(self):
+        self.successful("install", OLD)
+        self.seed_user_state()
+        before = self.snapshot()
+        self.ref = NEW
+        candidate = dict(self.scope)
+        for key in ("materialize","candidate_doctor","drain","activate"):
+            candidate[key] = Mock(wraps=self.scope[key])
+        # An old launcher's entry points would fail the update; the exact
+        # selected candidate must supply all four. Existing authority checks
+        # and the old recovery launcher remain available.
+        with patch.dict(self.scope,{
+                "load_installer": Mock(return_value=candidate),
+                "materialize": Mock(side_effect=AssertionError("obsolete materialize")),
+                "candidate_doctor": Mock(side_effect=AssertionError("obsolete doctor")),
+                "drain": Mock(side_effect=AssertionError("obsolete drain")),
+                "activate": Mock(side_effect=AssertionError("obsolete activate")),
+                "guarded_switch": Mock(wraps=self.scope["guarded_switch"]),
+        }):
+            self.successful("update",NEW)
+            self.assertEqual(self.scope["load_installer"].call_count,2)
+            self.scope["guarded_switch"].assert_called_once_with(
+                self.base,self.link,self.versions/NEW/"athena-install",
+                authority_version=self.versions/OLD)
+        candidate["materialize"].assert_called_once_with(self.root,self.versions,NEW)
+        candidate["candidate_doctor"].assert_called_once()
+        candidate["drain"].assert_called_once()
+        candidate["activate"].assert_called_once()
+        self.assertTrue(callable(candidate["activate"].call_args.kwargs["switch_guard"]))
+        self.assertIs(candidate["activate"].call_args.kwargs["recovery_launch"],self.scope["launch"])
+        self.assertEqual(self.snapshot(),before)
+
+    def test_exact_separate_bootstrap_runs_new_materializer(self):
+        # The production loader executes a separately sourced, exact Git
+        # blob. Its materializer emits a distinct policy witness and returns
+        # the same source at the immutable commit path.
+        source = b"""INSTALLER_HANDOFF = 1
+from pathlib import Path
+def materialize(root, versions, ref):
+    path = versions/ref/'athena-install'
+    path.parent.mkdir()
+    path.write_bytes(Path(__file__).read_bytes())
+    (versions/'candidate-policy').write_text('candidate qualification')
+    return path
+"""
+        oid=hashlib.sha1(f"blob {len(source)}\0".encode()+source).hexdigest()
+        self.blobs[oid.encode()]=source
+        self.entries[NEW]=f"100755 blob {oid}\tathena-install"
+        self.versions.mkdir()
+        with patch.dict(self.scope,{"load_installer":runpy.run_path,
+                                   "materialize":Mock(side_effect=AssertionError("old qualifier"))}):
+            target,app=self.app["stage_candidate"](self.root,self.versions,NEW)
+            self.scope["materialize"].assert_not_called()
+        self.assertEqual(target,self.versions/NEW/"athena-install")
+        self.assertEqual(target.read_bytes(),source)
+        self.assertEqual(app["INSTALLER_HANDOFF"],1)
+        self.assertEqual((self.versions/"candidate-policy").read_text(),"candidate qualification")
+
+    def test_candidate_blob_mismatch_fails_before_execution(self):
+        self.ref=NEW
+        original=self.command
+        def tampered(args,**kw):
+            result=original(args,**kw)
+            if args==["git","cat-file","--batch"]:
+                body=result.stdout
+                result.stdout=body[:-2]+bytes([body[-2]^1])+body[-1:]
+            return result
+        with patch.object(subprocess,"run",side_effect=tampered), \
+                patch.dict(self.scope,{"load_installer":Mock(side_effect=AssertionError("unverified execution"))}):
+            with self.assertRaisesRegex(ValueError,"blob differs from Git"):
+                self.app["main"](["install","--start"])
+            self.scope["load_installer"].assert_not_called()
+        self.assertFalse(self.link.exists())
+
+    def test_missing_handoff_contract_refuses_unpinned_candidate(self):
+        self.ref = NEW
+        with patch.dict(self.scope,{"load_installer":Mock(return_value={})}):
+            with self.assertRaisesRegex(ValueError,"handoff contract"):
+                self.app["main"](["install"])
+        self.assertFalse(self.link.exists())
+        self.qualification.assert_not_called()
+
     def test_live_writer_does_not_block_read_only_doctor_or_upgrade(self):
         self.successful("install", OLD)
         self.assertEqual(self.doctor_commands[-1][-1], "doctor")
@@ -265,6 +351,17 @@ class ManualLifecycleTests(unittest.TestCase):
                 self.app["candidate_doctor"](self.base, target, explicit_legacy=True)
         self.app["candidate_doctor"](self.base, target, explicit_legacy=True)
         self.assertEqual(self.doctor_commands[-1][-1], "doctor")
+
+    def test_bootstrap_receipt_guard_imports_pinned_authority_not_checkout(self):
+        self.seed_user_state()
+        (self.base/"ledger-backend.json").write_text("{}")
+        former=self.versions/OLD
+        former.mkdir(parents=True)
+        with patch.object(subprocess,"run") as command:
+            self.app["require_drained_journal"](self.base,authority_version=former)
+        self.assertEqual(command.call_args.kwargs["cwd"],former)
+        self.assertIn("storage_transition.assert_receipts_drained",command.call_args.args[0][-2])
+        self.assertNotEqual(command.call_args.kwargs["cwd"],self.scope["HERE"])
 
     def test_guarded_switch_refuses_active_director_and_pending_receipt(self):
         from athena import workspace

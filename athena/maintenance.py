@@ -183,10 +183,15 @@ def upgrade(base, session, *, progress=None):
             phase("Waiting for a newer build after failed startup or regression","Fetch and CI",sha)
             return
     phase("Testing previous release" if rollback else "Testing","Fetch and CI",sha)
-    target = app["materialize"](root, versions, sha)
+    if rollback:
+        target = app["materialize"](root, versions, sha)
+        candidate_app = None
+    else:
+        target, candidate_app = app["stage_candidate"](root, versions, sha)
     phase("Checking ledger and branches","Staging and tests",sha)
     app["compatible"](base,target)
-    candidate_app=runpy.run_path(str(target))
+    if candidate_app is None:
+        candidate_app = runpy.run_path(str(target))
     candidate_app["compatible"](base,target)
     candidate_app["candidate_doctor"](base,target)
     # An operator can stop, opt out or replace the session throughout staging.
@@ -199,12 +204,12 @@ def upgrade(base, session, *, progress=None):
         if not address or endpoint != f"http://{address}:8789/":
             raise ValueError("unexpected managed endpoint")
         mode = "local" if address == "127.0.0.1" else address
-        if app["selected_address"](target.parent, mode) != address or not eligible():
+        if (app if rollback else candidate_app)["selected_address"](target.parent, mode) != address or not eligible():
             return
         if rollback and engineering.rollback_request(base,w.ROOT.name)!=rollback:
             return
         phase("Draining workers","Compatibility and doctor",sha)
-        app["drain"](base, address, managed=True)
+        (app if rollback else candidate_app)["drain"](base, address, managed=True)
         (base / "shutdown").unlink(missing_ok=True)
         try:
             # Current runtime owns the authoritative compatibility boundary;

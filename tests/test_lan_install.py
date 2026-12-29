@@ -52,7 +52,7 @@ class LanInstallerTests(unittest.TestCase):
             "auto": "10.20.30.4", "10.20.30.5": "10.20.30.5", "local": "127.0.0.1"}[mode])
         launch = Mock()
         with (patch.dict(self.variables, {"selected_address": resolve, "launch": launch,
-                                        "materialize": Mock(return_value=self.target)}),
+                                        "stage_candidate": Mock(return_value=(self.target,self.variables))}),
               patch.object(subprocess, "run"), redirect_stdout(StringIO())):
             for args, expected in ((["install", "--start", "--lan"], "10.20.30.4"),
                                    (["launch"], "10.20.30.4"),
@@ -92,7 +92,7 @@ class LanInstallerTests(unittest.TestCase):
         launch, drain = Mock(), Mock()
         with (patch.dict(self.variables, {"selected_address": lambda version, mode: mode,
                                         "launch": launch, "drain": drain,
-                                        "materialize": Mock(return_value=self.target)}),
+                                        "stage_candidate": Mock(return_value=(self.target,self.variables))}),
               patch.object(subprocess, "run"), redirect_stdout(StringIO()),
               (self.state / "dashboard.lock").open("a") as lock):
             fcntl.flock(lock, fcntl.LOCK_EX)
