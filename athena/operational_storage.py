@@ -117,9 +117,9 @@ def activate_receipts(base):
             return dict(backend="postgresql",receipt_objects=True)
 
 
-def activate_indexes(base):
+def activate_indexes(base, *, status_projection=True):
     """Qualified native-only indexes, atomic catalog update, no row migration."""
-    from . import pg_indexes
+    from . import pg_indexes, pg_counts, pg_tuning
     base=Path(base)
     backend.driver(base)
     with (workspace.exclusive(base,"updater"),workspace.exclusive(base,"installation"),
@@ -144,7 +144,10 @@ def activate_indexes(base):
                 added=pg_indexes.install(db.raw,db.schema)
                 rank_added=pg_indexes.install_rank(db.raw,db.schema)
                 score_added=pg_indexes.install_score(db.raw,db.schema)
-                if added or rank_added or score_added:
+                counts_added=pg_counts.install(db.raw,db.schema) if status_projection else False
+                counts_removed=pg_counts.remove(db.raw,db.schema) if not status_projection else False
+                tuned_tables=pg_tuning.tune_owned_tables(db.raw,db.schema) if pg_tuning.managed_local_connection(base,db.raw) else []
+                if added or rank_added or score_added or counts_added or counts_removed:
                     catalog=postgres_ledger.catalog_hash(db.raw,db.schema)
                     changed=db.raw.execute("""UPDATE athena_native_manifest SET catalog_sha256=%s
                         WHERE contract_sha256=%s AND catalog_sha256=%s AND authority_id=%s AND source_sha256=%s""",
@@ -154,7 +157,9 @@ def activate_indexes(base):
                     for table in dict.fromkeys(item[1] for item in pg_indexes.INDEXES if item[0] in added):
                         db.raw.execute("ANALYZE "+postgres_ledger.schema_name(db.schema)+"."+postgres_ledger.quote(table))
             return dict(backend="postgresql",indexes=len(pg_indexes.INDEXES)+2,added=len(added),
-                        merit_projection=True,merit_projection_added=rank_added,merit_score_index_added=score_added)
+                        merit_projection=True,merit_projection_added=rank_added,merit_score_index_added=score_added,
+                        status_projection=status_projection,status_projection_added=counts_added,
+                        status_projection_removed=counts_removed,autovacuum_tables=tuned_tables)
 
 
 def finish_migration(base,source,cfg):

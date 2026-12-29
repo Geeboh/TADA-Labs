@@ -50,8 +50,10 @@ class Pipeline(unittest.TestCase):
         self.assertFalse(set(j["id"] for j,_ in first)&set(j["id"] for j,_ in second))
         self.service.tasks["analysis-1"][0].set_result(set())
         self.service.poll(pool,pool)
-        self.assertEqual(set(self.service.tasks),{"analysis"})
-        # Completion of the tail cannot start another competing turn.
+        self.assertEqual(set(self.service.tasks),{"analysis","analysis-1"})
+        refill=self.service.tasks["analysis-1"][1]
+        self.assertFalse({j["id"] for j,_ in refill}&{j["id"] for j,_ in first+second})
+        # Completion can refill only disjoint work; no duplicate receipt.
         self.service.tasks["analysis"][0].set_result(set())
         self.service.poll(pool,pool)
         self.assertLess(len(self.window.analysis),48)
@@ -95,7 +97,11 @@ class Pipeline(unittest.TestCase):
             if name!="analysis":
                 future.set_result(set())
         self.service.poll(pool,pool)
-        self.assertEqual(set(self.service.tasks),{"analysis"})
+        self.assertIn("analysis",self.service.tasks)
+        refill=[job["id"] for name,(_,batch,_) in self.service.tasks.items() if name!="analysis" for job,_ in batch]
+        self.assertFalse(set(refill)&set(assigned))
+        self.assertNotIn("8",refill)
+        self.assertNotIn("15",refill)
         supervisor=adaptive.Supervisor(self.base)
         comparison=dispatch.Research(self.base,"active")
         self.service.analysis_lanes=2

@@ -422,6 +422,7 @@ assert sum(i['n'] for i in analysis['meta']['outcomes'] if i['outcome']=='Negati
                         ((f"historical-{i}",1000000+i) for i in range(66000)))
             try:
                 schema=operational_storage.migrate(base,dsn,backup_confirmed=True)["schema"]
+                operational_storage.activate_indexes(base)
                 engine=research.engine()
                 journal=result_journal.Journal(base)
                 def measurement(job):
@@ -542,6 +543,7 @@ assert sum(i['n'] for i in analysis['meta']['outcomes'] if i['outcome']=='Negati
                 if schema:
                     with psycopg.connect(dsn) as conn:
                         conn.execute("DROP SCHEMA IF EXISTS "+postgres_ledger.schema_name(schema)+" CASCADE")
+                        conn.execute("DROP SCHEMA IF EXISTS "+postgres_ledger.quote(schema+"_perf")+" CASCADE")
 
     def test_native_retroactive_learning_and_publication(self):
         import psycopg

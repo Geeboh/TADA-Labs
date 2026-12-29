@@ -16,6 +16,18 @@ INDEXES = (
     ("athena_perf_discovery_recent", "research_jobs", "topic, finished", "(state = 'done'::text)"),
     ("athena_perf_review_recent", "meta_trial_reviews", "policy, finished",
      "(state = ANY (ARRAY['verified'::text, 'escalated'::text]))"),
+    # Match native NULLS LAST and exact hot-path predicates. The old
+    # revision/finished index orders PostgreSQL NULLs first.
+    ("athena_perf_job_recent", "research_jobs", "revision, finished DESC NULLS LAST",
+     "(state = ANY (ARRAY['done'::text, 'failed'::text]))"),
+    ("athena_perf_queue_preview", "research_jobs", "revision, rowid", "(state = 'queued'::text)"),
+    ("athena_perf_job_roots", "research_jobs", "revision, rowid",
+     "((kind = 'phase'::text) AND (depth = 0) AND (topic <> 'DISCOVERY'::text))"),
+    ("athena_perf_original_mine", "research_jobs", "rowid",
+     "((topic <> 'DISCOVERY'::text) AND (kind = 'phase'::text) AND (state = 'done'::text) AND (report IS NOT NULL))"),
+    ("athena_perf_live_trials", "trials", "state, parent",
+     "(state = ANY (ARRAY['queued'::text, 'running'::text]))"),
+
 )
 
 BASE_INDEXES=INDEXES[:8]

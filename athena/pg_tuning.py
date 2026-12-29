@@ -117,10 +117,87 @@ def _checkpoints(raw):
     return _safe_numbers(row or (),fields+("reset_epoch",))
 
 
+def _query_activity(raw):
+    """Optional existing extension; numeric fingerprints, not SQL or binds."""
+    from .storage_transition import quote
+    row=raw.execute("""SELECT n.nspname FROM pg_catalog.pg_extension e
+        JOIN pg_catalog.pg_namespace n ON n.oid=e.extnamespace
+        WHERE e.extname='pg_stat_statements'""").fetchone()
+    if not row:
+        return {}
+    schema=quote(row[0])
+    fields=("calls","total_exec_time","rows","shared_blks_hit","shared_blks_read",
+            "shared_blks_dirtied","shared_blks_written","temp_blks_read","temp_blks_written","wal_bytes")
+    rows=raw.execute("SELECT queryid,"+",".join(fields[:-1])+""",wal_bytes::float8 FROM """+
+        schema+""".pg_stat_statements WHERE dbid=(SELECT oid FROM pg_catalog.pg_database WHERE datname=current_database())
+        AND userid=(SELECT oid FROM pg_catalog.pg_roles WHERE rolname=current_user)
+        AND toplevel AND queryid IS NOT NULL ORDER BY total_exec_time DESC LIMIT 32""")
+    return {str(row[0]):_safe_numbers(row[1:],fields) for row in rows if type(row[0]) is int}
+
+
+def qualification_plan(sample,host):
+    """Conservative, reversible A/B candidates, not server settings.
+
+    Host RAM can include ZFS ARC, other services or the wrong database host.
+    The operator must qualify cluster ownership and memory/disk budgets.
+    Never apply any suggested cluster value automatically.
+    """
+    settings=sample.get("settings",{})
+    result={}
+    ram=host.get("memory_headroom_bytes",0)
+    free=host.get("runtime_free_bytes",0)
+    if type(ram) in (int,float) and ram>=8<<30:
+        current=settings.get("shared_buffers",0)
+        if 0<current<131072:
+            result["shared_buffers_8kB"]=min(131072,max(32768,current*2))
+        if 0<settings.get("effective_cache_size",0)<ram//32768:
+            result["effective_cache_size_8kB"]=min(8*1024*1024,int(ram//32768))
+    if type(free) in (int,float) and free>=16<<30:
+        if 0<settings.get("max_wal_size",0)<4096:
+            result["max_wal_size_MB"]=min(4096,settings["max_wal_size"]*2)
+        if 0<settings.get("wal_buffers",0)<2048:
+            result["wal_buffers_8kB"]=min(2048,settings["wal_buffers"]*2)
+    for name in ("track_io_timing","track_wal_io_timing"):
+        if settings.get(name) is False:
+            result[name]=True
+    tables={}
+    for name,counters in sample.get("table_counters",{}).items():
+        if name in _TABLES and counters.get("n_live_tup",0)>=100000:
+            tables[name]={"autovacuum_vacuum_scale_factor":.02,"autovacuum_analyze_scale_factor":.01}
+    return dict(cluster_trial=result,table_trials=tables,requires_host_qualification=True)
+
+
+def tune_owned_tables(raw,schema):
+    """Explicit drained index maintenance, only caller-qualified managed DB.
+
+    Preserve explicit operator reloptions. More frequent statistics/vacuum
+    on large hot ATHENA tables; no shared-cluster changes.
+    """
+    from .storage_transition import quote
+    from .postgres_ledger import schema_name
+    scope=schema_name(schema)
+    rows=raw.execute("""SELECT c.relname,c.reloptions,s.n_live_tup
+        FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+        JOIN pg_catalog.pg_stat_user_tables s ON s.relid=c.oid
+        WHERE n.nspname=%s AND c.relname=ANY(%s)""",(schema,list(_TABLES))).fetchall()
+    changed=[]
+    for name,options,live in rows:
+        if name not in _TABLES or live<100000:
+            continue
+        explicit={v.split("=",1)[0] for v in options or []}
+        proposed={"autovacuum_vacuum_scale_factor":".02","autovacuum_analyze_scale_factor":".01"}
+        new={k:v for k,v in proposed.items() if k not in explicit}
+        if new:
+            raw.execute("ALTER TABLE "+scope+"."+quote(name)+" SET ("+
+                        ",".join(k+"="+v for k,v in new.items())+")")
+            changed.append(name)
+    return changed
+
+
 def sample(raw):
     """One observation; omit inaccessible counters and never reset statistics."""
     result={}
-    for section, read in (("settings",_settings),("database_counters",_database),("cluster_wal_counters",_wal),("table_counters",_tables),("table_io_counters",_table_io),("performance_index_counters",_index_activity),("cluster_checkpoint_counters",_checkpoints)):
+    for section, read in (("settings",_settings),("database_counters",_database),("cluster_wal_counters",_wal),("table_counters",_tables),("table_io_counters",_table_io),("performance_index_counters",_index_activity),("cluster_checkpoint_counters",_checkpoints),("query_counters",_query_activity)):
         try:
             values=read(raw)
             if values:
@@ -141,9 +218,9 @@ def session_profile(settings, headroom, *, local, analytical):
     """
     current=settings.get("work_mem")
     if (not analytical or not local or type(headroom) is not int or headroom<2<<30
-            or type(current) is not int or not 0<current<8192):
+            or type(current) is not int or not 0<current<16384):
         return {}
-    target=min(8192,headroom//(256*1024))
+    target=min(16384 if headroom>=32<<30 else 8192,headroom//(256*1024))
     return {"work_mem":target} if target>current else {}
 
 

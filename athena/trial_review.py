@@ -352,7 +352,8 @@ def themes(db,lab=None):
 def status(db, *, director_active=True):
     if not available(db):
         return dict(queued=0,running=0,verified=0,escalated=0,examples=[])
-    rows=db.execute("SELECT state,count(*) FROM meta_trial_reviews WHERE policy=? AND current=1 GROUP BY state",(POLICY,))
+    from . import pg_counts
+    rows=pg_counts.review_totals(db,POLICY)
     counts=Counter(dict(rows))
     examples=[dict(r) for r in db.execute("""SELECT q.trial AS id,q.reason,q.finished
         FROM meta_trial_reviews q

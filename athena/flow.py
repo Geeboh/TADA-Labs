@@ -71,10 +71,14 @@ def live(db, status):
 
     # ANALYZE reports averages across states, even when finished trials
     # dominate. Keep this on the sparse state index as the ledger grows.
-    for origin, target, state, source, job in db.execute("""
-            SELECT p.lab,t.lab,t.state,t.parent,t.id
-            FROM trials t CROSS JOIN trials p ON p.id=t.parent
-            WHERE unlikely(t.state IN ('queued','running')) AND p.lab<>t.lab"""):
+    trial_sql="""SELECT p.lab,t.lab,t.state,t.parent,t.id
+        FROM trials t CROSS JOIN trials p ON p.id=t.parent
+        WHERE unlikely(t.state IN ('queued','running')) AND p.lab<>t.lab"""
+    if getattr(db,"concurrent",False):
+        trial_sql="""SELECT p.lab AS origin,t.lab AS target,t.state,t.parent,t.id
+            FROM trials t JOIN LATERAL (SELECT lab FROM trials WHERE id=t.parent LIMIT 1) p ON true
+            WHERE t.state IN ('queued','running') AND p.lab<>t.lab"""
+    for origin, target, state, source, job in db.execute(trial_sql):
         lab = labs[target]
         add(routes, origin, target, state_of(state, lab["blocked"] or lab["mode"] == "paused"), source, job, observed=job in observed)
     for job in status["recent"]:
@@ -86,17 +90,35 @@ def live(db, status):
         recent = [job["id"] for job in research["recent"] if job["topic"] == discovery.TOPIC]
         # Probe questions by job and converging receipts by signature, never
         # walk the completed job history on a live poll.
-        rows = db.execute("""
-            WITH jobs AS (
-                SELECT id,state FROM research_jobs INDEXED BY research_order
-                WHERE revision=? AND state IN ('queued','running') AND topic=?
+        if getattr(db,"concurrent",False):
+            # Small live worklists must not be planned as hash joins against
+            # millions of completed jobs, questions or links. OFFSET 0 keeps
+            # the correlated probes bounded without discarding provenance.
+            rows=db.execute("""WITH jobs AS MATERIALIZED (
+                SELECT id,state FROM research_jobs WHERE revision=?
+                    AND state IN ('queued','running') AND topic=?
                 UNION ALL
-                SELECT j.id,j.state FROM json_each(?) r CROSS JOIN research_jobs j ON j.id=r.value
-                WHERE j.state IN ('done','failed'))
-            SELECT j.id,j.state,d.sources,l.sources
-            FROM jobs j CROSS JOIN discovery_questions d ON d.job=j.id
-            LEFT JOIN discovery_links l ON l.signature=d.signature""",
-            (research["revision"], discovery.TOPIC, json.dumps(recent)))
+                SELECT j.id,j.state FROM jsonb_array_elements_text(?::jsonb) r(value)
+                    JOIN LATERAL (SELECT id,state FROM research_jobs WHERE id=r.value
+                        AND state IN ('done','failed') LIMIT 1) j ON true)
+                SELECT j.id,j.state,d.sources AS direct,l.sources AS other FROM jobs j
+                JOIN LATERAL (SELECT signature,sources FROM discovery_questions
+                    WHERE job=j.id OFFSET 0) d ON true
+                LEFT JOIN LATERAL (SELECT sources FROM discovery_links
+                    WHERE signature=d.signature OFFSET 0) l ON true""",
+                (research["revision"],discovery.TOPIC,json.dumps(recent)))
+        else:
+            rows = db.execute("""
+                WITH jobs AS (
+                    SELECT id,state FROM research_jobs INDEXED BY research_order
+                    WHERE revision=? AND state IN ('queued','running') AND topic=?
+                    UNION ALL
+                    SELECT j.id,j.state FROM json_each(?) r CROSS JOIN research_jobs j ON j.id=r.value
+                    WHERE j.state IN ('done','failed'))
+                SELECT j.id,j.state,d.sources,l.sources
+                FROM jobs j CROSS JOIN discovery_questions d ON d.job=j.id
+                LEFT JOIN discovery_links l ON l.signature=d.signature""",
+                (research["revision"], discovery.TOPIC, json.dumps(recent)))
         seen = set()
         previous = None
         for job, state, direct, other in rows:

@@ -29,6 +29,8 @@ def cli():
     storage=subs.add_parser("storage",help="inspect or transfer the stopped ledger authority")
     storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts","indexes"])
     storage.add_argument("--backup-confirmed",action="store_true")
+    storage.add_argument("--without-status-projection",action="store_true",
+                         help="indexes only: deactivate rebuildable native status counters while drained")
     storage.add_argument("--start",action="store_true",help="launch after successful managed setup, receipt or index activation")
     site = subs.add_parser("pages", help="inspect the GitHub Pages publisher")
     subs.add_parser("updates", help="inspect managed software updates")
@@ -88,7 +90,10 @@ def cli():
     suggest.add_argument("--model", required=True)
     suggest.add_argument("--seconds", type=int, required=True)
     suggest.add_argument("--cost", type=float, required=True, help="USD threshold between requests")
-    return p.parse_args()
+    args=p.parse_args()
+    if args.command=="storage" and args.without_status_projection and args.action!="indexes":
+        p.error("--without-status-projection requires storage indexes")
+    return args
 
 
 def dashboard(base, args, shutdown):
@@ -258,11 +263,13 @@ def main():
             state["receipt_objects"]=False
             state["performance_indexes"]=False
             state["merit_projection"]=False
+            state["status_projection"]=False
             state["throughput_indexes"]=False
             if cfg["backend"]=="postgresql":
                 state["receipt_objects"]="unavailable"
                 state["performance_indexes"]="unavailable"
                 state["merit_projection"]="unavailable"
+                state["status_projection"]="unavailable"
                 state["throughput_indexes"]="unavailable"
                 if cfg.get("phase","active")=="active":
                     try:
@@ -270,6 +277,7 @@ def main():
                             state["receipt_objects"]=db.receipt_objects
                             state["performance_indexes"]=db.performance_indexes
                             state["merit_projection"]=db.merit_projection
+                            state["status_projection"]=db.status_projection
                             state["throughput_indexes"]=db.throughput_indexes
                     except (ValueError,RuntimeError,sqlite3.Error,OSError):
                         pass
@@ -296,7 +304,7 @@ def main():
             if args.action=="receipts":
                 show(operational_storage.activate_receipts(base))
             elif args.action=="indexes":
-                show(operational_storage.activate_indexes(base))
+                show(operational_storage.activate_indexes(base,status_projection=not args.without_status_projection))
             else:
                 show(managed_storage.setup(base,os.environ.get("ATHENA_POSTGRES_DSN")))
             subprocess.run([sys.executable,"-B","-S","-m","athena","doctor","--read-only"],cwd=workspace.ROOT,check=True,timeout=600)

@@ -62,12 +62,24 @@ def debt(db):
     # in the local pending window. Count both from the same SQL snapshot.
     batch=getattr(window,"inflight",())
     costs={result_journal.task_key(identity(job)[0],job):job["cost"] for job,_ in batch}
-    total=db.execute("""SELECT
+    running="""SELECT
         (SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running')+
         (SELECT count(*) FROM research_jobs WHERE state='running')+
-        (SELECT count(*) FROM meta_trial_reviews WHERE state='running')+
-        (SELECT coalesce(sum(CAST(j.value AS INTEGER)),0) FROM json_each(?) j
-         JOIN projected_receipts p ON p.key=j.key)""",(json.dumps(costs),)).fetchone()[0]
+        (SELECT count(*) FROM meta_trial_reviews WHERE state='running')"""
+    if not costs:
+        total=db.execute(running).fetchone()[0]
+    elif getattr(db,"concurrent",False):
+        # The inflight window is bounded; force per-key lookup instead of a
+        # planner-selected hash of the growing historical receipt table.
+        # Keep running counts and acknowledged costs in ONE SQL snapshot.
+        total=db.execute(running+""" + (SELECT coalesce(sum(j.cost),0)
+            FROM (VALUES """+",".join(["(?::text,?::bigint)"]*len(costs))+""") j(key,cost)
+            JOIN LATERAL (SELECT key FROM projected_receipts WHERE key=j.key LIMIT 1) p ON true)""",
+            [v for item in costs.items() for v in item]).fetchone()[0]
+    else:
+        total=db.execute(running+""" +
+            (SELECT coalesce(sum(CAST(j.value AS INTEGER)),0) FROM json_each(?) j
+             JOIN projected_receipts p ON p.key=j.key)""",(json.dumps(costs),)).fetchone()[0]
     return total+sum(job["cost"] for job,_ in window.analysis.values())
 
 

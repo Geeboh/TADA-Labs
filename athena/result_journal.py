@@ -858,7 +858,8 @@ def replay(journal,db,engine):
     # The database inbox contains durable records with either no
     # acknowledgment or an outstanding scientific analysis marker.
     # Complete both before recovering any interrupted claims.
-    while rows:=native_receipts.pending(db):
+    after=None
+    while rows:=native_receipts.pending(db,after=after):
         native=[]
         for key,checksum,text in rows:
             try:
@@ -874,6 +875,9 @@ def replay(journal,db,engine):
             native.append(Prepared(journal.path(key),checksum,validate(db,kind,job,result),time.monotonic(),raw))
         project_many(journal,db,native,engine)
         count+=len(native)
+        after=rows[-1][0]
+    # Retain the exact authoritative full check, including any earlier
+    # identity that could have reappeared. Never infer drain from a cursor.
     require_analysis_drained(db)
     return count
 

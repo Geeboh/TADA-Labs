@@ -269,3 +269,8 @@ rewritten; SQLite remains supported. Check `athena storage status` for
 `throughput_indexes: true`. A 64-receipt native fixture exercises four actual
 independent derivation workers, failure rollback, replay and exact marker
 retirement; corpus fixture timings are not live-host throughput measurements.
+
+The next corpus-scaling stage adds independently verified, optional sharded
+status projections and bounded native query probes; see
+[corpus-scaling qualification and database roles](ATHENA-CORPUS-SCALING.md)
+for activation, reversal, telemetry and the size-ladder fixture.

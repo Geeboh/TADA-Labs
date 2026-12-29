@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from athena import ledger, operational_storage, postgres_ledger, pg_indexes, discovery_frontier as f, work_queue as q, workspace, discovery
+from athena import ledger, operational_storage, postgres_ledger, pg_indexes, pg_counts, discovery_frontier as f, work_queue as q, workspace, discovery
 
 @unittest.skipUnless(os.environ.get("ATHENA_TEST_POSTGRES_DSN"),"dedicated PostgreSQL required")
 class QualifiedIndexes(unittest.TestCase):
@@ -21,6 +21,7 @@ class QualifiedIndexes(unittest.TestCase):
         def cleanup():
             with psycopg.connect(self.dsn) as conn:
                 conn.execute("DROP SCHEMA "+postgres_ledger.schema_name(self.schema)+" CASCADE")
+                conn.execute("DROP SCHEMA IF EXISTS "+postgres_ledger.quote(pg_counts.projection_schema(self.schema))+" CASCADE")
         self.addCleanup(cleanup)
 
     def test_native_additive_index_activation_is_atomic_idempotent(self):
@@ -32,6 +33,9 @@ class QualifiedIndexes(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 operational_storage.activate_indexes(self.base)
         self.assertEqual(operational_storage.activate_indexes(self.base)["added"],0)
+        # The derived projection can be deactivated under the same guard,
+        # including before a rollback to an older software revision.
+        self.assertTrue(operational_storage.activate_indexes(self.base,status_projection=False)["status_projection_removed"])
         # Test-only reconstruction of the immediately preceding catalog.
         import psycopg
         with psycopg.connect(self.dsn) as raw:
@@ -263,7 +267,103 @@ class QualifiedIndexes(unittest.TestCase):
             pg_indexes.verify_rank(db.raw)
             self.assertIsNone(db.raw.execute("SELECT athena_group FROM discovery_leads WHERE signature='late'").fetchone()[0])
 
+    def test_status_projection_catalog_guard_rechecked_on_reused_writer(self):
+        operational_storage.activate_indexes(self.base)
+        with closing(ledger.connect(self.base)) as db:
+            db.verify_write_session()
+            with db.raw.transaction():
+                db.raw.execute("CREATE INDEX fixture_unexpected ON "+pg_counts.table(db)+" (shard)")
+                with self.assertRaisesRegex(ValueError,"status projection catalog"):
+                    db.verify_contract()
+                db.raw.execute("DROP INDEX "+postgres_ledger.quote(pg_counts.projection_schema(db.schema))+".fixture_unexpected")
+            db.verify_write_session()
+
+    def test_status_projection_corpus_and_exact_transactional_deltas(self):
+        # Immutable synthetic history is not scientific evidence. Grow the
+        # same fixture from 100k to 1M (optionally 5M) before measuring again.
+        self.assertTrue(operational_storage.activate_indexes(self.base)["status_projection_added"])
+        maximum=int(os.environ.get("ATHENA_TEST_SCALE_ROWS","100000"))
+        self.assertIn(maximum,(100000,1000000,5000000))
+        with closing(ledger.connect(self.base)) as db:
+            self.assertTrue(db.status_projection)
+            rev=workspace.ROOT.name
+            owners=["LAB-001","LAB-003"]
+            def snapshot():
+                return (sorted(tuple(r) for r in pg_counts.research_totals(db,rev,owners,True)),
+                        sorted(tuple(r) for r in pg_counts.trial_totals(db)),
+                        sorted(tuple(r) for r in pg_counts.review_totals(db,"fixture")),
+                        pg_counts.discoveries(db,"fixture"))
+            def parity():
+                actual=snapshot()
+                db.status_projection=False
+                try:
+                    self.assertEqual(actual,snapshot())
+                finally:
+                    db.status_projection=True
+                pg_counts.verify(db.raw,db.schema)
+            with db.raw.transaction():
+                db.raw.execute("""INSERT INTO trials(id,lab,number,state,review)
+                    VALUES('count-trial','LAB-001',99999999,'done','pending')""")
+                db.raw.execute("""INSERT INTO meta_trial_reviews(trial,digest,policy)
+                    VALUES('count-trial','fixture','fixture')""")
+            previous=0
+            for size in [n for n in (100000,1000000,5000000) if n<=maximum]:
+                with db.raw.transaction():
+                    db.raw.execute("""INSERT INTO research_jobs
+                        (id,revision,kind,topic,programme,title,metric,question,recipe,depth,atlas,owner,state,finished)
+                        SELECT 'scale-'||n,%s,'phase',CASE WHEN n%%2=0 THEN 'DISCOVERY' ELSE 'fixture' END,
+                        'p','t','Bs','q','scale-'||n,n%%3,n%%2,
+                        CASE WHEN n%%3=0 THEN NULL ELSE 'LAB-001' END,'done',n
+                        FROM generate_series(%s,%s) n""",(rev,previous+1,size))
+                    db.raw.execute("ANALYZE research_jobs")
+                    db.raw.execute("ANALYZE "+pg_counts.table(db))
+                parity()
+                previous=size
+                plans=[]
+                for sql in (
+                    "SELECT state,count(*) FROM research_jobs WHERE revision=%s GROUP BY state",
+                    "SELECT dim[2],sum(n) FROM "+pg_counts.table(db)+
+                    " WHERE relation='research_jobs' AND dim[1]=%s AND n>0 GROUP BY 1"):
+                    result=db.raw.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+sql,(rev,)).fetchone()[0][0]
+                    plan=result["Plan"]
+                    plans.append((round(result["Execution Time"],3),plan.get("Shared Hit Blocks",0)+plan.get("Shared Read Blocks",0)))
+                self.assertLess(plans[1][1],plans[0][1])
+                print("Status scale rows, source/projected (ms, buffers):",size,plans)
+            with db.raw.transaction():
+                db.raw.execute("UPDATE research_jobs SET state='failed',owner=NULL WHERE id='scale-1'")
+                db.raw.execute("DELETE FROM research_jobs WHERE id='scale-2'")
+                db.raw.execute("UPDATE trials SET review='accepted' WHERE id='count-trial'")
+                db.raw.execute("UPDATE meta_trial_reviews SET state='verified',current=0 WHERE trial='count-trial'")
+                db.raw.execute("""INSERT INTO discovery_questions(signature,profile,recipe,job,motive,sources,created)
+                    VALUES('scale-question','fixture','{}','scale-3','fixture','[]',0)""")
+                db.raw.execute("""INSERT INTO discovery_merit VALUES('scale-group','fixture',2,1.0,2,0,0)""")
+                db.raw.execute("""INSERT INTO discovery_leads(signature,recipe,motive,sources,parent)
+                    VALUES('scale-lead','{}','fixture','[]','scale-3')""")
+                db.raw.execute("""INSERT INTO discovery_merit_sources VALUES('scale-3','scale-condition','scale-group')""")
+            parity()
+            ranked=f.ranked_leads(db,64)
+            db.status_projection=False
+            self.assertEqual([tuple(r) for r in ranked],[tuple(r) for r in f.ranked_leads(db,64)])
+            db.status_projection=True
+            with db.raw.transaction():
+                db.raw.execute("INSERT INTO discovery_merit VALUES('scale-group-2','fixture',3,2.0,3,0,0)")
+                db.raw.execute("INSERT INTO discovery_merit_sources VALUES('scale-4','scale-condition-2','scale-group-2')")
+                db.raw.execute("UPDATE discovery_leads SET parent='scale-4' WHERE signature='scale-lead'")
+            parity()
+            with db.raw.transaction():
+                db.raw.execute("UPDATE discovery_leads SET parent='scale-5' WHERE signature='scale-lead'")
+            parity()
+            before=snapshot()
+            with self.assertRaisesRegex(RuntimeError,"abort"):
+                with db.raw.transaction():
+                    db.raw.execute("DELETE FROM discovery_leads WHERE signature='scale-lead'")
+                    db.raw.execute("UPDATE research_jobs SET state='queued' WHERE id='scale-3'")
+                    raise RuntimeError("abort")
+            self.assertEqual(snapshot(),before)
+            parity()
+
     def test_projection_concurrent_arrivals_and_portable_roundtrip(self):
+        operational_storage.activate_indexes(self.base)
         with closing(ledger.connect(self.base)) as db:
             with db.raw.transaction():
                 db.raw.execute("""INSERT INTO research_jobs(id,revision,kind,topic,programme,title,metric,question,recipe,depth,atlas)
