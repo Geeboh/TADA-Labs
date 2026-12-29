@@ -15,13 +15,12 @@ from pathlib import Path
 import re
 import shutil
 import stat
-import tempfile
 import threading
 import time
 
 from . import backend, doctor_verify as v, evidence_conversion as tracking
 from . import postgres_ledger as pg, resilience, result_journal as journal
-from . import storage_transition, workspace, operation_telemetry as telemetry
+from . import storage_transition, workspace, operation_telemetry as telemetry, archive_publication as publication
 
 PREFIX = "!ATHENA-PARQUET-v1:"
 FIELDS = ("question", "outcome", "finding", "boundary", "transfer", "decision", "input_sha256")
@@ -210,6 +209,7 @@ class Reader:
         self.connection=None
         self.inventory=None
         self.offline=offline
+        self.pending=None
 
     def close(self):
         if self.connection is not None:
@@ -233,7 +233,7 @@ class Reader:
         info=self.manifests().get(file)
         if info is None:
             raise ValueError("Unregistered Parquet segment")
-        path=self.directory/(file+".parquet")
+        path=self.pending.path(file) if self.pending is not None else self.directory/(file+".parquet")
         with os.fdopen(v._safe_fd(path,os.O_RDONLY),"rb") as f:
             if os.fstat(f.fileno()).st_size!=info[0]:
                 raise ValueError("Parquet segment size differs")
@@ -258,7 +258,7 @@ class Reader:
         info=self.manifests().get(file)
         if info is None:
             raise ValueError("Unregistered Parquet segment")
-        path=self.directory/(file+".parquet")
+        path=self.pending.path(file) if self.pending is not None else self.directory/(file+".parquet")
         st=path.lstat()
         if (not stat.S_ISREG(st.st_mode) or st.st_uid!=os.getuid() or st.st_nlink!=1
                 or st.st_mode&0o077 or st.st_size!=info[0]):
@@ -298,8 +298,13 @@ class Reader:
             return obj
 
 
-def _write_segment(reader,objects,operation=None):
+def _write_segment(reader,objects,operation=None,*,pending=None):
     mark=operation.mark if operation else lambda name: None
+    if pending is None:
+        with publication.Publication(reader.directory) as single:
+            segment=_write_segment(reader,objects,operation,pending=single)
+            single.flush(operation)
+            return segment
     mark("compression")
     if not objects:
         raise ValueError("Empty Parquet segment")
@@ -309,34 +314,36 @@ def _write_segment(reader,objects,operation=None):
     if shutil.disk_usage(reader.directory).free < journal.RESERVE+logical*2+CHUNK_BYTES:
         raise ValueError("Insufficient free space for durable Parquet segment")
     conn=reader.conn()
-    with tempfile.TemporaryDirectory(prefix=".prepare-",dir=reader.directory) as tmp:
-        path=Path(tmp)/"segment.parquet"
-        conn.execute("CREATE OR REPLACE TEMP TABLE packet_objects(digest VARCHAR,payload BLOB)")
-        conn.execute("INSERT INTO packet_objects SELECT unnest(?),unnest(?)",
-                     [list(objects),list(objects.values())])
-        conn.execute("COPY packet_objects TO ? (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 2048)",[str(path)])
-        conn.execute("DROP TABLE packet_objects")
-        mark("file sync")
-        os.chmod(path,0o600)
-        with path.open("rb") as stream:
-            file=__import__("hashlib").file_digest(stream,"sha256").hexdigest()
-            size=os.fstat(stream.fileno()).st_size
-            os.fsync(stream.fileno())
-        mark("readback")
-        if dict(conn.execute("SELECT digest,payload FROM read_parquet(?)",[str(path)]).fetchall())!=objects:
-            raise ValueError("Parquet segment readback differs")
-        target=reader.directory/(file+".parquet")
-        try:
-            os.link(path,target)
-        except FileExistsError:
-            with os.fdopen(v._safe_fd(target,os.O_RDONLY),"rb") as f:
-                if os.fstat(f.fileno()).st_size!=size or __import__("hashlib").file_digest(f,"sha256").hexdigest()!=file:
-                    raise ValueError("Conflicting Parquet segment")
-        # Remove only the temporary hard link; immutable published segment
-        # remains, with a single link, before publishing any registry row.
-        path.unlink()
-        mark("directory sync")
-        journal.sync_directory(reader.directory)
+    path=pending.stage()
+    conn.execute("CREATE OR REPLACE TEMP TABLE packet_objects(digest VARCHAR,payload BLOB)")
+    conn.execute("INSERT INTO packet_objects SELECT unnest(?),unnest(?)",
+                 [list(objects),list(objects.values())])
+    conn.execute("COPY packet_objects TO ? (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 2048)",[str(path)])
+    conn.execute("DROP TABLE packet_objects")
+    mark("readback")
+    os.chmod(path,0o600)
+    with path.open("rb") as stream:
+        file=__import__("hashlib").file_digest(stream,"sha256").hexdigest()
+        size=os.fstat(stream.fileno()).st_size
+    if dict(conn.execute("SELECT digest,payload FROM read_parquet(?)",[str(path)]).fetchall())!=objects:
+        raise ValueError("Parquet segment readback differs")
+    target=reader.directory/(file+".parquet")
+    # An interrupted prior group may have left an exact durable final file.
+    # Verify and resync that actual inode, never assume it is trustworthy.
+    try:
+        info=target.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        if file not in reader.manifests():
+            if info.st_nlink==2:
+                publication.recover_staged_link(reader.directory,target,size,file)
+            publication.clear_empty_staging(reader.directory)
+        with os.fdopen(v._safe_fd(target,os.O_RDONLY),"rb") as f:
+            if os.fstat(f.fileno()).st_size!=size or __import__("hashlib").file_digest(f,"sha256").hexdigest()!=file:
+                raise ValueError("Conflicting Parquet segment")
+        path=target
+    pending.add(file,size,path)
     return file,size,len(objects),logical
 
 
@@ -494,6 +501,90 @@ def _copy_payloads(db,kind,rows):
                 yield rowid,raw
 
 
+def _prepare_window(db,reader,kind,rows,last,controller,pending,operation):
+    """Validate and stage a bounded source window inside the private transaction."""
+    mark=operation.mark if operation else lambda name: None
+    target=aux(db.schema)
+    mark("reference verification")
+    selected=[]; volume=0; advance=0
+    for row in rows:
+        ref=_ref(reader,kind,row)
+        if ref is not None:
+            f=decode_pointer(reader.key,db.authority_id,ref)
+            if f["validator"]!=reader.validator:
+                make_record(kind,f["id"],f["meta"],reader.read(ref))
+            advance+=1; last=row[0]
+            continue
+        n=row[6]
+        limit=MAX_BYTES if kind=="trials" else journal.MAX_RECORD
+        if type(n) is not int or not 0<n<=limit:
+            raise ValueError("Missing or oversized source evidence")
+        if selected and volume+n>controller.byte_limit:
+            break
+        selected.append(row); volume+=n; last=row[0]
+        if volume>=controller.byte_limit:
+            break
+    if not selected:
+        return last,advance,0,0
+    by_id={row[0]:row for row in selected}
+    staged=[]; objects={}
+    mark("source COPY")
+    validation=0.0
+    for pos,raw in _copy_payloads(db,kind,selected):
+        checked=time.monotonic()
+        row=by_id.pop(pos)
+        identity,fields,stamp,size,*_=_metadata(kind,row)
+        if not isinstance(raw,str) or len(raw.encode("utf8"))!=size:
+            raise ValueError("COPY source inventory differs")
+        f,body=make_record(kind,identity,fields,raw)
+        objects.setdefault(f["object"],body)
+        staged.append((f,stamp))
+        validation+=time.monotonic()-checked
+    if by_id:
+        raise ValueError("COPY omitted source evidence")
+    mark("object lookup")
+    if operation: operation.attribute("source COPY","validation",validation)
+    known={r[0]:(r[1],r[2]) for r in db.raw.execute(
+        "SELECT o.digest,o.file,o.bytes FROM unnest(%s::text[]) AS k(digest) "
+        "JOIN LATERAL (SELECT digest,file,bytes FROM "+target+".objects WHERE digest=k.digest OFFSET 0) o ON true",(list(objects),))}
+    missing={key:raw for key,raw in objects.items() if key not in known}
+    if missing:
+        segment=_write_segment(reader,missing,operation,pending=pending)
+        mark("registry COPY")
+        db.raw.execute("INSERT INTO "+target+".segments VALUES(%s,%s,%s,%s)",segment)
+        with db.raw.cursor().copy("COPY "+target+".objects(digest,file,bytes) FROM STDIN") as cp:
+            for key,body in missing.items():
+                cp.write_row((key,segment[0],len(body)))
+                known[key]=(segment[0],len(body))
+        reader.inventory[segment[0]]=segment[1:]
+    mark("deduplicated verification")
+    staged.sort(key=lambda item: known[item[0]["object"]][0])
+    references=[]
+    for fields,stamp in staged:
+        file,size=known[fields["object"]]
+        if size!=len(objects[fields["object"]]):
+            raise ValueError("Parquet deduplicated object length differs")
+        fields["file"]=file
+        fields["validator"]=reader.validator
+        pointer=pointer_text(reader.key,db.authority_id,fields)
+        if fields["object"] not in missing:
+            # make_record already verified the original and exact
+            # receipt factoring. Compare its canonical object
+            # bytes to the authenticated archived object, rather
+            # than decode and reconstruct the same raw receipt
+            # again. Missing mappings still fail closed.
+            if reader._object(decode_pointer(reader.key,db.authority_id,pointer))!=objects[fields["object"]]:
+                raise ValueError("Parquet deduplicated object bytes differ")
+        meta=v.packed(fields["meta"]).decode("ascii")
+        args=(fields["kind"],fields["id"],stamp,meta,pointer,fields["bytes"])
+        references.append((*args,mac(reader.key,db.authority_id,"ref",*args)))
+    mark("registry COPY")
+    with db.raw.cursor().copy("COPY "+target+".refs(kind,identity,stamp,metadata,pointer,raw_bytes,mac) FROM STDIN") as cp:
+        for args in references:
+            cp.write_row(args)
+    return last,advance,len(staged),volume
+
+
 def prepare_locked(base,db,operation=None):
     mark=operation.mark if operation else lambda name: None
     if not tracking.generation(db):
@@ -503,113 +594,86 @@ def prepare_locked(base,db,operation=None):
         install_catalog(db); _refresh(db)
         reader.check_inventory()
         counts={}
-        target=aux(db.schema)
+        fs=publication.filesystem(reader.directory)
+        if operation: operation.storage_filesystem=fs
         for kind in SPECS:
-            last=0; converted=0
+            last=0; converted=0; done=False
             controller=telemetry.Batch(BATCH,maximum_bytes=CHUNK_BYTES)
+            groups=publication.Group(fs)
             if operation: operation.begin("prepare "+kind)
             total=db.raw.execute("SELECT count(*) FROM "+SPECS[kind][0]+
                  (" WHERE state='done'" if kind=="trials" else "")).fetchone()[0]
             progress=v.Progress("Parquet preparation "+kind,total)
-            # Scan metadata in rowid order; reuse already committed proofs and
-            # emit progress even after an interrupted conversion.
-            while True:
+            while not done:
                 began=time.monotonic()
-                mark("metadata")
-                if operation:
-                    operation.batch_limit=controller.limit
-                    operation.batch_byte_limit=controller.byte_limit
-                with db.raw.transaction():
+                pending=publication.Publication(reader.directory)
+                windows=advance=fresh=volume=0
+                byte_capped=False
+                timings=[]
+                # Group size is bounded independently of the single segment
+                # format and the per-window scratch allocation.
+                with pending, db.raw.transaction():
+                    reader.pending=pending
                     db.raw.execute("SET LOCAL synchronous_commit=on")
                     db.raw.execute("LOCK TABLE "+SPECS[kind][0]+" IN SHARE MODE")
-                    rows=db.raw.execute(_queries(db,kind),(last,controller.limit)).fetchall()
-                    if not rows:
-                        break
-                    mark("reference verification")
-                    selected=[]; volume=0; advance=0
-                    for row in rows:
-                        ref=_ref(reader,kind,row)
-                        if ref is not None:
-                            f=decode_pointer(reader.key,db.authority_id,ref)
-                            if f["validator"]!=reader.validator:
-                                make_record(kind,f["id"],f["meta"],reader.read(ref))
-                            advance+=1; last=row[0]
-                            continue
-                        n=row[6]
-                        limit=MAX_BYTES if kind=="trials" else journal.MAX_RECORD
-                        if type(n) is not int or not 0<n<=limit:
-                            raise ValueError("Missing or oversized source evidence")
-                        if selected and volume+n>controller.byte_limit:
+                    while windows<groups.limit:
+                        mark("metadata")
+                        if operation:
+                            operation.batch_limit=controller.limit
+                            operation.batch_byte_limit=controller.byte_limit
+                            operation.group_limit=groups.limit
+                            operation.pending_segments=len(pending.files)
+                            operation.pending_bytes=pending.bytes
+                        rows=db.raw.execute(_queries(db,kind),(last,controller.limit)).fetchall()
+                        if not rows:
+                            done=True
                             break
-                        selected.append(row); volume+=n; last=row[0]
-                        if volume>=controller.byte_limit:
+                        t=time.monotonic()
+                        last,reused,staged,size=_prepare_window(db,reader,kind,rows,last,controller,pending,operation)
+                        windows+=1; advance+=reused; fresh+=staged; volume+=size
+                        if staged: timings.append((staged,size,time.monotonic()-t))
+                        if operation:
+                            operation.pending_segments=len(pending.files)
+                            operation.pending_bytes=pending.bytes
+                        # No independent stage can grow without bound. A
+                        # single oversize record is subject to existing caps.
+                        byte_capped=volume>=publication.MAX_GROUP_BYTES-MAX_BYTES
+                        if byte_capped or (operation and operation.pressure=="memory pressure"):
                             break
-                    if advance:
-                        progress.advance(count=advance,reused=advance)
-                    if not selected:
-                        if operation: operation.batch(advance,0,controller.limit)
-                        continue
-                    by_id={row[0]:row for row in selected}
-                    staged=[]; objects={}
-                    mark("source COPY")
-                    validation=0.0
-                    for pos,raw in _copy_payloads(db,kind,selected):
-                        checked=time.monotonic()
-                        row=by_id.pop(pos)
-                        identity,fields,stamp,size,*_=_metadata(kind,row)
-                        if not isinstance(raw,str) or len(raw.encode("utf8"))!=size:
-                            raise ValueError("COPY source inventory differs")
-                        f,body=make_record(kind,identity,fields,raw)
-                        objects.setdefault(f["object"],body)
-                        staged.append((f,stamp))
-                        validation+=time.monotonic()-checked
-                    if by_id:
-                        raise ValueError("COPY omitted source evidence")
-                    mark("object lookup")
-                    if operation: operation.attribute("source COPY","validation",validation)
-                    known={r[0]:(r[1],r[2]) for r in db.raw.execute(
-                        "SELECT o.digest,o.file,o.bytes FROM unnest(%s::text[]) AS k(digest) "
-                        "JOIN LATERAL (SELECT digest,file,bytes FROM "+target+".objects WHERE digest=k.digest OFFSET 0) o ON true",(list(objects),))}
-                    missing={key:raw for key,raw in objects.items() if key not in known}
-                    if missing:
-                        segment=_write_segment(reader,missing,operation)
-                        mark("registry COPY")
-                        db.raw.execute("INSERT INTO "+target+".segments VALUES(%s,%s,%s,%s)",segment)
-                        with db.raw.cursor().copy("COPY "+target+".objects(digest,file,bytes) FROM STDIN") as cp:
-                            for key,body in missing.items():
-                                cp.write_row((key,segment[0],len(body)))
-                                known[key]=(segment[0],len(body))
-                        reader.inventory[segment[0]]=segment[1:]
-                    mark("deduplicated verification")
-                    staged.sort(key=lambda item: known[item[0]["object"]][0])
-                    references=[]
-                    for fields,stamp in staged:
-                        file,size=known[fields["object"]]
-                        if size!=len(objects[fields["object"]]):
-                            raise ValueError("Parquet deduplicated object length differs")
-                        fields["file"]=file
-                        fields["validator"]=reader.validator
-                        pointer=pointer_text(reader.key,db.authority_id,fields)
-                        if fields["object"] not in missing:
-                            # make_record already verified the original and exact
-                            # receipt factoring. Compare its canonical object
-                            # bytes to the authenticated archived object, rather
-                            # than decode and reconstruct the same raw receipt
-                            # again. Missing mappings still fail closed.
-                            if reader._object(decode_pointer(reader.key,db.authority_id,pointer))!=objects[fields["object"]]:
-                                raise ValueError("Parquet deduplicated object bytes differ")
-                        meta=v.packed(fields["meta"]).decode("ascii")
-                        args=(fields["kind"],fields["id"],stamp,meta,pointer,fields["bytes"])
-                        references.append((*args,mac(reader.key,db.authority_id,"ref",*args)))
-                    mark("registry COPY")
-                    with db.raw.cursor().copy("COPY "+target+".refs(kind,identity,stamp,metadata,pointer,raw_bytes,mac) FROM STDIN") as cp:
-                        for args in references:
-                            cp.write_row(args)
-                    converted+=len(staged)
+                    # Catalog inserts are NOT committed until every verified
+                    # file and its directory entry are durable. An error or
+                    # interrupt aborts the entire transaction; source retained.
+                    sync_seconds=pending.flush(operation)
+                    reader.pending=None
                     mark("commit")
-                if operation: operation.batch(len(staged)+advance,volume,controller.limit)
-                controller.observe(len(staged),volume,time.monotonic()-began,operation.pressure if operation else False)
-                progress.advance(count=len(staged),payload_bytes=volume)
+                if operation:
+                    operation.pending_segments=0
+                    operation.pending_bytes=0
+                    if windows:
+                        if fresh: operation.publication_groups+=1
+                        operation.published_segments+=len(pending.files)
+                        operation.group_rows=fresh+advance
+                        operation.group_bytes=volume
+                        operation.batch(fresh+advance,volume,controller.limit)
+                        operation.batch_rows=reused+staged
+                        operation.batch_bytes=size
+                # Proof/progress advances only after the durable transaction.
+                converted+=fresh
+                if advance: progress.advance(count=advance,reused=advance)
+                if fresh: progress.advance(count=fresh,payload_bytes=volume)
+                pressure=operation.pressure if operation else False
+                # Do not shrink fetch windows simply because a file flush is
+                # slow. The independent group controller sees that overhead.
+                if pressure=="memory pressure":
+                    controller.observe(0,0,0,pressure)
+                else:
+                    for staged,size,seconds in timings:
+                        prior=controller.limit,controller.byte_limit
+                        controller.observe(staged,size,seconds,pressure)
+                        if (controller.limit,controller.byte_limit)!=prior:
+                            break
+                groups.observe(windows if not advance else 0,fresh,volume,time.monotonic()-began,sync_seconds,pressure,
+                               byte_capped=byte_capped and not advance)
             progress.emit()
             if progress.count!=total:
                 raise ValueError("Prepared evidence inventory differs")

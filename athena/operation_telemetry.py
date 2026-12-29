@@ -14,7 +14,7 @@ import tempfile
 import threading
 import time
 
-from . import diagnose, instrument, postgres_ledger
+from . import diagnose, instrument, postgres_ledger, archive_publication
 
 FILE = "meta-operation.json"
 RETAIN = 24
@@ -26,7 +26,8 @@ PHASES = ("prepare trials", "prepare receipts", "activate trials", "activate rec
           "restore trials", "restore receipts", "reclaim", "prepare")
 FIELDS = ("at", "elapsed_seconds", "stage_seconds", "batch_rows", "batch_limit",
           "batch_bytes", "batch_byte_limit", "rows", "bytes", "phase_rows", "phase_bytes", "phase_elapsed_seconds", "rolling_rows_s", "rolling_bytes_s",
-          "average_rows_s", "rolling_window_seconds", "started_at", "blocked_sessions", "database_io", "observer_errors")
+          "average_rows_s", "rolling_window_seconds", "started_at", "blocked_sessions", "database_io", "observer_errors", "group_limit", "group_rows", "group_bytes", "pending_segments",
+          "pending_bytes", "publication_groups", "published_segments", "sync_workers")
 HOST = ("logical_cpus", "load_1m", "runtime_free_bytes", "available_memory_bytes",
         "memory_headroom_bytes", "cpu_busy_pct", "cpu_iowait_pct",
         "cpu_some_avg10_pct", "cpu_full_avg10_pct", "io_some_avg10_pct",
@@ -45,7 +46,7 @@ def public(row):
         return {}
     result = diagnose._metrics(row, FIELDS)
     for key, allowed in (("phase", PHASES), ("stage", STAGES), ("dominant_stage", STAGES), ("cause", CAUSES),
-                         ("state", ("running", "completed", "failed"))):
+                         ("state", ("running", "completed", "failed")), ("storage_filesystem", archive_publication.FILESYSTEMS)):
         if row.get(key) in allowed:
             result[key] = row[key]
     for key, fields in (("host", HOST), ("database", DB), ("wal", WAL), ("checkpoint", CHECKPOINT), ("stage_ms", STAGES), ("interval_stage_ms", STAGES)):
@@ -165,6 +166,9 @@ class Operation:
         self.rows = self.bytes = 0
         self.phase_start, self.phase_row_base, self.phase_byte_base = self.start, 0, 0
         self.batch_rows = self.batch_bytes = self.batch_limit = self.batch_byte_limit = 0
+        self.storage_filesystem = "unknown"
+        self.group_limit = self.group_rows = self.group_bytes = self.pending_segments = self.pending_bytes = 0
+        self.publication_groups = self.published_segments = self.sync_workers = 0
         self.stage_ms = {}
         self.recent = deque([(self.start, 0, 0)], maxlen=16)
         self.stop = threading.Event()
@@ -188,6 +192,7 @@ class Operation:
 
     def begin(self, phase):
         self.phase = phase
+        self.group_limit = self.group_rows = self.group_bytes = self.pending_segments = self.pending_bytes = self.sync_workers = 0
         self.phase_start=time.monotonic()
         self.phase_row_base,self.phase_byte_base=self.rows,self.bytes
         self.recent=deque([(self.phase_start,self.rows,self.bytes)],maxlen=16)
@@ -213,7 +218,10 @@ class Operation:
                     rolling_rows_s=(self.rows-first[1])/duration,
                     rolling_bytes_s=(self.bytes-first[2])/duration,
                     average_rows_s=(self.rows-self.phase_row_base)/max(.001,now-self.phase_start),
-                    stage_ms=dict(self.stage_ms), observer_errors=self.errors)
+                    storage_filesystem=self.storage_filesystem, group_limit=self.group_limit, group_rows=self.group_rows,
+                    group_bytes=self.group_bytes, pending_segments=self.pending_segments, pending_bytes=self.pending_bytes,
+                    publication_groups=self.publication_groups, published_segments=self.published_segments,
+                    sync_workers=self.sync_workers, stage_ms=dict(self.stage_ms), observer_errors=self.errors)
 
     def capture(self, row):
         from . import backend, pg_tuning
