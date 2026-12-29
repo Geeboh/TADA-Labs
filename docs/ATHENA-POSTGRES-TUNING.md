@@ -84,3 +84,59 @@ arbitrary externally supplied TCP connection strings: a silent half-open
 remote socket may delay a retry until the transport detects failure.
 Remote deployments should qualify transport keepalives and failure latency
 separately before claiming bounded end-to-end failover time.
+
+## Independent pipeline pacing and scientific derivation
+
+A 30-second host export showed only 4–6 live slots (64 configured), with
+60 durable claims, including 42 deferred scientific derivations. The pacing
+limit of 64 was previously applied to the **combined** debt. A new native
+execution window applies the adaptive limit to the primary claims alone,
+while the existing absolute three-cohort bound still includes every
+unprojected/acknowledged-inflight/deferred claim and the normal physical
+slot cap still applies. With 18 primary and 42 derivation slots, a primary
+limit of 64 gives 46 remaining admission slots, not four (before other
+eligibility and safety constraints). At 192 combined slots, no new claim
+is admitted. Review reservations and timing exclusions still apply.
+
+Primary and derivation ages/rates are reported independently. Normal
+analysis lag cannot by itself lower primary admission; genuine primary
+receipt stalls still reduce the primary limit. The historical census and
+frontier refill use the existing maintenance executor, not the live
+derivation executor. Historical passes remain bounded and paced. Scientific
+proposal planning is deterministic and computed in independent result
+workers when possible; replay re-computes it from the same verified
+measurement. A failed optional plan cannot prevent durable storage.
+Only homogeneous acknowledged discovery derivation batches combine lead
+inserts, with bounded SQL chunks and original first-seen provenance order.
+Merit contributions and receipt-marker deletion remain in the same
+serializable transaction. The single shared-state writer dynamically
+batches up to 16 results, shrinking slow batches; it is not unsafe
+parallel modification of shared scientific state.
+
+Direct intake adapts its coalescing window between 4 and 12 ms; existing
+32-record and byte limits, full synchronous durability, group
+acknowledgement, retries, and journal fallback remain. A reused native
+writer verifies manifest identity, all three durability settings and all
+five catalog sections before each batch. The checks now use two round
+trips rather than nine; catalog hash bytes and existing migration
+manifests are unchanged. Catalog verification tests compare the previous
+five-query fingerprint and detect a modified catalog.
+
+Diagnostics expose installed collector build where known, primary claim
+limit, combined bound, headroom, rolling receipt rates, inbox batching
+and verification/commit timings, process-visible memory headroom,
+mount-root cgroup limits (not necessarily the PostgreSQL process limits),
+scoped table scan/dead tuple/maintenance counters, and cluster checkpoint
+counters where available. Automatic slowdown captures include selected
+table scan and checkpoint counters. They never export SQL text, credentials,
+filesystem paths or research identities.
+
+The host's 128 MiB shared_buffers, 4 MiB work_mem, 1 GiB max_wal_size and
+disabled I/O timing merit a controlled deployment-specific qualification.
+This change does not modify cluster settings: determine PostgreSQL's actual
+memory/cgroup allowance and storage latency before increasing memory or WAL
+budgets, and retain fsync, full_page_writes and synchronous_commit. Collect
+a representative diagnostic after updating; compare receipt/derivation
+rates, stage ages, cache hit/read and temp/WAL deltas over the same workload.
+Fixture qualification proves bounded continued admission and crash/replay
+integrity, not a specific live-host speedup.

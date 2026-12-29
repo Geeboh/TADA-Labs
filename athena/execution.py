@@ -18,6 +18,7 @@ class Window:
         self.inflight=()
         self.analysis={}
         self.review_headroom=0
+        self.split_budget=False
 
     def release(self,journal,job,entry):
         key=identity(job)
@@ -79,8 +80,15 @@ def remaining(db,slots,*,science=False):
     # Reviews never bypass the absolute cap, and the reservation expires on
     # the next director observation of demand and resource availability.
     reserve=window.review_headroom if science else 0
-    soft=getattr(window,"soft_limit",3*slots)
-    return max(0,min(3*slots,max(slots,soft))-debt(db)-reserve)
+    soft=min(3*slots,max(slots,getattr(window,"soft_limit",3*slots)))
+    total=debt(db)
+    if not window.split_budget:
+        return max(0,soft-total-reserve)
+    # Scientific work has already passed primary projection. Count it against
+    # the absolute durable ceiling, not the primary pacing limit a second time.
+    # Never promise capacity beyond the existing three-cohort crash bound.
+    analysis=sum(job["cost"] for job,_ in window.analysis.values())
+    return max(0,min(soft-max(0,total-analysis),3*slots-total)-reserve)
 
 
 def pending(db,key):

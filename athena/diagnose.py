@@ -3,6 +3,7 @@ from contextlib import closing, suppress
 import json
 import math
 import os
+import re
 from pathlib import Path
 import shutil
 import stat
@@ -22,7 +23,7 @@ _STAGES = (
     "Retire committed journal segments", "Journal batch complete",
     "Sync archive partitions", "Sync archive root", "Sync journal partitions", "Verify archived objects",
     "verify native inbox session", "commit native inbox", "coalesce native inbox", "idle",
-    "Read native receipt objects", "Verify native receipt objects",
+    "Read native receipt objects", "Verify native receipt objects", "Commit scientific leads",
 )
 _SHUTDOWN = _STAGES + (
     "joining updater", "joining engineering", "joining qualification", "joining deep dive",
@@ -40,7 +41,7 @@ _FIELDS = (
     "awaiting_commit_slots", "durable_claim_slots", "analysis_slots", "review_backlog_headroom",
     "backlog_capacity", "sample_interval_seconds", "phase_eligible", "resource_slots", "review_slots",
     "nontechnical_slots", "idle_with_eligible_seconds", "projection_batch_limit", "storage_timing_deferred",
-    "unexplained_seconds",
+    "unexplained_seconds", "primary_claim_slots", "primary_claim_limit", "durable_admission_headroom", "split_budget",
 )
 
 
@@ -90,8 +91,14 @@ def _supervision(db):
     if isinstance(data.get("native_inbox"),dict):
         inbox=data["native_inbox"]
         result["native_inbox"]=_metrics(inbox,("submitted","committed","fallback","failed","batches",
-                                               "stage_seconds","pending","oldest_seconds","retrying"))
+                                               "stage_seconds","pending","oldest_seconds","retrying","verification_ms","commit_ms","largest_batch","coalesce_ms","mean_batch"))
         result["native_inbox"]["stage"]=inbox.get("stage") if inbox.get("stage") in _STAGES else "other"
+    rates=(data.get("execution") or {}).get("rates")
+    if isinstance(rates,dict):
+        from .operations import KINDS
+        result["observed_rates"]={**_metrics(rates,("window_seconds",)),
+                                  "counts":_metrics(rates.get("counts"),KINDS),
+                                  "per_minute":_metrics(rates.get("per_minute"),KINDS)}
     lanes = result["projection_lanes"] = {}
     for name in _LANES:
         raw = data.get("projection_lanes", {}).get(name)
@@ -182,6 +189,21 @@ def _host(base, previous):
                     if parts[0] in ("some", "full"):
                         key = resource+"_"+parts[0]+"_avg10_pct"
                         result.update(_metrics({key: float(parts[1].split("=")[1])}, (key,)))
+    from .memory_research import memory_headroom
+    headroom=memory_headroom()
+    if headroom is not None:
+        result["memory_headroom_bytes"]=headroom
+    # /proc reports host memory on many containers. The local cgroup mount
+    # may expose a much lower budget. No filesystem paths are exported.
+    for name,key in (("memory.max","cgroup_mount_memory_limit_bytes"),("memory.current","cgroup_mount_memory_current_bytes")):
+        with suppress(OSError,ValueError):
+            token=(Path("/sys/fs/cgroup")/name).read_text().strip()
+            if token!="max":
+                result.update(_metrics({key:int(token)},(key,)))
+    with suppress(OSError,ValueError):
+        quota,period=Path("/sys/fs/cgroup/cpu.max").read_text().split()
+        if quota!="max" and int(period)>0:
+            result.update(_metrics({"cgroup_mount_cpu_limit":int(quota)/int(period)},("cgroup_mount_cpu_limit",)))
     counters = None
     with suppress(OSError, ValueError, IndexError):
         with open("/proc/stat") as stream:
@@ -261,6 +283,12 @@ def series(base, seconds=30):
         finally:
             sample["read_ms"] = round((time.monotonic()-began)*1000, 2)
     result = dict(format=1, samples=samples)
+    revision=workspace.ROOT.name
+    if not re.fullmatch(r"[0-9a-f]{40}",revision):
+        with suppress(Exception):
+            revision=workspace.git(workspace.ROOT,"rev-parse","HEAD").strip()
+    if re.fullmatch(r"[0-9a-f]{40}",revision):
+        result["build"]=revision
     if base:
         with suppress(Exception):
             from . import adaptive

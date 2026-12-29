@@ -184,6 +184,39 @@ class JournalThroughput(unittest.TestCase):
         self.assertEqual(journal.replay(self.journal,self.db,self.engine),1)
         self.assertEqual(list(self.db.iterdump()),before)
 
+    def test_precomputed_proposals_and_batched_derivation_replay(self):
+        from unittest.mock import patch
+        from dataclasses import replace
+        with self.db:
+            self.db.execute("UPDATE research_jobs SET state='done'")
+        f.refill(self.db,8,{})
+        jobs=q.claim(self.db,8,{})
+        self.assertEqual(len(jobs),8)
+        entries=[self.measurement(job) for job in jobs]
+        self.assertTrue(all(entry.learning is not None for entry in entries))
+        # Primary projection is independent of the proposal plan.
+        self.assertEqual(journal.project_many(self.journal,self.db,entries,self.engine,defer_analysis=True),
+                         {entry.path for entry in entries})
+        self.assertEqual(self.db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],0)
+        # A failure after writing merit/markers must roll back the entire batch,
+        # leaving the durable verified results and replay markers intact.
+        with patch.object(f,"_leads",side_effect=journal.JournalError("injected lead failure")):
+            with self.assertRaises(journal.JournalError):
+                journal.project_many(self.journal,self.db,entries,self.engine)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],0)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM projected_receipts WHERE key LIKE 'analysis-pending:%'").fetchone()[0],8)
+        self.assertEqual(len(list(self.journal.pending())),8)
+        # Recompute for receipt replay, and compare plans to worker-computed values.
+        for entry in entries:
+            self.assertEqual(journal.prepare(self.journal,self.db,entry.path,self.engine).learning,entry.learning)
+        journal.project_many(self.journal,self.db,[replace(entry,learning=None) for entry in entries],self.engine)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM discovery_measurements").fetchone()[0],8)
+        self.assertEqual(self.db.execute("SELECT count(*) FROM projected_receipts WHERE key LIKE 'analysis-pending:%'").fetchone()[0],0)
+        self.assertEqual(journal.replay(self.journal,self.db,self.engine),0)
+        before=self.db.execute("SELECT sum(n) FROM discovery_merit").fetchone()[0]
+        f.history_step(self.db)
+        self.assertEqual(self.db.execute("SELECT sum(n) FROM discovery_merit").fetchone()[0],before)
+
     def test_timed_receipt_claim_must_match(self):
         from athena import timed_studies
         with self.assertRaisesRegex(ValueError,"claim mismatch"):

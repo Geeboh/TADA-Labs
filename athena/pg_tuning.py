@@ -79,10 +79,30 @@ def _wal(raw):
     return _safe_numbers(row or (),_WAL+("reset_epoch",))
 
 
+_TABLES=("trials","research_jobs","receipt_objects","projected_receipts",
+         "discovery_questions","discovery_links","discovery_measurements",
+         "discovery_merit","discovery_merit_sources","discovery_leads","meta_trial_reviews")
+_TABLE_STATS=("seq_scan","seq_tup_read","idx_scan","idx_tup_fetch","n_live_tup","n_dead_tup",
+              "vacuum_count","autovacuum_count","analyze_count","autoanalyze_count")
+
+
+def _tables(raw):
+    rows=raw.execute("SELECT relname,"+",".join(_TABLE_STATS)+"""
+        FROM pg_catalog.pg_stat_user_tables
+        WHERE schemaname=current_schema() AND relname=ANY(%s) ORDER BY relname""",(list(_TABLES),))
+    return {row[0]:_safe_numbers(row[1:],_TABLE_STATS) for row in rows if row[0] in _TABLES}
+
+
+def _checkpoints(raw):
+    fields=("num_timed","num_requested","write_time","sync_time","buffers_written")
+    row=raw.execute("SELECT "+",".join(fields)+",extract(epoch FROM stats_reset)::float8 FROM pg_catalog.pg_stat_checkpointer").fetchone()
+    return _safe_numbers(row or (),fields+("reset_epoch",))
+
+
 def sample(raw):
     """One observation; omit inaccessible counters and never reset statistics."""
     result={}
-    for section, read in (("settings",_settings),("database_counters",_database),("cluster_wal_counters",_wal)):
+    for section, read in (("settings",_settings),("database_counters",_database),("cluster_wal_counters",_wal),("table_counters",_tables),("cluster_checkpoint_counters",_checkpoints)):
         try:
             values=read(raw)
             if values:

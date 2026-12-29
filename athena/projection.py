@@ -6,6 +6,8 @@ import sys
 import time
 import threading
 
+ANALYSIS_MAX=16
+
 from . import execution, frontier, ledger, meta, resilience, result_journal, instrument, flow_events
 
 
@@ -98,14 +100,7 @@ class Native:
         # Reuse only the connection, not a transaction or unchecked catalog.
         # The connection retains both local and server authority locks.
         began=time.monotonic()
-        if db.in_transaction:
-            raise ValueError("Projection session retained a transaction")
-        current=db.raw.execute("SELECT source_sha256,contract_sha256,catalog_sha256,authority_id FROM athena_native_manifest").fetchall()
-        if current!=[(db.source_sha256,db.contract_sha256,db.catalog_sha256,db.authority_id)]:
-            raise ValueError("Native projection manifest changed")
-        if any(db.raw.execute("SHOW "+key).fetchone()[0]!="on" for key in ("fsync","full_page_writes","synchronous_commit")):
-            raise ValueError("Native durability setting changed")
-        db.verify_contract()
+        db.verify_write_session()
         instrument.emit("Projection session verification",time.monotonic()-began)
 
     def work(self,batch,defer):
@@ -167,7 +162,11 @@ class Native:
             # Shrinking a sync-dominated batch to singletons would multiply
             # durability barriers. Adjust concurrency instead on this path.
             sync_ms=sum(v for k,v in sample["stage_ms"].items() if k.startswith(("Sync ","Link and sync")))
-            if elapsed>1 and sync_ms<elapsed*500:
+            if name=="analysis" and elapsed>.5 and sync_ms<elapsed*500:
+                # Aim for bounded subsecond writer turns; larger batches
+                # amortise repeated receipt and catalog checks when healthy.
+                self.slow_limit[name]=max(1,int(len(batch)*.4/elapsed))
+            elif elapsed>1 and sync_ms<elapsed*500:
                 self.slow_limit[name]=max(1,int(len(batch)/elapsed))
             elif elapsed<.5 and name in self.slow_limit:
                 self.slow_limit[name]=min(32,2*self.slow_limit[name])
@@ -219,7 +218,7 @@ class Native:
             if name in self.tasks or now<self.retry.get(name,0):
                 continue
             budget=self.budgets.setdefault(name,meta.ProjectionBudget())
-            size=min(budget.select(len(items)),self.slow_limit.get(name,32),4 if name=="analysis" else 32)
+            size=min(budget.select(len(items)),self.slow_limit.get(name,32),ANALYSIS_MAX if name=="analysis" else 32)
             batch=[]
             payload=0
             for item in items[:size]:
@@ -237,7 +236,7 @@ class Native:
     def status(self):
         now=time.monotonic()
         return {name:dict(batch_limit=min(self.slow_limit.get(name,32),budget.limit,
-                                         4 if name=="analysis" else 32),
+                                         ANALYSIS_MAX if name=="analysis" else 32),
                           active=name in self.tasks,
                           batch=len(self.tasks[name][1]) if name in self.tasks else 0,
                           current=self.traces[name].sample() if name in self.traces else None,

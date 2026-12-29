@@ -212,12 +212,12 @@ def commit_result(db, job, values, reason, report=None, *, failed=False, retry=F
     return state
 
 
-def analyze_result(db,job,values,children,report,evidence):
+def analyze_result(db,job,values,children,report,evidence,*,planned=None,accumulate=None):
     """Derive new comparisons and merit after the measured result is durable."""
     for params in children:
         add(db,job["topic"],params,job)
     if evidence and job["topic"]==discovery.TOPIC:
-        discovery_frontier.learn(db,job,evidence,evidence["decision"])
+        discovery_frontier.learn(db,job,evidence,evidence["decision"],planned=planned,accumulate=accumulate)
     elif job["kind"]=="phase":
         discovery_frontier.learn_original(db,job,values,report)
 

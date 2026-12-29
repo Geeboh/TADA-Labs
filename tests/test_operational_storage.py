@@ -435,6 +435,10 @@ assert sum(i['n'] for i in analysis['meta']['outcomes'] if i['outcome']=='Negati
                     ledger.control(db,{"slots":64,"seconds":60})
                     ledger.control(db,{"mode":"running"})
                     db.execution_window=window=execution.Window()
+                    window.split_budget=True
+                    # The level-4 primary pacing budget must still permit
+                    # a fresh 64-slot cohort with older analysis outstanding.
+                    window.soft_limit=64
                     from athena import projection, resilience
                     import time
                     service=projection.Native(base,journal,engine,window,lambda job:None)
@@ -442,8 +446,18 @@ assert sum(i['n'] for i in analysis['meta']['outcomes'] if i['outcome']=='Negati
                     deadline=time.monotonic()+120
                     with (service, journal.sync_pool(), journal.direct_pool() if direct else nullcontext(),
                           ThreadPoolExecutor(4) as projectors, ThreadPoolExecutor(1) as analysis):
+                        from threading import Event
+                        analysis_gate=Event()
+                        class GatedAnalysis:
+                            def submit(self,fn,*args):
+                                def invoke():
+                                    if not analysis_gate.wait(30):
+                                        raise TimeoutError("Analysis gate was not released")
+                                    return fn(*args)
+                                return analysis.submit(invoke)
+                        gated=GatedAnalysis()
                         def tick():
-                            service.poll(projectors,analysis)
+                            service.poll(projectors,gated)
                             self.assertLessEqual(execution.debt(db),192)
                             self.assertLess(time.monotonic(),deadline,"Native projection failed to drain")
                         def admit(operation):
@@ -460,13 +474,20 @@ assert sum(i['n'] for i in analysis['meta']['outcomes'] if i['outcome']=='Negati
                                 time.sleep(.01)
                             # Replenish while older receipts/derivations are
                             # still outstanding, not after a per-wave drain.
-                            if wave:
-                                self.assertTrue(window.pending or window.analysis)
+                            if wave==1:
+                                self.assertGreaterEqual(len(window.analysis),48)
+                                self.assertEqual(execution.remaining(db,64),64)
                             reviews=admit(lambda:trial_review.claim(db,16))
                             studies=admit(lambda:work_queue.claim(db,64,{}))
                             self.assertEqual((len(reviews),len(studies)),(16,48))
                             self.assertEqual(trial_review.occupied(db)+work_queue.occupied(db),64)
                             self.assertLessEqual(execution.debt(db),192)
+                            if wave==1:
+                                # The first complete scientific cohort is
+                                # still awaiting derivation when 64 new slots
+                                # are admitted. Unblock analysis only now.
+                                self.assertGreaterEqual(execution.debt(db),112)
+                                analysis_gate.set()
                             futures=[pool.submit(result_journal.perform_review,journal,base,j,engine) for j in reviews]
                             futures += [pool.submit(measurement,j) for j in studies]
                             for job,future in zip(reviews+studies,futures):

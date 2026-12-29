@@ -66,13 +66,7 @@ def pending(db, limit=32):
 def _verify_session(db):
     if not supported(db) or db.in_transaction:
         raise ValueError("Direct receipt writer requires a qualified idle native session")
-    row = db.raw.execute("SELECT source_sha256,contract_sha256,catalog_sha256,authority_id FROM athena_native_manifest").fetchall()
-    if row != [(db.source_sha256,db.contract_sha256,db.catalog_sha256,db.authority_id)]:
-        raise ValueError("Direct receipt authority changed")
-    if any(db.raw.execute("SHOW "+name).fetchone()[0]!="on"
-           for name in ("fsync","synchronous_commit","full_page_writes")):
-        raise ValueError("Direct receipt durability changed")
-    db.verify_contract()
+    db.verify_write_session()
 
 
 def store(db, batch):
@@ -110,7 +104,9 @@ class Pool:
         self.waiting={}
         self.phase="idle"
         self.since=time.monotonic()
-        self.counts=dict(submitted=0,committed=0,fallback=0,failed=0,batches=0)
+        self.counts=dict(submitted=0,committed=0,fallback=0,failed=0,batches=0,
+                         verification_ms=0.,commit_ms=0.,largest_batch=0)
+        self.coalesce_seconds=COALESCE_SECONDS
         self.outage_until=0
         self.db=None
         self.thread=threading.Thread(target=self._run,name="athena-receipt-inbox")
@@ -126,7 +122,8 @@ class Pool:
             return dict(**self.counts,stage=self.phase,stage_seconds=round(now-self.since,3),
                         pending=len(self.waiting),
                         oldest_seconds=round(max((now-at for at in self.waiting.values()),default=0),3),
-                        retrying=now<self.outage_until)
+                        retrying=now<self.outage_until,coalesce_ms=round(self.coalesce_seconds*1000,2),
+                        mean_batch=round(self.counts["committed"]/max(1,self.counts["batches"]),3))
 
     def publish(self,key,checksum,raw):
         from .result_journal import JournalError
@@ -175,15 +172,20 @@ class Pool:
     @instrument.measured("Native inbox commit")
     def _write(self,batch):
         from . import ledger
+        started=time.monotonic()
         self.mark("verify native inbox session")
         if self.db is None:
             self.db=ledger.connect(self.base,timeout=WAIT_SECONDS,statement_timeout=5)
             self.db.admission_seconds=WAIT_SECONDS
         _verify_session(self.db)
+        verified=time.monotonic()
         self.mark("commit native inbox")
         store(self.db,[item[:3] for item in batch])
         with self.lock:
             self.counts["batches"]+=1
+            self.counts["verification_ms"]+=(verified-started)*1000
+            self.counts["commit_ms"]+=(time.monotonic()-verified)*1000
+            self.counts["largest_batch"]=max(self.counts["largest_batch"],len(batch))
 
     def _apply(self,batch):
         from .result_journal import JournalError
@@ -222,7 +224,7 @@ class Pool:
                 self.mark("coalesce native inbox")
                 batch=[item]
                 size=len(item[2])
-                end=time.monotonic()+COALESCE_SECONDS
+                end=time.monotonic()+self.coalesce_seconds
                 stopping=False
                 while len(batch)<MAX_BATCH and size<MAX_BYTES:
                     try:
@@ -238,6 +240,10 @@ class Pool:
                     size+=len(following[2])
                     batch.append(following)
                 self._apply(batch)
+                with self.lock:
+                    # Busy bursts amortise catalog and durable commit costs;
+                    # sparse workloads promptly return to the 4 ms floor.
+                    self.coalesce_seconds=min(.012,self.coalesce_seconds+.002) if len(batch)>1 else max(COALESCE_SECONDS,self.coalesce_seconds-.002)
                 if stopping:
                     break
         finally:
