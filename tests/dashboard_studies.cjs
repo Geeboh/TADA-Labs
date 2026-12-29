@@ -100,6 +100,14 @@ const labs=["A","B","C","D","FRA-01"].map(lab=>{
   controls.set(lab,row);
   return {lab, mode:"active", queued:0, busy:0};
 });
+// A live roster must win over outstanding ledger claims in lab controls.
+const recorded={lab:"FRA-01",busy:70,cost:70,queued:0,mode:"active"};
+const authoritative=labActivity(recorded,{atlas_running:32,atlas_queued:3},false,
+  {unknown:false,workers:[{lab:"FRA-01",kind:"trial",cost:2},{lab:"FRA-01",kind:"comparison",cost:1}]});
+assert.equal(authoritative.busy,2);
+assert.equal(authoritative.cost,2);
+assert.equal(authoritative.studyBusy,1);
+assert.equal(labActivity(recorded,{},false,{unknown:true,workers:[]}).unknown,true);
 const fold=research=>groupLabs(labs.map(l=>labActivity(l,research)),controls,open,idle);
 assert.match(html,/<details id="idleLabs" hidden>/);
 assert.equal(fold(),5);
@@ -162,11 +170,17 @@ const snapshot={
       {...atlas[2],state:"failed",values:null,reason:"Mismatch",finished:105}]
   }
 };
+function roster(s,session="one") {
+  const workers=s.labs.flatMap(l=>(l.running||[]).map(j=>({...j,lab:l.lab,cost:j.weight,kind:"trial",stage:"executing"})))
+    .concat(s.research.active.map(j=>({...j,lab:j.topic==="DISCOVERY"?"ATHENA-RESEARCH":"FRA-01",kind:"comparison",stage:"executing"})));
+  return {version:1,session,workers};
+}
+snapshot.research.supervision.execution=roster(snapshot);
 assert.deepEqual({...workTotals(snapshot)},{running:47,slots:48,done:25,queued:7,failed:2,interrupted:0,unknown:false});
 const stale={...snapshot,research:{...snapshot.research,supervision:{time:Date.now()/1000-40,worker_slots:64,worker_count:64}}};
 assert.equal(workTotals(stale).unknown,true);
 assert.equal(workTotals(stale).slots,0);
-const pending={...snapshot,research:{...snapshot.research,running:142,slots:142,supervision:{time:Date.now()/1000,worker_slots:48,worker_count:47,awaiting_commit_slots:96}}};
+const pending={...snapshot,research:{...snapshot.research,running:142,slots:142,supervision:{time:Date.now()/1000,worker_slots:48,worker_count:47,execution:snapshot.research.supervision.execution,awaiting_commit_slots:96}}};
 assert.equal(workTotals(pending).slots,48);
 assert.equal(workTotals(pending).running,47);
 function display(mode,term="",data=snapshot) {
@@ -215,7 +229,10 @@ const crowded={...snapshot,slots:64,meta_review:{queued:65314,running:16,escalat
   examples:Array.from({length:12},(_,i)=>({id:"LAB-001-"+i,reason:"Substantial finding needs independent judgement"})),
   completed_last_5_minutes:112,blocking_reason:"Shared execution pool occupied"},
   research:{...snapshot.research,supervision:{time:Date.now()/1000,idle_with_eligible_seconds:675,
-    unexplained_seconds:25,resource_slots:1195}}};
+    unexplained_seconds:25,resource_slots:1195,worker_slots:64,worker_count:63,execution:{
+      version:1,session:"one",workers:[...snapshot.research.supervision.execution.workers,...Array.from({length:16},(_,i)=>({
+        id:"META-REVIEW:"+i,lab:"ATHENA-META",cost:1,kind:"review",stage:"executing",state:"running"
+      }))]}}}};
 display("queue","",crowded);
 assert.match(ui.studyStatus.textContent,/Unexplained dispatch delay.*64 of 64 configured slots/);
 assert.doesNotMatch(ui.studyStatus.textContent,/1195|Substantial finding|65,314/);
@@ -295,9 +312,21 @@ const live={...snapshot,flow:{routes},labs:snapshot.labs.map(l=>l.lab==="LAB-001
   id:"D-1",topic:"DISCOVERY",atlas:1,state:"running",step:3,total:4,cost:1,
   sources:[{id:"T0",lab:"LAB-001"},{id:"T0",lab:"LAB-001"},{id:"R-1",topic:"BIT-02"}]
 }]}};
-live.research.supervision={...live.research.supervision,worker_ids:["T1",...live.research.active.map(j=>j.id)]};
+live.research.supervision={...live.research.supervision,execution:roster(live),worker_ids:["T1",...live.research.active.map(j=>j.id)]};
 const flow=flowModel(live);
-const waiting={...live,research:{...live.research,supervision:{time:Date.now()/1000,worker_slots:0,worker_count:0,worker_ids:[],awaiting_commit_ids:["T1",...live.research.active.map(j=>j.id)]}}};
+const raced={...live,slots:64,labs:live.labs.map(l=>({...l,running:[],busy:0,cost:0})),research:{
+  ...live.research,active:[],supervision:{...live.research.supervision,worker_count:8,worker_slots:8,execution:{
+    version:1,session:"one",workers:live.research.supervision.execution.workers.slice(1,9)}}}};
+assert.equal(workTotals(raced).running,8);
+assert.equal(flowModel(raced).rows.reduce((n,l)=>n+l.slots,0),8);
+assert.equal(flowModel(raced).rows.reduce((n,l)=>n+l.jobs.length,0),8);
+assert.equal(workTotals({...raced,motion:{active:true,session:"new"}}).unknown,true);
+assert.equal(workTotals({...raced,snapshot_stale:true}).unknown,true);
+assert.equal(workTotals({...raced,observed_at:raced.research.supervision.time+1}).slots,8);
+const bad={...raced,research:{...raced.research,supervision:{...raced.research.supervision,worker_slots:9}}};
+assert.equal(workTotals(bad).unknown,true);
+assert.equal(flowModel(bad).rows.reduce((n,l)=>n+l.slots,0),0);
+const waiting={...live,research:{...live.research,supervision:{time:Date.now()/1000,worker_slots:0,worker_count:0,execution:{version:1,session:"one",workers:[]},worker_ids:[],awaiting_commit_ids:["T1",...live.research.active.map(j=>j.id)]}}};
 assert.equal(flowModel(waiting).rows.reduce((n,l)=>n+l.slots,0),0);
 assert.equal(flowModel(waiting).rows.reduce((n,l)=>n+l.jobs.length,0),0);
 assert.equal(flow.rows.reduce((n,l)=>n+l.slots,0),48);

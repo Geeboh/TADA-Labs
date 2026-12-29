@@ -35,6 +35,7 @@ class Research(ExitStack):
         self.base, self.session = base, session
         self.steps = SimpleQueue()
         self.pending = []
+        self.display_steps = {}
         self.hold = ""
         self.previous = None
         self.lock = None
@@ -115,6 +116,7 @@ class Research(ExitStack):
         while not self.steps.empty():
             step, job = self.steps.get()
             self.pending.append((step,job["id"],job["stamp"]))
+            self.display_steps[job["id"],job["stamp"]]=step
             flow_events.emit(self.base,"step",job,step=step)
 
     def flush(self, db, running):
@@ -130,6 +132,8 @@ class Research(ExitStack):
             # already handed to the durable result projector.
             active={(j["id"],j["stamp"]) for j in running.values() if "kind" in j}
             self.pending[:]=[item for item in self.pending if item[1:] in active]
+        active_steps={(j["id"],j.get("stamp")) for j in running.values() if "kind" in j}
+        self.display_steps={key:value for key,value in self.display_steps.items() if key in active_steps}
         now = time.monotonic()
         sample = None
         if now >= self.next_sample:
@@ -137,6 +141,8 @@ class Research(ExitStack):
             finished=[(f,j) for f,j in running.items() if f.done()]
             done_set={f for f,_ in finished}
             executing=[j for f,j in running.items() if f not in done_set]
+            observed_at=time.time()
+            roster=flow_events.execution_sample(self.base,executing,self.display_steps)
             used=sum(j["cost"] for j in executing)
             nontechnical=sum(j["cost"] for j in executing if "kind" not in j)
             phase_eligible = queue.eligible_phase(db,self.pins)
@@ -155,11 +161,13 @@ class Research(ExitStack):
             hold="Durable receipt backlog at safety bound; projecting before further admission" if backlog_full else self.hold
             if backlog_full and self.tuning.get("level"):
                 hold="META pacing new work while durable results drain"
-            sample = dict(tuning=self.tuning,native_inbox=self.journal.direct_status() if self.journal else None,
+            sample = dict(execution=roster,
+                          receipt_pipeline=bool(self.journal), deferred_derivation=bool(self.native_projector),
+                          tuning=self.tuning,native_inbox=self.journal.direct_status() if self.journal else None,
                           projection_batch_limit=self.projection.limit if self.projection and not self.native_projector else None,
                           projection_lanes=self.native_projector.status() if self.native_projector else {},
                           oldest_commit_wait_seconds=round(max((now-r.finished for r in receipts),default=0),3),
-                          time=time.time(),used=used,slots=cfg["slots"],queued=queued,
+                          time=observed_at,used=used,slots=cfg["slots"],queued=queued,
                           worker_slots=used, worker_count=len(executing),
                           worker_ids=[("META-REVIEW:"+j["id"] if j.get("review_task") else j["id"]) for j in executing],
                           awaiting_commit_slots=pending_slots, awaiting_commit_ids=waiting_ids,

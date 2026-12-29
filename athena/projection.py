@@ -6,7 +6,7 @@ import sys
 import time
 import threading
 
-from . import execution, frontier, ledger, meta, resilience, result_journal, instrument
+from . import execution, frontier, ledger, meta, resilience, result_journal, instrument, flow_events
 
 
 def lane(job):
@@ -179,6 +179,7 @@ class Native:
             for job,entry in batch:
                 if name=="analysis":
                     del self.window.analysis[execution.identity(job)]
+                    flow_events.tally(self.base,"derived")
                 else:
                     if entry.path in deferred:
                         self.window.defer(job)

@@ -100,7 +100,7 @@ const researchCycle = (() => {
   function describe(w) {
     const j=w.job;
     return [w.lab,j.id,j.topic,j.question || j.hypothesis || j.title,
-      j.total===4?(j.step?"ABBA run "+j.step+" of 4":"Starting ABBA"):"Trial running",
+      j.stage==="receipt intake"?"Validating / securing receipt":j.kind==="review"?"Independent verification":j.total===4?(j.step?"ABBA run "+j.step+" of 4":"Starting ABBA"):"Trial running",
       "Slots "+w.slots.join(", "),j.parent && "From "+j.parent].filter(Boolean).join(" · ");
   }
   let view="main", selected="", entries=new Map(), previous=[], state, signature="";
@@ -196,7 +196,7 @@ const researchCycle = (() => {
       selected.startsWith("slot:")?cells[Number(selected.slice(5))-1]:null;
     const focus=chosen?.lab || (selected.startsWith("lab:")?selected.slice(4):"");
     const activeLab=lab=>!focus || lab===focus;
-    const tone=w=>w.job.total===4?cyan:gold;
+    const tone=w=>w.job.stage==="receipt intake"?gold:w.job.kind==="review"?mint:w.job.total===4?cyan:gold;
     const events=fresh.filter(e=>!focus || focus===e.lab);
     const seen=(...types)=>events.some(e=>types.includes(e.event));
     const route=(p,d,c,live,pulse)=>{
@@ -211,7 +211,7 @@ const researchCycle = (() => {
     }
     // Distinct, aligned ports keep the lab and capacity panels legible at 64 slots.
     const left=panel(svg,34,y,336,end-y,"LABS & PROGRAMMES",rows.length+" lanes",cyan);
-    const right=panel(svg,790,y,336,end-y,"EXECUTION",count(t.running,"worker"),gold);
+    const right=panel(svg,790,y,336,end-y,"EXECUTION",t.unknown?"Unconfirmed":count(t.running,"worker"),gold);
     const rowH=Math.min(29,(end-y-72)/Math.max(rows.length,1));
     const top=y+63+(end-y-72-rowH*rows.length)/2;
     const traces=group(svg);
@@ -244,7 +244,7 @@ const researchCycle = (() => {
       const busy=l.running>0, hold=l.hold || l.interrupted;
       const tint=busy?cyan:hold?pink:l.queued?gold:dim;
       const details=[l.name,l.hold || s.labs.find(a=>a.lab===l.id)?.mode,num(l.queued)+" queued",
-        count(l.running,"worker"),l.slots+" slots",num(l.done)+" done",num(l.failed)+" failed",
+        t.unknown?"Worker occupancy unknown":count(l.running,"worker"),t.unknown?"Slot occupancy unknown":l.slots+" slots",num(l.done)+" done",num(l.failed)+" failed",
         l.interrupted && l.interrupted+" awaiting recovery"].filter(Boolean).join(" · ");
       const g=hit(left,"lab:"+l.id,l.id,details,{opacity:activeLab(l.id)?1:.45});
       box(g,42,level-rowH/2+1,320,rowH-2,busy?"#103953":i%2?"#102a42":"#0b2138",
@@ -252,7 +252,7 @@ const researchCycle = (() => {
       dot(g,54,level,3.6,busy||hold||l.queued?tint:"none",{stroke:tint});
       txt(g,65,level+5,l.id,Math.min(14,204/l.id.length),busy?ink:dim,600,"start",mono);
       for (const [x,n] of [[235,l.queued],[295,l.running],[352,l.slots]]) {
-        txt(g,x,level+5,short(n),14,n?(x===235?gold:cyan):dim,n?700:400,"end",mono);
+        txt(g,x,level+5,t.unknown&&x!==235?"—":short(n),14,n?(x===235?gold:cyan):dim,n?700:400,"end",mono);
       }
       trace("left",level,pin(i,rows.length,106),cyan,busy&&activeLab(l.id),
         events.some(e=>e.lab===l.id && e.event==="start"));
@@ -271,23 +271,23 @@ const researchCycle = (() => {
     cells.forEach((w,i)=>{
       const x=802+((cols-Math.min(cols,cells.length))/2+i%cols)*39.6, y0=gridY+Math.floor(i/cols)*pitch;
       const overflow=i>=s.slots, c=w?tone(w):dim;
-      const detail=w?"W"+pad(w.number)+" · "+describe(w):"Available capacity";
+      const detail=w?"W"+pad(w.number)+" · "+describe(w):t.unknown?"Occupancy unknown":"Available capacity";
       const light=w && (chosen?w===chosen:focus===w.lab);
       const g=hit(right,"slot:"+(i+1),"Slot "+pad(i+1),detail+(overflow?" · Draining above limit":""),
         {opacity:!focus || light?1:.39});
-      box(g,x,y0,35,pitch-5,w?(c===cyan?"#10405a":"#4a3430"):"#0b1a2e",
+      box(g,x,y0,35,pitch-5,w?(c===cyan?"#10405a":c===mint?"#22554b":"#4a3430"):t.unknown?"#29303d":"#0b1a2e",
           overflow?pink:light?"#fff":w?c:"#33516c",4,{class:"surface","stroke-width":light?2:1});
       txt(g,x+17.5,y0+12,pad(i+1),11,overflow?pink:dim,500,"middle",mono);
-      txt(g,x+17.5,y0+pitch-12,w?"W"+pad(w.number):"·",13,c,700,"middle",mono);
+      txt(g,x+17.5,y0+pitch-12,w?"W"+pad(w.number):t.unknown?"?":"·",13,c,700,"middle",mono);
       if (w?.job.total===4) for (let k=0;k<4;k++) {
         box(g,x+3+k*7.5,y0+pitch-8,6,2.5,k<w.job.step?cyan:"#32617a","none",1);
       }
     });
-    for (const [x,c,label] of [[809,cyan,"ABBA"],[904,gold,"Trial"],[993,dim,"Free"]]) {
+    for (const [x,c,label] of [[803,cyan,"ABBA"],[871,gold,"Trial/intake"],[973,mint,"Review"],[1049,dim,"Free"]]) {
       dot(right,x,end-31,4,label==="Free"?"none":c,{stroke:c});
       txt(right,x+11,end-26,label,14,c,550);
     }
-    txt(right,1107,end-26,Math.max(0,s.slots-t.slots),15,ink,600,"end",mono);
+    txt(right,1117,end-26,t.unknown?"—":Math.max(0,s.slots-t.slots),13,ink,600,"end",mono);
     drawCore(svg,cy,y,end,seen);
     drawFeedback(svg,end,seen);
   }
@@ -316,7 +316,7 @@ const researchCycle = (() => {
     box(chip,-61,-61,122,122,"none","#76d6ed",10);
     box(chip,-56,-56,112,112,"none","#5a93b7",7,{"stroke-dasharray":"2 3"});
     txt(chip,0,-26,"ATHENA",16,ink,700,"middle",caps);
-    txt(chip,0,10,t.slots+" / "+s.slots,26,t.slots>s.slots?pink:ink,700,"middle");
+    txt(chip,0,10,t.unknown?"— / "+s.slots:t.slots+" / "+s.slots,26,t.slots>s.slots?pink:ink,700,"middle");
     txt(chip,0,34,"SLOTS",13,cyan,600,"middle",caps);
     for (const x of [-69,69]) {
       spark(chip,x,0,running?cyan:dim,3.5);
@@ -326,13 +326,13 @@ const researchCycle = (() => {
     const queue=hit(svg,"queue","Queue",num(t.queued)+" waiting · "+t.interrupted+" interrupted · "+
       (s.research?.hold || "See lab totals for holds"));
     box(queue,464,y,232,67,"#0c243c","#498bac",9,{class:"surface"});
-    txt(queue,580,y+23,"QUEUED",13,dim,650,"middle",caps);
+    txt(queue,580,y+23,"ALL QUEUED",13,dim,650,"middle",caps);
     txt(queue,580,y+52,short(t.queued),24,gold,650,"middle");
     const path="M580 "+(y+67)+"V"+(cy-79);
     wire(svg,path,cyan,2);
     if (seen("start")) packet(svg,path,cyan);
     spark(svg,580,y+67,cyan);
-    const phases=[1,2,3,4].map(k=>workers.filter(w=>w.job.total===4 && w.job.step===k).length);
+    const phases=[1,2,3,4].map(k=>workers.filter(w=>w.job.total===4 && w.job.stage!=="receipt intake" && w.job.step===k).length);
     const waiting=workers.filter(w=>w.job.total===4 && !w.job.step).length;
     const phase=hit(svg,"phase","ABBA comparisons","Four ordered comparison runs · "+waiting+" starting · "+
       phases.map((n,i)=>"Run "+(i+1)+" — "+n).join(" · "));
@@ -340,83 +340,105 @@ const researchCycle = (() => {
     wire(svg,d,cyan,2,!!(phases.some(Boolean) || waiting));
     if (seen("step")) packet(svg,d,gold);
     box(phase,458,end-68,244,68,"#0c243c","#498bac",9,{class:"surface"});
-    txt(phase,580,end-47,"WORKERS BY RUN",12,dim,650,"middle",caps);
+    txt(phase,580,end-47,"ABBA EXECUTING",12,dim,650,"middle",caps);
     phases.forEach((n,i)=>{
       const x=474+i*56;
       txt(phase,x,end-19,"ABBA"[i],14,n?cyan:dim,600);
-      txt(phase,x+40,end-18,n,17,ink,650,"end",mono);
+      txt(phase,x+40,end-18,t.unknown?"—":n,17,ink,650,"end",mono);
       if (i<3) line(phase,"M"+(x+48)+" "+(end-32)+"v19","#37607d");
     });
   }
 
   function drawFeedback(svg,end,seen) {
-    const {s,totals:t,links,history:h,reviewed,discovered}=state;
-    const r=s.research || {}, d=r.discovery || {}, y=end+44;
-    const active=links.reduce((n,l)=>n+l.running,0);
-    const site=s.publication;
+    const {s,totals:t,links,history:h}=state;
+    const e=executionView(s), sample=e.fresh?e.sample:{}, rates=sample.execution?.rates;
+    const rate=k=>sample.receipt_pipeline!==false && (k!=="derived" || sample.deferred_derivation!==false) && Number.isFinite(rates?.per_minute?.[k])?num(rates.per_minute[k])+"/min":"—/min";
+    const timed=Number.isFinite(rates?.window_seconds) ? " · "+Math.round(rates.window_seconds)+"s observed" : "";
+    const r=s.research||{}, d=r.discovery||{}, review=s.meta_review||{}, inbox=sample.native_inbox;
+    const tune=sample.tuning||{}, last=tune.last||{}, site=s.publication, learn=h?.learning;
+    const active=links.reduce((n,l)=>n+(l.observed||0),0), y=end+43;
+    const age=k=>Number.isFinite(sample[k])?Math.round(sample[k])+"s oldest":"Age unavailable";
+    const unavailable=e.unknown?"Execution sample unavailable":!s.active?"Director inactive":"Not observed";
+    const f=(k,v)=>Number.isFinite(v)?num(v)+" "+k:"— "+k;
+    const native=inbox?"Direct PostgreSQL":s.backend==="postgresql"?"PostgreSQL / journal":"Journal / SQLite";
+    const writers=Object.entries(sample.projection_lanes||{}).filter(([k,v])=>k!=="analysis"&&v.active).length;
     const stages=[
-      ["reuse","Lab transfers",count(links.length,"route"),count(active,"running link"),
-        "Evidence from other labs · Open Lab transfers to inspect all routes",cyan],
-      ["frontier","Discovery",short(d.leads)+" leads",short(r.followups)+" follow-ups",
-        [num(d.generated)+" hypotheses",d.status,num(d.target)+" target",num(h?.methods?.admitted)+" methods admitted"].filter(Boolean).join(" · "),mint],
-      ["review","Trial review",short(s.meta_review?.queued ?? s.pending)+" queued",s.meta_review ? short(s.meta_review.verified)+" verified · "+short(s.meta_review.escalated)+" escalated" : short(s.accepted)+" accepted  ·  "+short(s.rejected)+" rejected",
-        "Trial reviews · "+(site?.enabled?site.status:site?"Automatic publication off":"Publication unavailable"),gold],
-      ["results","Results",short(t.done)+" done",short(t.failed)+" failed",
-        "Lab trials and current-build studies · "+num(r.done)+" studies done · "+num(r.failed)+" studies failed",cyan]
+      ["intake","Receipt intake",inbox?f("in native inbox",inbox.pending):e.fresh?f("in intake",e.workers.filter(w=>w.stage==="receipt intake").length):"—",
+       rate("durable")+" research handoffs",native+" · "+(inbox?f("fallbacks (run)",inbox.fallback)+" · "+f("failed",inbox.failed)+" · "+inbox.stage:unavailable)+" · "+rate("verification_durable")+" review receipts"+timed,inbox?.retrying?gold:cyan],
+      ["projection","Result projection",f("receipts",sample.projection_receipts),rate("projected")+" research receipt acks",
+       age("oldest_commit_wait_seconds")+" · "+(e.fresh?writers+" native writers active":unavailable)+" · includes replay acknowledgements"+timed,sample.projection_receipts>0?gold:cyan],
+      ["derivation","Scientific derivation",f("awaiting",sample.analysis_receipts),rate("derived")+" deferred completed",
+       age("oldest_analysis_wait_seconds")+" · Deferred derivations, separate from review or historical learning"+timed,sample.analysis_receipts>0?gold:mint],
+      ["review","Trial verification",f("queued",review.queued),f("escalated",review.escalated),
+       f("technically verified",review.verified)+" · "+rate("review_projected")+" review receipt acks · "+(review.blocking_reason||"")+" · Escalations require judgement; verification is not acceptance",gold],
+      ["results","Recorded results",f("trials",t.done-(r.done||0)),f("studies (build)",r.done),
+       f("failed trials",t.failed-(r.failed||0))+" · "+f("failed studies (build)",r.failed)+" · "+f("accepted trials",s.accepted)+" · "+f("rejected trials",s.rejected),cyan],
+      ["frontier","Discovery leads",f("leads",d.leads),f("follow-ups (build)",r.followups),
+       f("generated questions",d.generated)+" · "+d.status+" · Leads are not validated discoveries",mint],
+      ["reuse","Lab transfers",f("routes",links.length),e.unknown?"Live links unconfirmed":f("observed links",active),
+       "Distinct source/target lanes; history "+(h?.flow?.complete?"complete for retained index":"partial")+" · Open Lab transfers",cyan],
+      ["publication","Publication",site?.enabled?(s.motion?.services?.publishing?"Publishing":"Enabled"):site?"Disabled":"Unknown",
+       site?.published?"Published "+new Date(site.published*1000).toISOString().slice(0,10):"No publication recorded",
+       site?.status||"Publication unavailable",mint]
     ];
-    function arrow(d,x,level,color,flash,live=false) {
-      wire(svg,d,color,2,live);
-      if (flash) packet(svg,d,color);
-      line(svg,"M"+(x+6)+" "+(level-5)+"l-6 5 6 5",color,2);
-    }
-    const output="M962 "+end+"v44";
-    wire(svg,output,cyan,2);
-    if (seen("done","failed","retry")) packet(svg,output,seen("failed")?pink:cyan);
-    line(svg,"M956 "+(y-12)+"l6 6 6 -6",cyan,2);
-    const input="M157 "+y+"v-44";
-    wire(svg,input,cyan,2,active>0);
-    line(svg,"M151 "+(end+12)+"l6 -6 6 6",cyan,2);
-    const level=y+50;
+    txt(svg,34,y-10,"EVIDENCE PIPELINE",12,dim,650,"start",caps);
+    txt(svg,1124,y-10,e.fresh?rate("offered")+" research results offered"+timed:unavailable,12,dim,500,"end");
     for (const [i,[key,title,value,note,detail,c]] of stages.entries()) {
-      const x=34+i*284;
-      if (i) arrow("M"+x+" "+level+"h-42",x-35,level,c,
-        i===3?fresh.some(e=>!e.topic && e.event==="done"):i===2?reviewed:discovered,i===1&&active>0);
+      const x=34+(i%4)*284, yy=y+Math.floor(i/4)*123;
+      if (i>=1 && i<=2) {
+        const from=x-44, level=yy+50;
+        wire(svg,"M"+from+" "+level+"H"+(x-5),c,2);
+        line(svg,"M"+(x-12)+" "+(level-5)+"l6 5 -6 5",c,2);
+        if (seen("done") && e.fresh) packet(svg,"M"+from+" "+level+"H"+(x-5),c);
+      }
       const g=hit(svg,key,title,[value,note,detail].join(" · "));
-      box(g,x,y,240,100,"#0b223b","#376580",9,{class:"surface"});
-      line(g,"M"+(x+14)+" "+y+"h48",c,2);
-      spark(g,x+17,y+23,c,2.8);
-      txt(g,x+29,y+28,title.toUpperCase(),14,c,650,"start",caps);
-      txt(g,x+15,y+58,value,21,ink,650);
-      txt(g,x+15,y+83,note,14,dim);
+      box(g,x,yy,240,100,"#0b223b","#376580",9,{class:"surface"});
+      line(g,"M"+(x+14)+" "+yy+"h48",c,2);
+      spark(g,x+17,yy+23,c,2.8);
+      txt(g,x+29,yy+28,title.toUpperCase(),12,c,650,"start",caps);
+      txt(g,x+15,yy+58,value,20,ink,650);
+      txt(g,x+15,yy+82,note,13,dim);
     }
-    const services=[["engineer","Engineering"],["qualifier","Qualification"],["deep_diver","Deep dive"],["child","Updates"]];
-    const items=services.map(([id,label])=>[label,s.services?.[id]]);
-    const service=s.motion?.services || {};
-    items.push(["Improvement",service.improvement ?? h?.improvement?.active],
-      ["Publication",service.publishing?"Active":site?.enabled?"On":site?"Off":null],
-      ["ATHENA-META",service.meta?"Monitoring":service.meta],["Extraction",service.extraction],
-      ["Provisioning",service.provisioning],["Documentation",service.editorial]);
-    const baseline=y+138;
-    line(svg,"M35 "+(baseline-21)+"H1125","#294b6c");
-    items.forEach(([label,value],i)=>{
-      const x=46+i%6*181, row=baseline+Math.floor(i/6)*26;
-      const status=value==null?"—":typeof value==="string"?value:value?"Active":"Idle";
-      const detail=i===5?site?.status:i===4?"History snapshot · "+num(h?.reflection?.open)+" incidents open":
-        "Managed process outside the research slot pool";
-      const g=hit(svg,"service:"+i,label,status+" · "+(detail || "No report"));
-      box(g,x-8,row-17,179,25,"#000","none",5,{class:"surface","fill-opacity":0});
-      dot(g,x,row-5,3.5,value===true || value==="Monitoring"?mint:"#42627e");
-      txt(g,x+10,row,label+" · "+status,13,value===true || value==="Monitoring"?mint:dim,550);
+    const sy=y+246, supervisor=hit(svg,"supervisor","Adaptive supervisor",
+      [tune.cause, sample.hold, f("outstanding claim slots",sample.durable_claim_slots),
+       f("safety bound",sample.backlog_capacity), f("adaptive limit",tune.limit),
+       f("seconds eligible work waiting",sample.idle_with_eligible_seconds),
+       Number.isFinite(last.io_full_avg10_pct)?"Last slowdown: "+last.io_full_avg10_pct+"% full I/O pressure":"",
+       Number.isFinite(last.at)?"Measured "+new Date(last.at*1000).toISOString():""].filter(Boolean).join(" · "));
+    box(supervisor,34,sy,1092,69,"#102b40","#376580",8,{class:"surface"});
+    const tint=t.unknown?dim:tune.level?gold:mint;
+    txt(supervisor,50,sy+24,"ATHENA-META · "+(e.fresh?(tune.cause||"Observing"):unavailable).toUpperCase(),15,tint,650);
+    txt(supervisor,50,sy+47,e.fresh?
+      (sample.hold||"No admission hold reported").slice(0,110):"No current claim about resource headroom",13,dim);
+    txt(supervisor,1110,sy+24,e.fresh?"Outstanding "+num(sample.durable_claim_slots)+" / "+num(tune.limit??sample.backlog_capacity):"—",14,ink,650,"end",mono);
+    txt(supervisor,1110,sy+47,e.fresh?"Eligible wait "+num(Math.round(sample.idle_with_eligible_seconds||0))+"s · "+num(tune.study_lanes)+" study writer limit":"",13,dim,500,"end");
+    const ly=sy+84, l=hit(svg,"learning","Scientific learning",
+      [learn?.boundary,learn?.source,learn?.last_step&&"Last scan "+new Date(learn.last_step.at*1000).toISOString(),
+       learn?.complete?"Last completed rolling census":"Partial or unavailable census"].filter(Boolean).join(" · "));
+    box(l,34,ly,1092,65,"#0b223b","#376580",8,{class:"surface"});
+    txt(l,50,ly+24,"SCIENTIFIC LEARNING · 12 DEPARTMENTS",14,mint,650,"start",caps);
+    txt(l,50,ly+47,learn?.last_step?num(learn.counts?.trial_digest_checked)+" digest-checked trials · "+num(learn.counts?.study_replayed)+" replayed studies · "+num(learn.forecast?.n)+" settled forecasts":"Awaiting first learning observation",13,dim);
+    txt(l,1110,ly+35,learn?.last_step?num(learn.cycles)+" completed passes":"—",15,ink,650,"end");
+    const services=[["Engineering",s.services?.engineer],["Qualification",s.services?.qualifier],["Deep dive",s.services?.deep_diver],["Updates",s.services?.child],
+      ["Extraction",s.motion?.services?.extraction],["Provisioning",s.motion?.services?.provisioning],
+      ["Documentation",s.motion?.services?.editorial],["Improvement",s.motion?.services?.improvement]];
+    const baseline=ly+95;
+    services.forEach(([label,value],i)=>{
+      const x=48+i%4*274, yy=baseline+Math.floor(i/4)*22;
+      const status=value==null?"Unknown":value?"Active":"Idle";
+      const g=hit(svg,"service:"+i,label,status+" · Managed service outside slot accounting");
+      dot(g,x,yy-4,3.5,value?mint:"#42627e");
+      txt(g,x+10,yy,label+" · "+status,13,value?mint:dim,550);
     });
   }
 
   function draw() {
     const {rows,links}=state;
     const end=Math.max(478,rows.length*24+146);
-    const height=view==="main"?end+246:Math.max(540,rows.length*32+148);
+    const height=view==="main"?end+520:Math.max(540,rows.length*32+148);
     entries=new Map();
     const svg=add(null,"svg",{viewBox:"0 0 1160 "+height,role:"img","aria-label":
-      view==="main"?state.director+". "+rows.length+" programmes, "+state.totals.running+" workers.":"Directed lab transfers"});
+      view==="main"?state.director+". "+rows.length+" programmes, "+(state.totals.unknown?"Worker occupancy unknown":state.totals.running+" workers."):"Directed lab transfers"});
     backdrop(svg,height);
     if (view==="main") drawCycle(svg,end);
     else drawTransfers({svg,height,add,group,hit,txt,box,dot,line,wire},rows,links,selected);
@@ -438,15 +460,15 @@ const researchCycle = (() => {
   // Surface actual running handoffs without requiring a switch to the full network.
   function showActiveLinks(links) {
     const el=$("cycleHot");
-    const active=links.filter(l=>l.running);
+    const active=links.filter(l=>l.observed);
     el.hidden=view!=="main" || !active.length;
-    const key=JSON.stringify(active.map(l=>[l.from,l.target,l.running]));
+    const key=JSON.stringify(active.map(l=>[l.from,l.target,l.observed]));
     if (el.hidden || el.dataset.key===key) return;
     el.dataset.key=key;
-    el.replaceChildren(node("span","Running recipients"),...active.map(l=>{
+    el.replaceChildren(node("span","Observed recipients"),...active.map(l=>{
       const button=node("button");
       button.append(node("span",l.from),node("span","→","flow-arrow"),node("span",l.target),
-        node("strong","×"+l.running));
+        node("strong","×"+l.observed));
       button.onclick=()=>{
         $("cycleRoutes").click();
         choose("link:"+l.from+">"+l.target);
@@ -473,7 +495,7 @@ const researchCycle = (() => {
     const resume=m?.session && cursor?.session===m.session && m.last>=cursor.last;
     if (resume) missed+=Math.max(0,m.first-cursor.last-1);
     else missed=0;
-    fresh=resume && !sleeping && !paused && s.active && m.active ? m.events.filter(e=>e.seq>cursor.last) : [];
+    fresh=resume && !sleeping && !paused && s.active && !totals.unknown && m.active ? m.events.filter(e=>e.seq>cursor.last) : [];
     cursor=m?{session:m.session,last:m.last}:null;
     const rows=model.rows.slice();
     const ids=new Set(rows.map(l=>l.id));
@@ -492,19 +514,38 @@ const researchCycle = (() => {
 
     const messages=[];
     if (totals.slots>s.slots) messages.push("Draining above the new slot limit.");
+    if (totals.unknown) messages.push("Worker roster unavailable: empty-looking cells are unconfirmed.");
     if (!s.research?.revision) messages.push("Study status unavailable.");
     else if (s.research.hold) messages.push(s.research.hold);
     if (!history?.flow?.complete) messages.push("Transfer history is partial.");
     else if ($("historyNotice").textContent) messages.push("Transfer history may be stale.");
     if (missed) messages.push(count(missed,"event")+" missed in this session.");
     put($("cycleNotice"),messages.join(" · "));
+    const e=executionView(s);
+    put($("opsSample"),e.fresh?"Worker roster observed "+Math.max(0,Math.round(e.age))+"s ago · queue counts from ledger"+(!s.motion?.active?" · persisted observation":"") :totals.unknown?"Worker roster unavailable / stale":"Director inactive");
+    const learn=history?.learning;
+    const learningKey=JSON.stringify([learn,$("historyNotice").textContent]);
+    if ($("opsLearning").dataset.key!==learningKey) {
+      $("opsLearning").dataset.key=learningKey;
+      put($("opsLearningStatus"),learn?.last_step?
+        (learn.complete?"Last completed rolling census":"Partial first census")+" · last scan "+new Date(learn.last_step.at*1000).toISOString()+" · "+(learn.source||"")+" "+num(learn.progress?.cursor)+" / "+num(learn.progress?.upper)+($("historyNotice").textContent?" · History may be stale":""):
+        (learn?.error||"Awaiting first learning scan"));
+      const departments=learn?.last_step?learn.departments||[]:[];
+      $("opsDepartments").replaceChildren(...departments.map(([name,value,definition])=>{
+        const el=node("div","","ops-dept");
+        el.append(node("strong",name),node("b",num(value)),node("small",definition));
+        return el;
+      }));
+      const f=learn?.forecast;
+      put($("opsForecast"),learn?.last_step&&f?"Forecasts: "+num(f.n)+" settled · "+num(f.pending)+" pending · Brier "+num(f.brier)+" vs chance "+num(f.baseline)+" · "+(f.qualified?"Advisory qualification met":"Not qualified"):"Forecast qualification unavailable");
+    }
     put($("cycleLogHeading"),m?.events.length?"Director events · "+m.events.length+" in the last 6 s · UTC":
       m?.active?"Director events · No events in the last 6 s":"Snapshot only · No local director event stream");
     showLog();
     // Avoid rebuilding hit targets and restarting animations on unchanged snapshots.
-    const next=JSON.stringify(view==="routes"?[view,rows.map(l=>[l.id,l.name]),state.links]:[view,rows,state.links,director,s.slots,s.research?.discovery,s.research?.hold,
+    const next=JSON.stringify(view==="routes"?[view,rows.map(l=>[l.id,l.name]),state.links]:[view,rows,state.links,director,s.slots,totals,s.research?.supervision,s.meta_review,s.research?.discovery,s.research?.hold,
       s.research?.followups,s.research?.done,s.research?.failed,s.publication,s.pending,s.accepted,s.rejected,
-      s.services,s.motion?.services,history?.methods?.admitted,history?.reflection?.open,history?.improvement?.active]);
+      s.services,s.motion?.services,history?.methods?.admitted,history?.reflection?.open,history?.improvement?.active,history?.learning]);
     const pulse=view==="main" && (fresh.length || reviewed || discovered);
     if (next!==signature || pulse) {
       draw();
@@ -520,6 +561,7 @@ const researchCycle = (() => {
     fresh=[];
     signature="";
     put($("cycleNotice"),message);
+    put($("opsSample"),message);
   }
   return {update,freeze};
 })();

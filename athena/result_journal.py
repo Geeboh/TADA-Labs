@@ -340,6 +340,15 @@ def validate(db,kind,job,result):
 
 
 def stage(journal,kind,job,engine,result):
+    """Observe result intake without changing validation or receipt authority."""
+    from . import flow_events
+    with flow_events.intake(journal.base,job):
+        entry=_stage(journal,kind,job,engine,result)
+        flow_events.tally(journal.base,"verification_durable" if kind=="review" else "durable")
+        return entry
+
+
+def _stage(journal,kind,job,engine,result):
     """Validate off the admission loop, then publish a bounded, durable receipt."""
     if kind=="review":
         result=list(result)

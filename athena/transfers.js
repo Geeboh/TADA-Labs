@@ -7,7 +7,7 @@ function drawTransfers(scene,rows,links,selected) {
   const tint=e=>e.running?cyan:e.queued?amber:e.held||e.interrupted?rose:blue;
   const sum=(edges,key)=>edges.reduce((n,e)=>n+(e[key]||0),0);
   const quantity=(n,noun)=>n.toLocaleString()+" "+noun+(n===1?"":"s");
-  const describe=e=>states.filter(k=>e[k]).map(k=>e[k].toLocaleString()+" "+k).join(" · ");
+  const describe=e=>states.filter(k=>e[k]).map(k=>e[k].toLocaleString()+" "+(k==="running"?"running claims":k)).join(" · ");
   const mono={"font-family":"monospace"};
   const labs=new Map(rows.map((r,i)=>[r.id,{...r,y:height/2+6+(i-(rows.length-1)/2)*32,
     inputs:[],outputs:[]}]));
@@ -43,7 +43,7 @@ function drawTransfers(scene,rows,links,selected) {
   txt(svg,40,52,"SOURCE LAB",16,cyan,700);
   txt(svg,1120,52,"RECEIVING LAB",16,cyan,700,"end");
   const counts=[quantity(sum(edges,"count"),"evidence link"),quantity(edges.length,"route"),
-    quantity(sum(edges,"running"),"link")+" to running work"];
+    quantity(sum(edges,"running"),"link")+" to running claims"];
   txt(svg,580,52,counts.join("   ·   "),16,"#dcf8ff",600,"middle");
   line(svg,"M40 66H270L277 73H883L890 66H1120","#337192");
   const paths=group(svg), nodes=group(svg);
@@ -80,7 +80,7 @@ function drawTransfers(scene,rows,links,selected) {
     const g=hit(paths,e.key,title,info,{opacity});
     const color=tint(e);
     const d="M302 "+e.start+" H342 C514 "+e.start+" 646 "+e.end+" 818 "+e.end+" H848";
-    wire(g,d,color,e.width,!!e.running);
+    wire(g,d,color,e.width,!!e.observed);
     line(g,d,"transparent",Math.max(9,e.width),{"pointer-events":"stroke"});
     const h=Math.min(8,Math.max(2,e.width/2+1));
     line(g,"M848 "+(e.end-h)+" L857 "+e.end+" L848 "+(e.end+h)+" Z","none",0,{fill:color});
@@ -90,8 +90,8 @@ function drawTransfers(scene,rows,links,selected) {
     txt(svg,580,height/2+26,"Parent trials and discovery sources appear here.",14,dim,500,"middle");
   }
   const y=height-39;
-  for (const [x,color,label] of [[42,cyan,"Running"],[162,amber,"Queued"],[277,rose,"Held / interrupted"],
-                                [475,blue,"Finished / failed"]]) {
+  for (const [x,color,label] of [[42,cyan,"Running claims"],[200,amber,"Queued"],[315,rose,"Held / interrupted"],
+                                [510,blue,"Finished / failed"]]) {
     line(svg,"M"+x+" "+(y-5)+"h21",color,3);
     txt(svg,x+31,y,label,14,"#c4deef");
   }
