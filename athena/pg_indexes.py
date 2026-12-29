@@ -35,3 +35,96 @@ def install(raw, schema):
         raw.execute(expected)
         added.append(name)
     return added
+
+# A native-only derived column, not an authoritative portable research field.
+# The original SQLite table inventory, values, and catalog contract hash stay
+# unchanged. Native catalog fingerprints include the column and its triggers.
+RANK_INDEX="athena_perf_rank_group"
+RANK_TRIGGERS=("athena_lead_group","athena_source_group","athena_source_truncate")
+RANK_FUNCTIONS=("athena_lead_group_fn","athena_source_group_fn","athena_source_truncate_fn")
+RANK_COLUMN="athena_group"
+
+
+def rank_presence(raw,schema):
+    """Check the optional projection's complete catalog footprint, never partial."""
+    parts=raw.execute("""SELECT
+        (SELECT count(*) FROM information_schema.columns WHERE table_schema=%s
+         AND table_name='discovery_leads' AND column_name=%s AND data_type='text' AND is_nullable='YES'),
+        (SELECT count(*) FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid=t.tgrelid
+         JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+         WHERE n.nspname=%s AND t.tgname=ANY(%s) AND t.tgenabled='O'),
+        (SELECT count(*) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid=p.pronamespace
+         WHERE n.nspname=%s AND p.proname=ANY(%s)),
+        (SELECT count(*) FROM pg_catalog.pg_index k JOIN pg_catalog.pg_class c ON c.oid=k.indrelid
+         JOIN pg_catalog.pg_class i ON i.oid=k.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
+         WHERE n.nspname=%s AND c.relname='discovery_leads' AND i.relname=%s
+           AND k.indisvalid AND k.indisready)""",
+        (schema,RANK_COLUMN,schema,list(RANK_TRIGGERS),schema,list(RANK_FUNCTIONS),schema,RANK_INDEX)).fetchone()
+    if parts==(0,0,0,0):
+        return False
+    if parts!=(1,len(RANK_TRIGGERS),len(RANK_FUNCTIONS),1):
+        raise ValueError("Incomplete native lead projection catalog")
+    return True
+
+
+def verify_rank(raw):
+    # Explicit activation/qualification only, not a hot-path census.
+    if raw.execute("""SELECT EXISTS (
+        SELECT 1 FROM discovery_leads l LEFT JOIN discovery_merit_sources s ON s.job=l.parent
+        WHERE l.athena_group IS DISTINCT FROM s.group_key)""").fetchone()[0]:
+        raise ValueError("Native lead projection differs from authoritative membership")
+
+
+def install_rank(raw,schema):
+    """Rebuild the derived mapping atomically on a drained authority.
+
+    Both arrivals (lead before source and source before lead), source removal
+    and parent changes are maintained within the ordinary durable transaction.
+    No scientific decision, provenance, or portable row field is changed.
+    """
+    from .postgres_ledger import schema_name
+    scope=schema_name(schema)+",pg_catalog"
+    if rank_presence(raw,schema):
+        verify_rank(raw)
+        return False
+    raw.execute("ALTER TABLE discovery_leads ADD COLUMN athena_group TEXT")
+    raw.execute("""UPDATE discovery_leads l SET athena_group=s.group_key
+        FROM discovery_merit_sources s WHERE s.job=l.parent""")
+    raw.execute("""CREATE INDEX athena_perf_rank_group ON discovery_leads
+        (athena_group,rowid) WHERE athena_group IS NOT NULL""")
+    raw.execute("""CREATE FUNCTION athena_lead_group_fn() RETURNS trigger
+        LANGUAGE plpgsql SET search_path TO """+scope+""" AS $$
+        BEGIN
+            NEW.athena_group := (SELECT group_key FROM discovery_merit_sources WHERE job=NEW.parent);
+            RETURN NEW;
+        END; $$""")
+    raw.execute("""CREATE TRIGGER athena_lead_group BEFORE INSERT OR UPDATE OF parent,athena_group
+        ON discovery_leads FOR EACH ROW EXECUTE FUNCTION athena_lead_group_fn()""")
+    raw.execute("""CREATE FUNCTION athena_source_group_fn() RETURNS trigger
+        LANGUAGE plpgsql SET search_path TO """+scope+""" AS $$
+        BEGIN
+            IF TG_OP='UPDATE' THEN
+                IF OLD.job=NEW.job AND OLD.group_key=NEW.group_key THEN RETURN NULL; END IF;
+            END IF;
+            IF TG_OP='DELETE' OR TG_OP='UPDATE' THEN
+                UPDATE discovery_leads SET athena_group=NULL WHERE parent=OLD.job;
+            END IF;
+            IF TG_OP='INSERT' OR TG_OP='UPDATE' THEN
+                UPDATE discovery_leads SET athena_group=NEW.group_key
+                    WHERE parent=NEW.job AND athena_group IS DISTINCT FROM NEW.group_key;
+            END IF;
+            RETURN NULL;
+        END; $$""")
+    raw.execute("""CREATE TRIGGER athena_source_group AFTER INSERT OR UPDATE OR DELETE
+        ON discovery_merit_sources FOR EACH ROW EXECUTE FUNCTION athena_source_group_fn()""")
+    raw.execute("""CREATE FUNCTION athena_source_truncate_fn() RETURNS trigger
+        LANGUAGE plpgsql SET search_path TO """+scope+""" AS $$
+        BEGIN
+            UPDATE discovery_leads SET athena_group=NULL WHERE athena_group IS NOT NULL;
+            RETURN NULL;
+        END; $$""")
+    raw.execute("""CREATE TRIGGER athena_source_truncate AFTER TRUNCATE ON discovery_merit_sources
+        FOR EACH STATEMENT EXECUTE FUNCTION athena_source_truncate_fn()""")
+    verify_rank(raw)
+    raw.execute("ANALYZE discovery_leads")
+    return True

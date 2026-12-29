@@ -143,7 +143,7 @@ integrity, not a specific live-host speedup.
 
 ## Indexed scientific throughput and reservoir supervision
 
-Native PostgreSQL catalogs now additionally qualify eight narrow/partial
+Native PostgreSQL catalogs additionally qualify eight narrow/partial
 indexes for ready research, completed geometry, lead provenance, merit
 membership, recoverable research and summary queries. Existing databases
 continue to run without these indexes. To install them, first update ATHENA
@@ -164,25 +164,33 @@ catalogs already have the indexes. `athena storage status` reports their
 presence.
 
 Native ranked claim selection uses a bounded source-key lookup instead of
-allowing a history-wide merit source scan. Lead ranking selects small
-pages of merit groups and indexed member/parent lookups, preserving exact
-top-K order and all cutoff ties; an exhausted page budget falls back to
-the original exact ranking, never an approximate scientific decision.
-On a disposable PostgreSQL 16 fixture of 70,000 historical jobs/leads,
-median lead rank was 62.0 ms versus 10.5 ms (three warm samples, 128
-results). The claim-plan comparison was 1.6 ms versus 4.5 ms with shared
-buffer touches 3,092 versus 2,670; the latter bounds lookup to eligible
-jobs, but is not a latency improvement on this fixture. These results
-are not a production benchmark.
+allowing a history-wide merit source scan. The ninth native index is on a
+transactionally maintained, nullable group membership of **pending** leads.
+Source-before-lead, lead-before-source, reparenting and source removal all
+update the mapping within the same transaction. The activation transaction
+backfills and verifies the derived mapping against authoritative sources.
+The SQLite contract and canonical export remain unchanged; a native session
+without the projection uses an exact lead-driven query instead.
+
+Ranking reads up to 16 groups with pending leads and uses a 17th group to
+prove the cutoff; otherwise it runs an exact pending-lead/aggregate join.
+Ties retain rowid order. No historical source scan is required for the
+qualified path. After activation, verify `merit_projection: true` in
+`athena storage status`. New native migrations include it by default.
 
 Ready reservoir refill starts earlier based on observed projection rate
-and refill latency, and creates bounded slices rather than coupling every
-refill to corpus mining. Historical learning retains bounded independent
+and refill latency, even while all execution slots are occupied. Rate
+peaks decay gradually rather than collapsing the watermark between bursts.
+Bounded grammar batches keep scalar identity, deduplication and cursor order
+while reducing round trips. Old-revision recovery stops rescanning only
+after a successful short page; a new director rechecks it. Refill does not
+recount historical completions on every managed turn. Historical learning retains bounded independent
 turns even if the reservoir is exhausted. Native homogeneous deferred
 discovery analysis verifies claim identities and all receipt markers,
 batches measurement/lead writes and retires markers atomically. It can
 use a second worker only with a conservatively proven disjoint work
-footprint; overlapping or unknown work is serialized. PostgreSQL
+footprint, including skipped predecessors; overlapping or unknown work
+remains ordered, while independent later work can proceed. PostgreSQL
 serialization errors are retried and reduce parallelism temporarily.
 Independent groups may interleave lead arrival order, but a given
 signature retains first-seen provenance and each group retains receipt
@@ -190,7 +198,16 @@ order. Durable bounds, exact evidence verification, historical decisions,
 research approval and timing isolation remain in force.
 
 Diagnostics include stage timing, reservoir watermark/queued/additions,
-active historical and refill work, individual analysis lane throughput,
+active historical and refill work, estimated refill rate, recovery pending,
+individual analysis lane throughput,
 allowlisted native index activity and heap/index/TOAST block counters.
 No global PostgreSQL settings are changed, no historical evidence is
 discarded and exact reporting still has corpus-dependent queries.
+
+Qualification uses a dedicated PostgreSQL 16 fixture, with 70,000 historical
+members plus dense and sparse pending frontiers, native concurrency and
+canonical export checks, and six waves of 64 unique native admissions.
+Admission-only fixture records are not scientific evidence. Runtime
+throughput and PostgreSQL 18/ZFS resource tuning still require live-host
+qualification. No shared-cluster settings or durability guarantees are
+weakened.

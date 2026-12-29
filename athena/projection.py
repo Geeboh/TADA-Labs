@@ -12,7 +12,7 @@ def is_analysis(name):
     return name in ("analysis","analysis-1")
 
 def independent_tail(first,remaining):
-    """Only a contiguous, proven-disjoint tail can run beside the FIFO head."""
+    """Select a disjoint second lane without passing any conflicting predecessor."""
     keys=set()
     for _,entry in first:
         footprint=getattr(entry,"learning_keys",None)
@@ -20,11 +20,19 @@ def independent_tail(first,remaining):
             return []
         keys.update(footprint)
     tail=[]
+    payload=0
     for item in remaining:
         entry=item[1]
         footprint=getattr(entry,"learning_keys",None)
-        if not footprint or getattr(entry,"record",None) is None or keys.intersection(footprint):
+        if not footprint or getattr(entry,"record",None) is None:
+            break  # Unknown predecessors may conflict with everything.
+        if keys.intersection(footprint):
+            keys.update(footprint)  # Preserve transitive predecessor ordering.
+            continue
+        amount=len(entry.record)
+        if tail and (len(tail)>=ANALYSIS_MAX or payload+amount>16<<20):
             break
+        payload+=amount
         tail.append(item)
     return tail
 

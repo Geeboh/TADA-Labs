@@ -34,7 +34,9 @@ FIELDS=("at","oldest_seconds","pending","derivations","conflicts","committed","d
         "cluster_checkpoint_num_timed","cluster_checkpoint_num_requested","cluster_checkpoint_write_time",
         "cluster_checkpoint_sync_time","cluster_checkpoint_buffers_written","cluster_checkpoint_reset_epoch",
         "research_jobs_seq_tup_read","projected_receipts_seq_tup_read","meta_trial_reviews_seq_tup_read",
-        "discovery_leads_seq_tup_read","discovery_measurements_seq_tup_read")
+        "discovery_leads_seq_tup_read","discovery_measurements_seq_tup_read",
+        "discovery_merit_seq_tup_read","discovery_merit_sources_seq_tup_read",
+        "athena_perf_lead_parent_idx_scan","athena_perf_rank_group_idx_scan","athena_perf_recoverable_idx_tup_read")
 
 
 def _public(item):
@@ -102,10 +104,15 @@ def _capture(base, row):
     for prefix, section in (("db_","database_counters"),("cluster_","cluster_wal_counters")):
         row.update({prefix+key:value for key,value in pg.get(section,{}).items()})
     row.update({"cluster_checkpoint_"+key:value for key,value in pg.get("cluster_checkpoint_counters",{}).items()})
-    for name in ("research_jobs","projected_receipts","meta_trial_reviews","discovery_leads","discovery_measurements"):
+    for name in ("research_jobs","projected_receipts","meta_trial_reviews","discovery_leads","discovery_measurements","discovery_merit","discovery_merit_sources"):
         count=pg.get("table_counters",{}).get(name,{}).get("seq_tup_read")
         if count is not None:
             row[name+"_seq_tup_read"]=count
+    for index,field in (("athena_perf_lead_parent","idx_scan"),("athena_perf_rank_group","idx_scan"),
+                        ("athena_perf_recoverable","idx_tup_read")):
+        value=pg.get("performance_index_counters",{}).get(index,{}).get(field)
+        if value is not None:
+            row[index+"_"+field]=value
     if "cluster_reset_epoch" in row:
         row["cluster_wal_reset_epoch"]=row.pop("cluster_reset_epoch")
     if sample.get("waits_unavailable"):

@@ -8,7 +8,7 @@ import json
 import math
 import time
 
-from . import discovery as d, research, resilience, workspace as w
+from . import discovery as d, instrument, research, resilience, workspace as w
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS discovery_cursor(
@@ -74,6 +74,28 @@ def _add(db,p,motive,sources,parent=None):
     db.execute("INSERT INTO discovery_questions VALUES(?,?,?,?,?,?,?)",
                (key,PROFILE,json.dumps(p,sort_keys=True),job,motive,json.dumps(sources),time.time()))
     return True
+
+
+def _grammar_batch(db,recipes):
+    """Bounded exact deduplication and insertion, in durable cursor order."""
+    from . import work_queue as q
+    candidates={}
+    for p in recipes:
+        if p is not None and d.semantic(p["a"])!=d.semantic(p["b"]):
+            candidates.setdefault(signature(p),p)
+    if not candidates:
+        return 0
+    known={row[0] for row in db.execute("""SELECT signature FROM discovery_questions
+        WHERE signature IN (SELECT value FROM json_each(?))""",(json.dumps(list(candidates)),))}
+    fresh=[(key,p) for key,p in candidates.items() if key not in known]
+    if not fresh:
+        return 0
+    ids=q.add_grammar(db,[p for _,p in fresh])
+    rows=[(key,PROFILE,json.dumps(p,sort_keys=True),job,"Independent grammar exploration","[]",time.time())
+          for (key,p),job in zip(fresh,ids)]
+    db.execute("INSERT INTO discovery_questions VALUES "+",".join(["(?,?,?,?,?,?,?)"]*len(rows)),
+               [v for row in rows for v in row])
+    return len(rows)
 
 
 def _lead(db,p,motive,sources,parent):
@@ -428,51 +450,51 @@ def systematic(position):
     return d.recipe(family,size,stress,objective,control,[block,ops]),False
 
 
+@instrument.measured("Discovery lead ranking")
 def ranked_leads(db, budget):
-    """Exact top-K, including ties; probe groups instead of joining all history.
+    """Exact priority over active leads, not over historical source members.
 
-    Native pagination stops only after all groups at the cutoff score have
-    been considered. All reads share the refill's SERIALIZABLE snapshot.
-    SQLite keeps the original indexed join.
+    Group membership is maintained transactionally on qualified native
+    catalogs. At most 16 groups need candidate probes on the fast path. A
+    sparse or tied frontier falls back to an exact join of *pending leads*
+    with aggregate merit, never repeated probes of historical members.
     """
     if budget<=0:
         return []
-    def original():
-        return db.execute("SELECT l.*,"+MERIT_SCORE+""" score FROM discovery_leads l
-            JOIN discovery_merit_sources s ON s.job=l.parent
-            JOIN discovery_merit m ON m.group_key=s.group_key ORDER BY score DESC,l.rowid LIMIT ?""",
+    # Explicit portable columns: the native derived column isn't evidence.
+    fields="l.signature,l.recipe,l.motive,l.sources,l.parent"
+    if not getattr(db,"merit_projection",False):
+        # The native legacy path is intentionally lead-driven. Avoid forcing
+        # historical member → lead nested probes on installations not yet
+        # upgraded; portable SQLite keeps its equivalent exact join.
+        source=("JOIN LATERAL (SELECT group_key FROM discovery_merit_sources "
+                "WHERE job=l.parent LIMIT 1) s ON true" if getattr(db,"performance_indexes",False)
+                else "JOIN discovery_merit_sources s ON s.job=l.parent")
+        return db.execute("SELECT "+fields+","+MERIT_SCORE+" score FROM discovery_leads l "+
+            source+" JOIN discovery_merit m ON m.group_key=s.group_key ORDER BY score DESC,l.rowid LIMIT ?",
             (budget,)).fetchall()
-    if not getattr(db,"performance_indexes",False):
-        return original()
-    best=[]
-    after=None
-    for _ in range(4):
-        clause="" if after is None else " WHERE ("+MERIT_SCORE+")<? OR (("+MERIT_SCORE+")=? AND m.group_key>?)"
-        args=() if after is None else (after[0],after[0],after[1])
-        groups=db.execute("SELECT m.group_key,"+MERIT_SCORE+" AS score FROM discovery_merit m"+
-            clause+" ORDER BY score DESC,m.group_key LIMIT 4",args).fetchall()
-        if not groups:
-            break
-        if len(best)>=budget and groups[0]["score"]<best[-1]["score"]:
-            break
-        # No group can contribute more than K results to the top K; joining
-        # only bounded group membership avoids a history-wide sort.
-        rows=db.execute("SELECT l.*,l.rowid AS seq,g.score FROM (VALUES "+
-            ",".join(["(?::text,?::double precision)"]*len(groups))+""") g(group_key,score)
-            JOIN LATERAL (SELECT l.* FROM discovery_merit_sources s JOIN LATERAL
-              (SELECT * FROM discovery_leads WHERE parent=s.job OFFSET 0) l ON true
-              WHERE s.group_key=g.group_key ORDER BY l.rowid LIMIT ?) l ON true
-            ORDER BY g.score DESC,l.rowid LIMIT ?""",
-            [v for row in groups for v in (row["group_key"],row["score"])]+[budget,budget]).fetchall()
-        best=sorted(best+rows,key=lambda row:(-row["score"],row["seq"]))[:budget]
-        after=(groups[-1]["score"],groups[-1]["group_key"])
-        if len(groups)<4 or (len(best)>=budget and after[0]<best[-1]["score"]):
-            break
-    else:
-        # Sparse or tied groups can require scanning all history. Do not
-        # make repeated full group sorts worse than the exact baseline.
-        return original()
-    return best
+    # Find only groups that actually have live leads. One extra group lets us
+    # prove the cutoff even when the bounded page ends exactly at a tie.
+    groups=db.execute("SELECT m.group_key,"+MERIT_SCORE+""" score FROM discovery_merit m
+        WHERE EXISTS (SELECT 1 FROM discovery_leads l WHERE l.athena_group=m.group_key
+                      AND l.athena_group IS NOT NULL)
+        ORDER BY score DESC,m.group_key LIMIT 17""").fetchall()
+    if not groups:
+        return []
+    page=groups[:16]
+    # Per-group top K uses the partial (group,rowid) index. Do not fetch
+    # recipes for the rest of the group only to discard them during sorting.
+    rows=db.execute("SELECT "+fields+",g.score FROM (VALUES "+
+        ",".join(["(?::text,?::double precision)"]*len(page))+""") g(group_key,score)
+        JOIN LATERAL (SELECT * FROM discovery_leads WHERE athena_group=g.group_key
+                      AND athena_group IS NOT NULL ORDER BY rowid LIMIT ?) l ON true
+        ORDER BY g.score DESC,l.rowid LIMIT ?""",
+        [v for row in page for v in (row["group_key"],row["score"])]+[budget,budget]).fetchall()
+    if len(groups)<=16 or (len(rows)==budget and groups[-1]["score"]<rows[-1]["score"]):
+        return rows
+    return db.execute("SELECT "+fields+","+MERIT_SCORE+""" score FROM discovery_leads l
+        JOIN discovery_merit m ON m.group_key=l.athena_group WHERE l.athena_group IS NOT NULL
+        ORDER BY score DESC,l.rowid LIMIT ?""",(budget,)).fetchall()
 
 
 def meta(db,slots,queued):
@@ -501,8 +523,10 @@ def mine_context(db):
 
 
 @resilience.transaction
-def refill(db,slots,pins,*,history=True,watermark=None,chunk=None):
+def refill(db,slots,pins,*,history=True,watermark=None,chunk=None,target_hint=None,recover=True,recovery_state=None):
     from . import work_queue as q
+    if recovery_state is not None:
+        recovery_state["pending"]=recover
     with db:
         db.execute("BEGIN IMMEDIATE")
         if db.execute("SELECT mode FROM director").fetchone()[0]!="running":
@@ -515,7 +539,7 @@ def refill(db,slots,pins,*,history=True,watermark=None,chunk=None):
                          (w.ROOT.name,bool(pins.get("LAB-004")),bool(pins.get("LAB-005")))).fetchone()[0]
         if queued>=(2*slots if watermark is None else watermark):
             return 0
-        target=meta(db,slots,queued)
+        target=meta(db,slots,queued) if target_hint is None else min(8*slots,max(4*slots,target_hint))
         if chunk is not None:
             target=min(target,queued+chunk)
         before=queued
@@ -525,7 +549,9 @@ def refill(db,slots,pins,*,history=True,watermark=None,chunk=None):
         position=int(db.execute("SELECT position FROM discovery_cursor WHERE profile=?",(PROFILE,)).fetchone()[0])
         # Preserve unexplored hypotheses across runtime replacement. Verified
         # old results remain linked; do not blindly replay them each build.
-        if getattr(db,"performance_indexes",False):
+        if not recover:
+            old=[]
+        elif getattr(db,"performance_indexes",False):
             old=db.execute("""WITH eligible AS MATERIALIZED (SELECT id,parent FROM research_jobs
                 WHERE revision<>? AND (state='queued' OR (state='failed' AND report IS NULL)))
                 SELECT d.signature,d.recipe,j.parent FROM eligible j JOIN LATERAL
@@ -537,6 +563,8 @@ def refill(db,slots,pins,*,history=True,watermark=None,chunk=None):
                            JOIN research_jobs j ON j.id=d.job WHERE d.profile=? AND j.revision<>?
                            AND (j.state='queued' OR (j.state='failed' AND j.report IS NULL))
                            ORDER BY d.created,d.rowid LIMIT ?""",(PROFILE,w.ROOT.name,target-queued)).fetchall()
+        if recovery_state is not None and recover:
+            recovery_state["pending"]=len(old)>=target-queued
         for item in old:
             parent=dict(db.execute("SELECT * FROM research_jobs WHERE id=?",(item["parent"],)).fetchone()) if item["parent"] else None
             new=q.add(db,d.TOPIC,json.loads(item["recipe"]),parent)
@@ -555,7 +583,7 @@ def refill(db,slots,pins,*,history=True,watermark=None,chunk=None):
         priority=min(len(ranked),max(0,int(budget*min(.75,strength*3))))
         leads=list(ranked[:priority])
         ids=[row["signature"] for row in leads]
-        leads+=db.execute("""SELECT * FROM discovery_leads WHERE signature NOT IN
+        leads+=db.execute("""SELECT signature,recipe,motive,sources,parent FROM discovery_leads WHERE signature NOT IN
                       (SELECT value FROM json_each(?)) ORDER BY rowid LIMIT ?""",
                       (json.dumps(ids),budget-len(leads))).fetchall()
         for lead in leads:
@@ -565,16 +593,21 @@ def refill(db,slots,pins,*,history=True,watermark=None,chunk=None):
         added=0
         exhausted=False
         # Bound each writer transaction; next loop resumes the durable cursor.
-        for _ in range(16*slots):
-            if queued>=target:
-                break
-            p,exhausted=systematic(position)
-            if exhausted:
-                break
-            position+=1
-            if _add(db,p,"Independent grammar exploration",[]):
-                queued+=1
-                added+=1
+        attempts=0
+        while queued<target and attempts<16*slots and not exhausted:
+            recipes=[]
+            # Never advance past the number of hypotheses still needed.
+            # Duplicates are consumed, just as in the scalar loop.
+            for _ in range(min(64,target-queued,16*slots-attempts)):
+                p,exhausted=systematic(position)
+                if exhausted:
+                    break
+                position+=1
+                attempts+=1
+                recipes.append(p)
+            fresh=_grammar_batch(db,recipes)
+            queued+=fresh
+            added+=fresh
         db.execute("UPDATE discovery_cursor SET position=?,target=?,status=? WHERE profile=?",
                    (str(position),target,"Grammar exhausted; reviewing evidence leads" if exhausted else
                     "Replenishing" if queued<target else "Reservoir ready",PROFILE))

@@ -47,6 +47,23 @@ class Discovery(unittest.TestCase):
             self.assertTrue(f._add(self.db,a,"test",[]))
             self.assertFalse(f._add(self.db,b,"alias",[]))
 
+    def test_batched_grammar_matches_scalar_order_and_identity(self):
+        from contextlib import closing
+        from unittest.mock import Mock
+        with TemporaryDirectory() as temp, closing(ledger.initialize(Path(temp))) as other:
+            recipes=[f.systematic(i)[0] for i in range(64)]
+            recipes.extend(recipes[:8])
+            with self.db:
+                expected=sum(f._add(self.db,p,"Independent grammar exploration",[]) for p in recipes)
+            with other:
+                # Query count is bounded by batches rather than hypotheses.
+                wrapped=Mock(wraps=other)
+                actual=f._grammar_batch(wrapped,recipes[:64])+f._grammar_batch(wrapped,recipes[64:])
+                self.assertEqual(wrapped.execute.call_count,4)
+            self.assertEqual(expected,actual)
+            statement="SELECT signature,recipe,job,motive,sources FROM discovery_questions ORDER BY rowid"
+            self.assertEqual([tuple(r) for r in self.db.execute(statement)],[tuple(r) for r in other.execute(statement)])
+
     def test_exhaustion_refill_sustained_and_pause(self):
         with self.db:
             self.db.execute("UPDATE research_jobs SET state='done',finished=1")
