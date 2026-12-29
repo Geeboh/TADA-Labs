@@ -4,9 +4,10 @@ Use the authoritative ledger read-only. A scan is a rolling census, not a
 transactional snapshot; late updates/rejections are reconciled on the next
 pass. No derived statistic grants approval or modifies an experiment.
 """
-from contextlib import closing
+from contextlib import closing, ExitStack
 from hashlib import sha256
 import json
+import sqlite3
 import time
 
 from . import discovery as d, discovery_frontier as frontier, ledger, maintenance, meta, research, resilience
@@ -55,11 +56,17 @@ def group(scan, key, label):
         # have complete observations for this pass.
         rank=d.digest([scan["cycle"],key])
         if len(groups) >= MAX_GROUPS:
-            worst=max(groups,key=lambda k:groups[k]["rank"])
+            # Recompute the cutoff only after eviction, rather than scanning
+            # all 512 groups for each rejected candidate.
+            worst=scan.get("rank_cutoff")
+            if worst not in groups:
+                worst=max(groups,key=lambda k:groups[k]["rank"])
+                scan["rank_cutoff"]=worst
             if rank>=groups[worst]["rank"]:
                 count(scan, "ungrouped")
                 return None
             count(scan,"ungrouped",groups.pop(worst)["n"])
+            scan.pop("rank_cutoff",None)
         groups[key] = dict(label=label,rank=rank,n=0, wins=0, losses=0, ties=0,
                            tradeoffs=0, magnitude=0.0, families={}, examples={})
     return groups[key]
@@ -73,7 +80,8 @@ def ordinary(scan, row):
     try:
         raw = row["result"]
         result = json.loads(raw)
-        if (row["id"] != f'{row["lab"]}-{row["number"]:05d}'
+        if (not isinstance(row["lab"],str) or type(row["number"]) is not int
+                or row["id"] != f'{row["lab"]}-{row["number"]:05d}'
                 or result["lab"] != row["lab"] or result["case"] != row["number"]
                 or type(result["case"]) is not int or result["outcome"] not in meta.LABELS
                 or not (sha256(raw.encode()).hexdigest() == row["digest"]
@@ -90,34 +98,44 @@ def ordinary(scan, row):
     # a general limitation. Pending observations remain explicitly unaccepted.
 
 
-def verified(row):
+def verified(row, cache=None, telemetry=None):
     """Replay both synthetic arms, with exact framing/recovery cost accounting."""
     try:
         if row["topic"] != d.TOPIC or row["state"] != "done" or not row["report"] or row["measurement_report"] != row["report"]:
             return
         p = d.validate(json.loads(row["recipe"]))
         a, b = json.loads(row["control"]), json.loads(row["candidate"])
+        fp=cache.fingerprint(row) if cache is not None else None
+        if cache is not None and cache.hit(row,fp):
+            if telemetry is not None:
+                count(telemetry,"study_proof_reused")
+            # The successful prior replay returned integer-valued metrics;
+            # preserve those exact result types even for equal numeric JSON.
+            return p, {k:int(a[k]) for k in d.OBJECTIVES}, {k:int(b[k]) for k in d.OBJECTIVES}
         x, ok1, digest1 = d.measure(p, "A")
         y, ok2, digest2 = d.measure(p, "B")
         if ok1 and ok2 and digest1 == digest2 and a == x and b == y:
+            if cache is not None:
+                cache.save(row,fp)
+            if telemetry is not None:
+                count(telemetry,"study_replayed")
             return p, x, y
     except (ValueError, TypeError, KeyError, OverflowError, ArithmeticError, IndexError, RecursionError):
         return
 
 
-def structural(scan, row):
+def structural(scan, row, cache=None):
     count(scan, "study_" + row["state"])
     if row["state"] != "done":
         return
     if row["topic"] != d.TOPIC:
         count(scan, "other_report_reference" if row["report"] else "study_missing_report")
         return
-    result = verified(row)
+    result = verified(row,cache,scan)
     if result is None:
         count(scan, "study_unrecoverable")
         return
     p, a, b = result
-    count(scan, "study_replayed")
     if row["condition"] != frontier.signature(p):
         count(scan,"study_not_distinct")
         return
@@ -167,7 +185,7 @@ def transfer(scan, row):
             count(scan,"transfer_accepted")
 
 
-def scan_step(db, state, budget):
+def scan_step(db, state, budget, *, base=None, cache=None):
     scan = state["scan"]
     source = SOURCES[scan["source"]]
     if scan["upper"] is None:
@@ -180,13 +198,39 @@ def scan_step(db, state, budget):
     }[source]
     alias = {"trials":"", "research_jobs":"j.", "cross_checks":"c."}[source]
     size = min(budget, 1 if budget<=16 else 16) if source=="research_jobs" else budget
+    if source=="trials" and base is not None and budget>16:
+        from . import analytics
+        batch=analytics.learning_batch(base,db,scan["cursor"],scan["upper"],size)
+        if batch is not None:
+            for seq,key,lab,number,status,review,summary,reused in batch:
+                count(scan,"trial_"+status)
+                if status=="done":
+                    count(scan,"review_"+str(review))
+                    if (not isinstance(lab,str) or type(number) is not int or summary is None
+                            or not summary[1] or key!=f"{lab}-{number:05d}"):
+                        count(scan,"trial_unrecoverable")
+                    else:
+                        count(scan,"trial_digest_checked")
+                        if review!="rejected":
+                            count(scan,"trial_"+summary[0][1].lower())
+                    if reused:
+                        count(scan,"trial_summary_reused")
+                scan["cursor"]=seq
+            return _advance(scan,state,len(batch),size)
     rows = getattr(db,"stream",db.execute)(sql+f" WHERE {alias}rowid>? AND {alias}rowid<=? ORDER BY {alias}rowid LIMIT ?",
                                           (scan["cursor"],scan["upper"],size))
     n=0
     for row in rows:
-        (ordinary if source=="trials" else structural if source=="research_jobs" else transfer)(scan,row)
+        if source=="research_jobs":
+            structural(scan,row,cache)
+        else:
+            (ordinary if source=="trials" else transfer)(scan,row)
         scan["cursor"] = row["seq"]
         n+=1
+    return _advance(scan,state,n,size)
+
+
+def _advance(scan,state,n,size):
     if n<size or scan["cursor"]>=scan["upper"]:
         scan["source"]+=1
         scan["cursor"],scan["upper"]=0,None
@@ -198,7 +242,7 @@ def scan_step(db, state, budget):
     return n
 
 
-def forecasts(db,state):
+def forecasts(db,state,cache=None):
     """Freeze forecasts for unstarted queued work; never score retrospective fits."""
     pending=state["forecasts"]
     scores=state["scores"]
@@ -209,7 +253,7 @@ def forecasts(db,state):
             pending[key]=pending.pop(key)
             continue
         del pending[key]
-        result=verified(row) if row else None
+        result=verified(row,cache) if row else None
         if (not result or not row["started"] or not row["finished"]
                 or row["started"]<=f["at"] or row["finished"]<row["started"]
                 or d.digest(result[0])!=f.get("recipe_digest")):
@@ -271,7 +315,7 @@ def nominate(db, template, source, motive):
         return True
 
 
-def challenge(base,state):
+def challenge(base,state,cache=None):
     previous=state["previous"]
     if previous is None:
         return
@@ -287,7 +331,7 @@ def challenge(base,state):
     identity=g["examples"].get("losses") or g["examples"].get("wins")
     with closing(ledger.connect(base,read_only=True,timeout=.15,statement_timeout=2)) as db:
         row=db.execute(STUDY_SQL+" WHERE j.id=?",(identity,)).fetchone()
-        result=verified(row) if row else None
+        result=verified(row,cache) if row else None
         if not result:
             return
         p,a,b=result
@@ -317,16 +361,28 @@ def step(base, limit):
     start=time.monotonic()
     state=load(base)
     current=state["scan"]
-    with closing(ledger.connect(base,read_only=True,timeout=.15,statement_timeout=2)) as db:
-        if db.execute("SELECT mode FROM director").fetchone()[0]!="running":
-            return
-        n=scan_step(db,state,limit)
-    # Yield all extra replay and lead work under projection/derivation debt.
-    # Forecast scoring is kept outside the scan's read transaction.
-    if limit>16:
+    # Recompute from the census at each step; persisted state never supplies
+    # an ordering cutoff.
+    current.pop("rank_cutoff",None)
+    with ExitStack() as stack:
+        cache=None
         with closing(ledger.connect(base,read_only=True,timeout=.15,statement_timeout=2)) as db:
-            forecasts(db,state)
-        challenge(base,state)
+            if db.execute("SELECT mode FROM director").fetchone()[0]!="running":
+                return
+            if SOURCES[current["source"]]=="research_jobs" or (limit>16 and state["previous"] is not None):
+                from . import learning_proofs
+                try:
+                    cache=stack.enter_context(learning_proofs.open_cache(base,db,verified))
+                except (OSError,ValueError,sqlite3.Error):
+                    pass
+            n=scan_step(db,state,limit,base=base,cache=cache)
+        # Forecast scoring is outside the census transaction. Every use
+        # still checks current inputs against the authenticated proof.
+        if limit>16:
+            with closing(ledger.connect(base,read_only=True,timeout=.15,statement_timeout=2)) as db:
+                forecasts(db,state,cache)
+            challenge(base,state,cache)
+    current.pop("rank_cutoff",None)
     current["elapsed"]+=time.monotonic()-start
     state["last_step"]=dict(at=time.time(),rows=n,budget=limit,seconds=time.monotonic()-start)
     maintenance.write(base,FILE,json.dumps(state,sort_keys=False,allow_nan=False,separators=(",",":")))
@@ -347,8 +403,8 @@ def dashboard(base):
         n=s.get("n",0)
         rows=[
             ("Retrospective intelligence",sum(v for k,v in c.items() if k.startswith(("trial_done","study_done"))),"completed records examined"),
-            ("Counterfactual analysis",c.get("study_replayed",0),"paired synthetic interventions replayed"),
-            ("Negative knowledge",c.get("trial_negative",0),"non-rejected digest-checked negative trials"),
+            ("Counterfactual analysis",c.get("study_replayed",0)+c.get("study_proof_reused",0),"paired synthetic interventions verified or authenticated from prior replay"),
+            ("Negative knowledge",c.get("trial_negative",0),"non-rejected validated negative trials"),
             ("Mathematical synthesis",c.get("frame_loss_equation_holds",0),"exact frame-loss equation checks in its declared model"),
             ("Cross-domain intelligence",len(cross),"same representation/objective groups spanning synthetic families"),
             ("Contradiction resolution",len(contradictions),"opposing measured directions requiring boundary tests"),
@@ -367,6 +423,6 @@ def dashboard(base):
                                   brier=s["loss"]/n if n else None,baseline=s["baseline"]/n if n else None,
                                   accuracy=s["correct"]/n if n else None,
                                   qualified=n>=32 and s["loss"]<s["baseline"]),
-                    boundary="Rolling census; digest validation is not independent review. Structural replay is synthetic only. Forecast comparison is advisory, not scheduler authority. Group capacity is bounded; omissions are counted.")
+                    boundary="Rolling census; validated packet summaries and exact replay proofs are not independent review. Structural replay is synthetic only. Forecast comparison is advisory, not scheduler authority. Group capacity is bounded; omissions are counted.")
     except (OSError,ValueError,KeyError,TypeError,IndexError):
         return dict(error="Learning cache unavailable; no authority data changed")

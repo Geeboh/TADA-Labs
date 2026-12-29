@@ -106,3 +106,62 @@ class AnalyticsTests(unittest.TestCase):
         (self.base/analytics.NAME).chmod(0o755)
         self.assertEqual(self.reports()[2]["mode"],"source")
         self.assertEqual(self.reports()[:2],self.reports(cached=False)[:2])
+
+
+    def test_learning_census_reuses_projection_and_current_review(self):
+        from athena import knowledge_learning as k
+        from unittest.mock import patch
+        self.seed(200)
+        self.assertEqual(self.reports()[2]["misses"],200)
+        def scan(cached):
+            state={"scan":k.blank(),"cycles":0}
+            with closing(ledger.connect(self.base,read_only=True)) as db:
+                k.scan_step(db,state,512,base=self.base if cached else None)
+            return state["scan"]["counts"]
+        expected=scan(False)
+        with patch.object(analytics,"_raw",side_effect=AssertionError("Warm census fetched payload")):
+            actual=scan(True)
+        self.assertEqual(actual.pop("trial_summary_reused"),200)
+        self.assertEqual(actual,expected)
+        with closing(ledger.connect(self.base)) as db,db:
+            db.execute("UPDATE trials SET result='{}' WHERE id='LAB-001-50001'")
+            db.execute("UPDATE trials SET review='rejected' WHERE id='LAB-001-50002'")
+            db.execute("DELETE FROM extraction_sources WHERE trial='LAB-001-50004'")
+        actual=scan(True)
+        self.assertEqual(actual.pop("trial_summary_reused"),197)
+        self.assertEqual(actual,scan(False))
+        # Null lab with an omitted packet field is malformed, even if
+        # claimed digest and the stringified row identity happen to match.
+        packet=dict(case=1,outcome="Negative")
+        with closing(ledger.connect(self.base)) as db,db:
+            db.execute("INSERT INTO trials(id,lab,number,state,result,digest) VALUES(?,?,?,'done',?,?)",
+                       ("None-00001",None,1,research.dump(packet),research.digest(packet)))
+        actual=scan(True)
+        actual.pop("trial_summary_reused")
+        self.assertEqual(actual,scan(False))
+
+        # The director must not block while META owns the cache.
+        from athena import doctor_verify
+        import fcntl
+        fd=doctor_verify._safe_fd(self.base/analytics.NAME/"lock",os.O_RDWR)
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            self.assertEqual(scan(True),scan(False))
+        finally:
+            os.close(fd)
+
+    def test_meta_has_bounded_grace_for_learning_reader(self):
+        from athena import doctor_verify
+        import fcntl
+        from threading import Timer
+        self.seed(20)
+        self.reports()
+        fd=doctor_verify._safe_fd(self.base/analytics.NAME/"lock",os.O_RDWR)
+        fcntl.flock(fd,fcntl.LOCK_SH|fcntl.LOCK_NB)
+        release=Timer(.05,lambda:fcntl.flock(fd,fcntl.LOCK_UN))
+        release.start()
+        try:
+            self.assertEqual(self.reports()[2]["hits"],20)
+        finally:
+            release.join()
+            os.close(fd)
