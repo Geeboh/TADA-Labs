@@ -77,15 +77,37 @@ def _add(db,p,motive,sources,parent=None):
 
 
 def _lead(db,p,motive,sources,parent):
-    if p is None:
+    _leads(db,[(p,motive,sources,parent)])
+
+
+def _leads(db,proposals):
+    """Keep all provenance but only the first unasked lead per signature.
+
+    A single discovery result can spawn multiple proposals. Issue bounded
+    set-based queries within its existing writer transaction on both ledgers.
+    """
+    links=[]
+    leads={}
+    for p,motive,sources,parent in proposals:
+        if p is None:
+            continue
+        key=signature(p)
+        payload=json.dumps(sources)
+        if sources:
+            links.append((key,d.digest([motive,sources]),motive,payload))
+        leads.setdefault(key,(key,json.dumps(p,sort_keys=True),motive,payload,parent))
+    if not leads:
         return
-    key=signature(p)
-    if sources:
-        db.execute("INSERT OR IGNORE INTO discovery_links VALUES(?,?,?,?)",
-                   (key,d.digest([motive,sources]),motive,json.dumps(sources)))
-    if not db.execute("SELECT 1 FROM discovery_questions WHERE signature=?",(key,)).fetchone():
-        db.execute("INSERT OR IGNORE INTO discovery_leads VALUES(?,?,?,?,?)",
-                   (key,json.dumps(p,sort_keys=True),motive,json.dumps(sources),parent))
+    if links:
+        db.execute("INSERT OR IGNORE INTO discovery_links VALUES "+
+                   ",".join(["(?,?,?,?)"]*len(links)),[v for row in links for v in row])
+    known=db.execute("SELECT signature FROM discovery_questions WHERE signature IN ("+
+                     ",".join("?" for _ in leads)+")",tuple(leads))
+    for key, in known:
+        leads.pop(key)
+    if leads:
+        db.execute("INSERT OR IGNORE INTO discovery_leads VALUES "+
+                   ",".join(["(?,?,?,?,?)"]*len(leads)),[v for row in leads.values() for v in row])
 
 
 def merit_group(p):
@@ -97,7 +119,7 @@ def merit_group(p):
     return d.digest([PROFILE,p["family"],p["objective"],*sorted((a,b))]), 1 if a<b else -1
 
 
-def record_merit(db,job,control,candidate):
+def record_merit(db,job,control,candidate,*,proposals=None):
     """Only called for replay-checked stored synthetic measurements."""
     p=job["params"]
     if (set(control)!=set(d.OBJECTIVES) or set(candidate)!=set(d.OBJECTIVES)
@@ -124,7 +146,11 @@ def record_merit(db,job,control,candidate):
         for extent in (size*2,size//2):
             if extent in d.SIZES and max(p["a"][0],p["b"][0])<=extent:
                 child=d.recipe(p["family"],extent,p["stress"],metric,p["a"],p["b"])
-                _lead(db,child,"Scale independently measured effect",[dict(source(job),values=[a,b])],job["id"])
+                proposal=(child,"Scale independently measured effect",[dict(source(job),values=[a,b])],job["id"])
+                if proposals is None:
+                    _lead(db,*proposal)
+                else:
+                    proposals.append(proposal)
 
 
 # This score is a bounded screening heuristic, not scientific confidence.
@@ -135,8 +161,12 @@ MERIT_SCORE="abs(m.signed_sum)/(m.n+2.0)*(1.0-0.5*m.tradeoffs/m.n)"
 def backfill_merit(db):
     """Recover retained discovery evidence without an unbounded history scan."""
     pos=db.execute("SELECT pos FROM discovery_merit_cursor WHERE id=1").fetchone()[0]
+    # Job identity uniquely determines the report. Treat its equality as a
+    # verification filter, including in history_step. As a second join key
+    # PostgreSQL assumes independent selectivity and hash-scans both histories
+    # before LIMIT. A missing or mismatched report still fails verification.
     sql="""SELECT m.rowid seq,m.control,m.candidate,j.* FROM discovery_measurements m
-           JOIN research_jobs j ON j.id=m.job WHERE j.state='done' AND j.report=m.report"""
+           JOIN research_jobs j ON j.id=m.job WHERE j.state='done' AND COALESCE(j.report=m.report,false)"""
     rows=db.execute(sql+" AND m.rowid>? ORDER BY m.rowid LIMIT 128",(pos,)).fetchall()
     # The first pass also picks up the latest observations immediately.
     recent=db.execute(sql+" ORDER BY m.rowid DESC LIMIT 128").fetchall() if pos==0 else []
@@ -147,7 +177,7 @@ def backfill_merit(db):
         db.execute("UPDATE discovery_merit_cursor SET pos=? WHERE id=1",(rows[-1]["seq"],))
 
 
-def secondary_leads(db,job,control,candidate):
+def _secondary(job,control,candidate):
     """The signature deduplicates objectives, so learn from measured secondary costs too."""
     p=d.validate(job["params"])
     if (set(control)!=set(d.OBJECTIVES) or set(candidate)!=set(d.OBJECTIVES)
@@ -164,8 +194,8 @@ def secondary_leads(db,job,control,candidate):
     receipt=dict(source(job),values=[control[metric],candidate[metric]],objective=metric)
     for stress in (p["stress"]-1,p["stress"]+1):
         if 0<=stress<=7:
-            _lead(db,d.recipe(p["family"],p["size"],stress,metric,p["a"],p["b"]),
-                  "Challenge substantial secondary objective", [receipt],job["id"])
+            yield (d.recipe(p["family"],p["size"],stress,metric,p["a"],p["b"]),
+                   "Challenge substantial secondary objective", [receipt],job["id"])
 
 
 @resilience.transaction
@@ -183,10 +213,10 @@ def history_step(db):
         db.execute("INSERT OR IGNORE INTO discovery_scan(name) VALUES(?)",(name,))
         cursor=db.execute("SELECT cursor FROM discovery_scan WHERE name=?",(name,)).fetchone()[0]
         rows=db.execute("""SELECT m.rowid seq,m.control,m.candidate,j.* FROM discovery_measurements m
-            JOIN research_jobs j ON j.id=m.job WHERE m.rowid>? AND j.state='done' AND j.report=m.report
+            JOIN research_jobs j ON j.id=m.job WHERE m.rowid>? AND j.state='done' AND COALESCE(j.report=m.report,false)
             ORDER BY m.rowid LIMIT 32""",(cursor,)).fetchall()
-        for row in rows:
-            secondary_leads(db,q.unpack(row),json.loads(row["control"]),json.loads(row["candidate"]))
+        _leads(db,(proposal for row in rows for proposal in
+                   _secondary(q.unpack(row),json.loads(row["control"]),json.loads(row["candidate"]))))
         if rows:
             db.execute("UPDATE discovery_scan SET cursor=? WHERE name=?",(rows[-1]["seq"],name))
 
@@ -198,11 +228,13 @@ def learn(db,job,row,decision):
     p=job["params"]
     db.execute("INSERT INTO discovery_measurements VALUES(?,?,?,?)",
                (job["id"],row["id"],json.dumps(row["arms"][0]["values"]),json.dumps(row["arms"][1]["values"])))
-    record_merit(db,dict(job,report=row["id"]),row["arms"][0]["values"],row["arms"][1]["values"])
-    secondary_leads(db,dict(job,report=row["id"]),row["arms"][0]["values"],row["arms"][1]["values"])
+    proposals=[]
+    record_merit(db,dict(job,report=row["id"]),row["arms"][0]["values"],row["arms"][1]["values"],proposals=proposals)
+    proposals.extend(_secondary(dict(job,report=row["id"]),row["arms"][0]["values"],row["arms"][1]["values"]))
     receipt=dict(source(job),report=row["id"] if row else job.get("report"),values=decision["values"])
     for motive,candidate in d.proposals(p,decision,row["arms"]):
-        _lead(db,candidate,motive,[receipt],job["id"])
+        proposals.append((candidate,motive,[receipt],job["id"]))
+    _leads(db,proposals)
 
 
 def learn_original(db,job,values,report):
@@ -230,9 +262,9 @@ def learn_original(db,job,values,report):
     family,op=hints[topic]
     motive="Reconsider adverse atlas result" if values[1]>=values[0] else "Transfer measured atlas result"
     receipt=dict(source(job),report=report,values=values)
-    for metric in d.OBJECTIVES:
-        p=d.recipe(family,512,2 if values[1]>=values[0] else 6,metric,[128,[op]],[64,[op,"planes" if op!="planes" else "delta"]])
-        _lead(db,p,motive,[receipt],job["id"])
+    _leads(db,((d.recipe(family,512,2 if values[1]>=values[0] else 6,metric,
+                         [128,[op]],[64,[op,"planes" if op!="planes" else "delta"]]),
+                motive,[receipt],job["id"]) for metric in d.OBJECTIVES))
 
 
 def _scan(db,name,sql,args):

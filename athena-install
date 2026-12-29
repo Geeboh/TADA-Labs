@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import socket
 import sqlite3
+import stat
 import secrets
 import subprocess
 import sys
@@ -258,6 +259,50 @@ def policy(state, enabled):
         marker.unlink(missing_ok=True)
 
 
+def request_shutdown(state):
+    request = secrets.token_hex(16)
+    marker = state / "shutdown"
+    if marker.is_symlink():
+        raise ValueError("Linked shutdown marker")
+    try:
+        record(state, "shutdown", request)
+    except OSError:
+        # Low disk space must still allow the original empty-marker protocol.
+        # A reader will reject any old, mismatched progress snapshot.
+        marker.touch()
+    return request
+
+
+def drain_stages(state, request):
+    """Advisory progress only. Never treat counts or stages as a lock release."""
+    try:
+        fd = os.open(state / "drain.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_size > 32768:
+                return ""
+            record = json.loads(stream.read(32769))
+        now = time.monotonic()
+        age = now - record["updated"]
+        if record["request"] != request or not 0 <= age <= 10:
+            return ""
+        lines = []
+        for name, item in record["active"].items():
+            if (not re.fullmatch(r"[a-z0-9_-]{1,32}", name)
+                    or not re.fullmatch(r"[a-zA-Z0-9 +/_().-]{1,96}", item["stage"])
+                    or not 0 <= item["since"] <= item["sampled"] <= now):
+                return ""
+            metrics = " ".join(f"{key}={value}" for key, value in item["values"].items()
+                               if re.fullmatch(r"[a-zA-Z0-9_]{1,32}", key)
+                               and type(value) in (int, float) and 0 <= value < 1e18)
+            if now-item["sampled"] > 5:
+                metrics += f' last_sample={now-item["sampled"]:.1f}s_ago'
+            lines.append(f'{name} {item["stage"]} ({now-item["since"]:.1f}s) {metrics}'.rstrip())
+        return " · ".join([*lines, f"snapshot {age:.1f}s old"]) if lines else ""
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, RecursionError, OverflowError):
+        return ""
+
+
 def drain_status(state):
     """Read durable claims without acquiring the ledger writer lock."""
     path = state / "director.db"
@@ -265,13 +310,18 @@ def drain_status(state):
         # Never show stale SQLite counts. Run a bounded reader from this runtime.
         try:
             p=subprocess.run([sys.executable,"-B","-S","-c",
-                "from athena import ledger; from pathlib import Path; from contextlib import closing; "
-                "import sys; db=ledger.connect(Path(sys.argv[1]),read_only=True,timeout=.2); "
-                "print(sum(db.execute('SELECT count(*) FROM '+t+\" WHERE state='running'\").fetchone()[0] "
-                "for t in ('trials','research_jobs','meta_trial_reviews'))); db.close()",str(state)],
+                "from athena import ledger; from pathlib import Path; import sys,json; "
+                "db=ledger.connect(Path(sys.argv[1]),read_only=True,timeout=.2,statement_timeout=2); "
+                "sql=','.join(\"(SELECT count(*) FROM \"+t+\" WHERE state='running')\" "
+                "for t in ('trials','research_jobs','meta_trial_reviews')); "
+                "print(json.dumps(list(db.execute('SELECT '+sql).fetchone()))); db.close()",str(state)],
                 cwd=HERE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,timeout=5,check=True)
-            return p.stdout.strip()+" running native ledger claims"
-        except (OSError,subprocess.SubprocessError):
+            trials, studies, reviews = json.loads(p.stdout)
+            if any(type(n) is not int or n < 0 for n in (trials, studies, reviews)):
+                raise ValueError("Invalid ledger counts")
+            return (f"running native ledger claims · trials={trials} studies={studies} reviews={reviews}"
+                    if trials+studies+reviews else "no running native ledger claims; waiting for dashboard services")
+        except (OSError,subprocess.SubprocessError,TypeError,ValueError):
             return "native ledger status unavailable; still waiting for dashboard lock"
     try:
         db = sqlite3.connect(path.as_uri() + "?mode=ro", uri=True, timeout=.2)
@@ -292,7 +342,6 @@ def drain_status(state):
 
 def drain(state, address, *, managed=False):
     """Stop taking new work and wait for all of the dashboard's workers."""
-    marker = state / "shutdown"
     with (state / "dashboard.lock").open("a") as running:
         try:
             fcntl.flock(running, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -311,7 +360,10 @@ def drain(state, address, *, managed=False):
                                       and bool(re.fullmatch(r"[0-9a-f]{32}", session.read_text().strip())))
         print("ATHENA · Draining dashboard safely. Foreground sessions require Ctrl+C.",
               flush=True)
-        marker.touch()
+        # Older runtimes only test marker existence. The nonce binds new
+        # progress snapshots to this particular request, independent of the
+        # scheduler session which is revoked before the director joins.
+        request = request_shutdown(state)
         start = time.monotonic()
         # An authenticated supervisor already verified its session. Manual
         # updates allow the configured worker bound plus shutdown overhead.
@@ -327,7 +379,13 @@ def drain(state, address, *, managed=False):
                 if deadline is not None and now >= deadline:
                     raise RuntimeError("Dashboard still active. Wait for its safe drain or close the foreground session; no version was switched.")
                 if now >= next_progress:
-                    print(f"ATHENA · Draining · {now-start:.0f}s · {drain_status(state)}", flush=True)
+                    # Avoid opening a new native session on every progress
+                    # tick when the dashboard already reports fresh details.
+                    detail = drain_stages(state, request)
+                    if not detail:
+                        detail = ("waiting for dashboard acknowledgement"
+                                  if now-start < .1 else drain_status(state))
+                    print(f"ATHENA · Draining · {now-start:.0f}s · {detail}", flush=True)
                     next_progress = now + DRAIN_PROGRESS_SECONDS
                 time.sleep(.2)
 
@@ -418,8 +476,28 @@ def running_dashboard(state):
 def require_drained_journal(state):
     """An exact-runtime receipt must not be orphaned by activation/rollback."""
     root = state / "result-journal-v1"
-    if root.exists() and any(root.glob("*/*.json")):
+    if root.is_symlink() or (root.exists() and any(root.glob("*/*.json"))):
         raise RuntimeError("Pending result journal receipts: restart the pinned current runtime to replay before updating or rolling back.")
+    marker=state/"ledger-backend.json"
+    if (state/"ledger-native-history").exists() and not marker.exists():
+        raise ValueError("Missing native ledger authority marker; restore from verified backup")
+    if marker.exists() or marker.is_symlink():
+        # A PostgreSQL inbox/analysis obligation is just as runtime-pinned as
+        # a durable fallback file. Do not switch versions after a failed
+        # dashboard drain or an uncertain commit. No full archive scan here.
+        check="""from contextlib import closing
+from pathlib import Path
+import sys
+from athena import ledger,storage_transition
+with closing(ledger.connect(Path(sys.argv[1]),read_only=True,timeout=.2,statement_timeout=3)) as db:
+    db.execute("BEGIN")
+    storage_transition.assert_receipts_drained(db)
+"""
+        try:
+            subprocess.run([runtime_python(state,HERE),"-B","-S","-c",check,str(state)],
+                           cwd=HERE,check=True,timeout=20,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        except (OSError,subprocess.SubprocessError) as exc:
+            raise RuntimeError("Native receipt drain could not be verified; restart the pinned current runtime before switching.") from exc
 
 
 def guarded_switch(state, link, target):
@@ -503,6 +581,11 @@ def main(args):
     root = Path(git(cwd, "worktree", "list", "--porcelain", "-z").split("\0", 1)[0][9:])
     if not installed or cmd in ("install", "update", "rollback"):
         check_origin(root)
+    if cmd == "diagnose":
+        # Never build/repair a virtual environment or wait on installation
+        # locks for diagnostics. The reader validates existing storage only.
+        os.chdir(cwd)
+        os.execv(sys.executable, [sys.executable, "-E", "-B", "-S", "-m", "athena", *args])
     state = folder(folder(root, ".runtime"), "athena")
     versions = folder(state, "versions")
     if cmd == "help":
@@ -541,7 +624,7 @@ def main(args):
         fcntl.flock(lock, fcntl.LOCK_EX)
         marker = state / "shutdown"
         if cmd == "shutdown":
-            marker.touch()
+            request_shutdown(state)
             print("Draining the managed dashboard and its director")
             return
         with (state / "dashboard.lock").open("a") as running:

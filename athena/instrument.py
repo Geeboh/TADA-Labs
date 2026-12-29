@@ -1,5 +1,7 @@
 """Non-blocking process counters. One consumer, no SQL or filesystem in producers."""
 from collections import defaultdict, deque
+from contextlib import contextmanager
+from contextvars import ContextVar
 from functools import wraps
 import math
 import time
@@ -68,3 +70,24 @@ def drain():
                 jobs=jobs, requests=len(http), httpMs=round(sum(http)/len(http),3) if http else None,
                 p95=_p95(sql), lag=round(now-_pulse, 2) if _pulse else None,
                 uptime=int(now-_start)), departments
+
+
+# Context-local, so simultaneous projectors cannot overwrite each other's stage.
+# The active callback receives only names supplied by installed code.
+
+_stage_callback = ContextVar("athena_stage", default=None)
+
+
+@contextmanager
+def stages(callback):
+    token = _stage_callback.set(callback)
+    try:
+        yield
+    finally:
+        _stage_callback.reset(token)
+
+
+def stage(name):
+    callback = _stage_callback.get()
+    if callback is not None:
+        callback(name)

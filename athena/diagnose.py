@@ -1,0 +1,268 @@
+"""Bounded, read-only performance samples. Never export arbitrary text."""
+from contextlib import closing, suppress
+import json
+import math
+import os
+from pathlib import Path
+import shutil
+import stat
+import time
+
+from . import backend, drain, environment, ledger, workspace
+
+_LANES = ("study", "study-1", "study-2", "study-3", "trial", "special", "review-0", "review-1", "analysis", "inbox")
+_STAGES = (
+    "executor queue", "connection", "verify session", "awaiting director",
+    "Check journal segments", "Read receipt acknowledgments", "Verify journal evidence",
+    "Link and sync evidence archive", "Wait for writer admission", "Apply ledger results",
+    "Lock receipt claim", "Recheck receipt identity", "Derive trial follow-ups",
+    "Derive study leads and merit", "Verify and apply trial", "Verify and apply study",
+    "Verify and apply trial review", "Lock study claims", "Verify study claims",
+    "Write study results", "Check archive references", "Commit ledger transaction",
+    "Retire committed journal segments", "Journal batch complete",
+    "Sync archive partitions", "Sync archive root", "Sync journal partitions", "Verify archived objects",
+    "verify native inbox session", "commit native inbox", "coalesce native inbox", "idle",
+    "Read native receipt objects", "Verify native receipt objects",
+)
+_SHUTDOWN = _STAGES + (
+    "joining updater", "joining engineering", "joining qualification", "joining deep dive",
+    "joining service loop", "closing scheduler and endpoint", "joining director",
+    "closing HTTP server", "stop admission", "workers and receipts", "final edition",
+    "edition join", "META observer", "publisher", "historical learning", "method planning",
+    "scientific derivation", "projector pool", "knowledge exchange", "extraction", "editor",
+    "worker pool", "worktree preparation", "final ledger event", "diagnostics",
+    "library lock and connection", "library shortlist", "library extraction", "library studies",
+    "library assembly", "library publication",
+)
+_FIELDS = (
+    "slots", "used", "worker_slots", "worker_count", "queued", "projection_receipts",
+    "analysis_receipts", "oldest_commit_wait_seconds", "oldest_analysis_wait_seconds",
+    "awaiting_commit_slots", "durable_claim_slots", "analysis_slots", "review_backlog_headroom",
+    "backlog_capacity", "sample_interval_seconds", "phase_eligible", "resource_slots", "review_slots",
+    "nontechnical_slots", "idle_with_eligible_seconds", "projection_batch_limit", "storage_timing_deferred",
+    "unexplained_seconds",
+)
+
+
+def existing_home():
+    """Resolve the same canonical directory as workspace.home without creating it."""
+    try:
+        first = workspace.git(workspace.ROOT, "worktree", "list", "--porcelain", "-z").split("\0", 1)[0]
+        root = Path(first.removeprefix("worktree ")).resolve(strict=True)
+        base = root / ".runtime" / "athena"
+        if base.resolve(strict=True) == base and base.is_dir():
+            return base
+    except Exception:
+        pass
+    return None
+
+
+def _metrics(data, names):
+    if not isinstance(data, dict):
+        return {}
+    result = {}
+    for name in names:
+        value = data.get(name)
+        if type(value) is bool:
+            result[name] = value
+        elif type(value) in (int, float) and 0 <= value < 1e18 and math.isfinite(value):
+            result[name] = round(value, 3)
+    return result
+
+
+def _supervision(db):
+    # Read a single existing sample by primary key, never a status rebuild or
+    # the potentially very large research, evidence and journal tables.
+    row = db.execute("""SELECT CASE WHEN length(sample)<=131072 THEN sample END
+                        FROM research_supervision WHERE revision=?""", (workspace.ROOT.name,)).fetchone()
+    if not row:
+        return {"status": "missing"}
+    if row[0] is None:
+        return {"status": "oversize"}
+    data = json.loads(row[0])
+    result = _metrics(data, _FIELDS)
+    stamp = _metrics(data, ("time",)).get("time")
+    if stamp and time.time() >= stamp:
+        result["age_seconds"] = round(time.time()-stamp, 3)
+    if isinstance(data.get("tuning"), dict):
+        from . import adaptive
+        result["tuning"] = adaptive._public(data["tuning"])
+    if isinstance(data.get("native_inbox"),dict):
+        inbox=data["native_inbox"]
+        result["native_inbox"]=_metrics(inbox,("submitted","committed","fallback","failed","batches",
+                                               "stage_seconds","pending","oldest_seconds","retrying"))
+        result["native_inbox"]["stage"]=inbox.get("stage") if inbox.get("stage") in _STAGES else "other"
+    lanes = result["projection_lanes"] = {}
+    for name in _LANES:
+        raw = data.get("projection_lanes", {}).get(name)
+        if not isinstance(raw, dict):
+            continue
+        lane = lanes[name] = _metrics(raw, ("active", "batch_limit", "batch", "retrying", "committed", "conflicts"))
+        if raw.get("last_conflict") in ("busy", "55P03", "40001", "40P01"):
+            lane["last_conflict"] = raw["last_conflict"]
+        for key in ("current", "last"):
+            part = raw.get(key)
+            if isinstance(part, dict):
+                trace = lane[key] = _metrics(part, ("stage_seconds", "elapsed_seconds", "receipts", "success"))
+                trace["stage"] = part["stage"] if part.get("stage") in _STAGES else "other"
+                trace["stage_ms"] = _metrics(part.get("stage_ms"), _STAGES)
+    return result
+
+
+def _waits(db):
+    # Session.own_authority holds this exact bigint advisory lock for the
+    # session lifetime. Match both halves and the database, excluding our
+    # own observer. Group on the server and never fetch queries or identities.
+    rows = db.raw.execute("""
+        WITH scope AS (SELECT pg_catalog.hashtextextended(%s, 2) AS key)
+        SELECT a.state, a.wait_event_type, count(*),
+               max(extract(epoch FROM (statement_timestamp()-a.xact_start)))::float8
+          FROM pg_catalog.pg_stat_activity a
+          JOIN pg_catalog.pg_locks l ON a.pid=l.pid AND a.datid=l.database
+          CROSS JOIN scope s
+         WHERE a.datname=current_database() AND a.pid<>pg_backend_pid()
+           AND l.locktype='advisory' AND l.granted AND l.objsubid=1 AND l.mode='ShareLock'
+           AND l.classid::bigint=((s.key >> 32) & 4294967295)
+           AND l.objid::bigint=(s.key & 4294967295)
+         GROUP BY 1,2 ORDER BY 1,2 LIMIT 64""", (db.schema,))
+    out = []
+    for state, wait, count, age in rows:
+        if state not in ("active", "idle", "idle in transaction", "idle in transaction (aborted)"):
+            state = "unknown"
+        if wait not in ("Lock", "LWLock", "IO", "IPC", "Timeout", "Client", "Activity", "BufferPin", None):
+            wait = "other"
+        out.append(dict(state=state, wait=wait, sessions=count,
+                        **_metrics({"oldest_transaction_seconds": age}, ("oldest_transaction_seconds",))))
+    return out
+
+
+def _shutdown(base):
+    request = drain._request(base)
+    if not request:
+        return None
+    with os.fdopen(os.open(base/"drain.json", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size > 32768:
+            return None
+        data = json.loads(stream.read(32768))
+    now = time.monotonic()
+    if data.get("request") != request or not 0 <= now-data["updated"] <= 10:
+        return None
+    active = {}
+    for name in ("dashboard", "director", "projection", *_LANES):
+        item = data["active"].get(name)
+        if isinstance(item, dict):
+            stage = item["stage"] if item.get("stage") in _SHUTDOWN else "other"
+            elapsed = _metrics({"seconds": now-item["since"], "sample_age": now-item["sampled"]},
+                               ("seconds", "sample_age"))
+            values = _metrics(item.get("values"), ("trials", "studies", "reviews", "pending", "derivations",
+                                                   "oldest_s", "batch", "seconds", "stage_s", "conflicts"))
+            active[name] = dict(stage=stage, values=values, **elapsed)
+    return active or None
+
+
+def _host(base, previous):
+    result = {"logical_cpus": os.cpu_count()}
+    with suppress(OSError, AttributeError):
+        result["load_1m"] = round(os.getloadavg()[0], 2)
+    if base:
+        with suppress(OSError):
+            result["runtime_free_bytes"] = shutil.disk_usage(base).free
+    with suppress(OSError, ValueError, IndexError):
+        with open("/proc/meminfo") as stream:
+            for line in stream:
+                if line.startswith("MemAvailable:"):
+                    result["available_memory_bytes"] = int(line.split()[1])*1024
+                    break
+    for resource in ("cpu", "io", "memory"):
+        with suppress(OSError, ValueError, IndexError):
+            with open("/proc/pressure/"+resource) as stream:
+                for line in stream:
+                    parts = line.split()
+                    if parts[0] in ("some", "full"):
+                        key = resource+"_"+parts[0]+"_avg10_pct"
+                        result.update(_metrics({key: float(parts[1].split("=")[1])}, (key,)))
+    counters = None
+    with suppress(OSError, ValueError, IndexError):
+        with open("/proc/stat") as stream:
+            ticks = list(map(int, stream.readline().split()[1:9]))
+        counters = sum(ticks), ticks[3], ticks[4]
+        if previous and counters[0] > previous[0]:
+            total, idle, wait = (max(0, a-b) for a,b in zip(counters, previous))
+            result["cpu_busy_pct"] = round(100*max(0, total-idle-wait)/total, 2)
+            result["cpu_iowait_pct"] = round(100*min(wait, total)/total, 2)
+    return result, counters
+
+
+def _postgres(sample, db):
+    if hasattr(db, "raw"):
+        try:
+            rows = _waits(db)
+            sample["postgres_waits"] = rows
+            sample["blocked_sessions"] = sum(row["sessions"] for row in rows if row["wait"] == "Lock")
+        except Exception:
+            sample["waits_unavailable"] = True
+        from . import pg_tuning
+        # Shared counters have a distinct scope from authority-specific waits.
+        sample["postgres_performance"] = pg_tuning.sample(db.raw)
+
+
+def capture(base, db):
+    """On-demand sample for the supervisor's dedicated, bounded read session."""
+    sample = {"host": _host(base, None)[0]}
+    _postgres(sample, db)
+    return sample
+
+
+def series(base, seconds=30):
+    """No installation, control, queue, or status paths. Release between reads."""
+    samples = []
+    start = time.monotonic()
+    previous = None
+    qualified = None
+    for offset in [*range(0, seconds, 5), seconds]:
+        if offset:
+            time.sleep(max(0, start+offset-time.monotonic()))
+        host, previous = _host(base, previous)
+        sample = dict(elapsed_seconds=round(time.monotonic()-start, 3), host=host, backend="unavailable")
+        samples.append(sample)
+        if base is None:
+            continue
+        with suppress(Exception):
+            active = _shutdown(base)
+            if active:
+                sample["drain"] = active
+        began = time.monotonic()
+        try:
+            if not (base/"ledger-authority.lock").is_file():
+                continue
+            sample["backend"] = backend.name(base)
+            if sample["backend"] == "postgresql" and qualified is None:
+                # Do not repeat a failed environment check on every sample.
+                qualified = False
+                env = environment.read_ready(base, True)
+                if env:
+                    environment.qualify(env, True)
+                elif workspace.ROOT.parent.name == "versions":
+                    raise RuntimeError("Managed environment unavailable")
+                qualified = True
+            if sample["backend"] == "postgresql" and not qualified:
+                sample["ledger"] = "unavailable"
+                continue
+            with closing(ledger.connect(base, read_only=True, timeout=.15, statement_timeout=.5)) as db:
+                sample["open_ms"] = round((time.monotonic()-began)*1000, 2)
+                sample["supervision"] = {"status": "unavailable"}
+                with suppress(Exception):
+                    sample["supervision"] = _supervision(db)
+                _postgres(sample, db)
+        except Exception:
+            # Driver messages may contain DSNs, schema names or SQL.
+            sample["ledger"] = "unavailable"
+        finally:
+            sample["read_ms"] = round((time.monotonic()-began)*1000, 2)
+    result = dict(format=1, samples=samples)
+    if base:
+        with suppress(Exception):
+            from . import adaptive
+            result["recent"] = adaptive.history(base)
+    return result

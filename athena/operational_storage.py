@@ -70,6 +70,53 @@ def migrate(base,dsn,*,backup_confirmed=False,prepare=None):
                     archived=archived,tables=len(manifest),rows=sum(v["rows"] for v in manifest.values()))
 
 
+def activate_receipts(base):
+    """Install only the additive native receipt catalog on a drained authority.
+
+    Existing data and the authority marker stay unchanged. A failed DDL or
+    manifest update rolls back atomically. An older runtime can no longer
+    open the new catalog; reverse transfer is available through this release.
+    """
+    base=Path(base)
+    backend.driver(base)
+    with (workspace.exclusive(base,"updater"),workspace.exclusive(base,"installation"),
+          workspace.exclusive(base,"dashboard"),workspace.exclusive(base),backend.transition(base),
+          resilience.admission(base/"control-admission.lock",priority=True,deadline=time.monotonic()+20)):
+        cfg=backend.configuration(base)
+        if cfg["backend"]!="postgresql" or cfg.get("phase","active")!="active":
+            raise ValueError("Receipt activation requires an active PostgreSQL authority")
+        with closing(postgres_ledger.Session(cfg["dsn"],cfg["schema"],concurrent=True)) as db:
+            db.own_director()
+            db.own_authority(cfg["authority_id"],exclusive=True)
+            if db.source_sha256!=cfg["source_sha256"]:
+                raise ValueError("Wrong PostgreSQL authority")
+            db.verify_contract()
+            if db.receipt_objects:
+                return dict(backend="postgresql",receipt_objects=True,already_active=True)
+            # No pending or running work may be stranded across the contract
+            # boundary. This is a transactional additive catalog upgrade,
+            # not a data transfer: no old rows or file objects are rewritten.
+            # The full archive verification remains part of authority moves.
+            storage_transition.assert_drained(db)
+            journal=result_journal.open_existing(base)
+            if journal is not None and any(journal.pending()):
+                raise ValueError("Durable journal receipts remain; recover and drain first")
+            with db.raw.transaction():
+                db.raw.execute("SET LOCAL synchronous_commit=on")
+                postgres_ledger.create_receipt_table(db.raw)
+                catalog=postgres_ledger.catalog_hash(db.raw,db.schema)
+                changed=db.raw.execute("""UPDATE athena_native_manifest
+                         SET contract_sha256=%s,catalog_sha256=%s
+                         WHERE contract_sha256=%s AND catalog_sha256=%s AND authority_id=%s AND source_sha256=%s""",
+                         (postgres_ledger.contract_hash(),catalog,db.contract_sha256,db.catalog_sha256,
+                          cfg["authority_id"],cfg["source_sha256"])).rowcount
+                if changed!=1:
+                    raise ValueError("Native catalog changed during receipt activation")
+            # The session is deliberately discarded: cached inventory and
+            # manifest belong to the prior contract; do not reuse that session.
+            return dict(backend="postgresql",receipt_objects=True)
+
+
 def finish_migration(base,source,cfg):
     # Idempotent forward completion. No ordinary connection can open while
     # the prepared marker exists, even if archiving is interrupted.
@@ -103,6 +150,9 @@ def export_sqlite(db,target):
             for (kind,table),ddl in shape.items():
                 if kind!="table": continue
                 q=storage_transition.quote(table)
+                if table==postgres_ledger.RECEIPT_TABLE and not db.receipt_objects:
+                    manifest[table]=storage_transition.fingerprint(sink.execute("SELECT * FROM "+q))
+                    continue
                 info=list(sink.execute(f"PRAGMA table_xinfo({q})"))
                 fields=[r[1] for r in info]
                 pk=[r[1] for r in sorted((r for r in info if r[5]),key=lambda r:r[5])]

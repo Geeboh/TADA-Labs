@@ -60,6 +60,7 @@ class Research(ExitStack):
         self.history_task = None
         self.next_history = 0
         self.publication_active = False
+        self.tuning = {}
 
     def recover(self, db):
         for job in queue.running(db):
@@ -124,6 +125,11 @@ class Research(ExitStack):
             self.close()
             self.lock = None
         self._collect_steps()
+        if self.journal and self.pending:
+            # Every transition has been emitted. Do not contend for a claim
+            # already handed to the durable result projector.
+            active={(j["id"],j["stamp"]) for j in running.values() if "kind" in j}
+            self.pending[:]=[item for item in self.pending if item[1:] in active]
         now = time.monotonic()
         sample = None
         if now >= self.next_sample:
@@ -147,7 +153,10 @@ class Research(ExitStack):
                          for j in [j for j,_ in projected_wait]+[j for _,j in finished]]
             backlog_full=window is not None and execution.remaining(db,cfg["slots"])==0
             hold="Durable receipt backlog at safety bound; projecting before further admission" if backlog_full else self.hold
-            sample = dict(projection_batch_limit=self.projection.limit if self.projection and not self.native_projector else None,
+            if backlog_full and self.tuning.get("level"):
+                hold="META pacing new work while durable results drain"
+            sample = dict(tuning=self.tuning,native_inbox=self.journal.direct_status() if self.journal else None,
+                          projection_batch_limit=self.projection.limit if self.projection and not self.native_projector else None,
                           projection_lanes=self.native_projector.status() if self.native_projector else {},
                           oldest_commit_wait_seconds=round(max((now-r.finished for r in receipts),default=0),3),
                           time=time.time(),used=used,slots=cfg["slots"],queued=queued,
@@ -282,7 +291,9 @@ class Research(ExitStack):
                 or self.review_drain or any(j.get("kind") in ("storage","memory") for j in running.values())
                 or time.monotonic()<self.next_history):
             return
-        self.next_history=time.monotonic()+5
+        # Give overdue scientific derivations first access to their executor.
+        # Retain a bounded historical pass even under sustained pressure.
+        self.next_history=time.monotonic()+5*(1+self.tuning.get("level",0))
         from . import knowledge_learning
         self.history_task=pool.submit(self.learn_history,knowledge_learning.budget(slots,sum(j.get("cost",1) for j in running.values()),debt))
 
@@ -344,7 +355,7 @@ class Research(ExitStack):
         timing_waiting=bool(self.maintenance_pool is not None and (pending.get("memory") or (pending.get("storage") and
             (not self.storage_deferred or self._storage_ready(db,now)))))
         timing_due=timing_waiting and self.throughput.timing_due(self.admitted,self.WAVE,bool(queued_phase))
-        if (queued_phase<2*slots and self.maintenance_pool is not None
+        if (queued_phase<(slots if self.tuning.get("level") else 2*slots) and self.maintenance_pool is not None
                 and self.refill_task is None and self.history_task is None and not timing_due):
             self.refill_task=self.maintenance_pool.submit(self.refill,slots,pins)
         if not pending:

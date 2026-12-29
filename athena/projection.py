@@ -1,7 +1,8 @@
 """Native projection lanes. The director alone owns the in-memory window."""
-from contextlib import closing
+from contextlib import closing, suppress
 from hashlib import sha256
 import sqlite3
+import sys
 import time
 import threading
 
@@ -16,6 +17,43 @@ def lane(job):
     return "special" if job["number"]>frontier.OFFSET else "trial"
 
 
+class BatchTrace:
+    """The worker writes stage changes; only the director samples progress."""
+    def __init__(self, submitted):
+        self.lock=threading.Lock()
+        self.started=self.since=submitted
+        self.stage="executor queue"
+        self.times={}
+
+    def mark(self,name):
+        with self.lock:
+            now=time.monotonic()
+            if self.stage:
+                self.times[self.stage]=self.times.get(self.stage,0)+now-self.since
+            self.stage,self.since=name,now
+
+    def sample(self):
+        with self.lock:
+            now=time.monotonic()
+            return dict(stage=self.stage or "awaiting director",stage_seconds=round(now-self.since,3),
+                        elapsed_seconds=round((now if self.stage else self.since)-self.started,3),
+                        stage_ms={k:round(t*1000,2) for k,t in self.times.items()})
+
+
+def _traced(trace,operation,*args):
+    with instrument.stages(trace.mark):
+        trace.mark("connection")
+        try:
+            return operation(*args)
+        finally:
+            trace.mark(None)
+
+
+def _sqlstate(exc):
+    cause=getattr(exc,"__cause__",None)
+    return getattr(cause,"sqlstate",None) or "busy"
+
+
 class Native:
     """Separate connections, bounded batches and independent conflict recovery."""
     def __init__(self,base,journal,engine,window,committed):
@@ -28,6 +66,13 @@ class Native:
         self.completed={}
         self.conflicts={}
         self.sessions={}
+        self.traces={}
+        self.last_batch={}
+        self.last_conflict={}
+        self.next_warning={}
+        self.slow_limit={}
+        self.study_lanes=4
+        self.cooling={}
         self.reuse=False
 
     def __enter__(self):
@@ -58,7 +103,7 @@ class Native:
         current=db.raw.execute("SELECT source_sha256,contract_sha256,catalog_sha256,authority_id FROM athena_native_manifest").fetchall()
         if current!=[(db.source_sha256,db.contract_sha256,db.catalog_sha256,db.authority_id)]:
             raise ValueError("Native projection manifest changed")
-        if db.raw.execute("SHOW fsync").fetchone()[0]!="on" or db.raw.execute("SHOW synchronous_commit").fetchone()[0]!="on":
+        if any(db.raw.execute("SHOW "+key).fetchone()[0]!="on" for key in ("fsync","full_page_writes","synchronous_commit")):
             raise ValueError("Native durability setting changed")
         db.verify_contract()
         instrument.emit("Projection session verification",time.monotonic()-began)
@@ -74,6 +119,7 @@ class Native:
             if db is None:
                 db=self.sessions[key]=self.connect()
             else:
+                instrument.stage("verify session")
                 self.verify_session(db)
             return result_journal.project_many(self.journal,db,entries,self.engine,defer_analysis=defer)
         except BaseException:
@@ -86,8 +132,18 @@ class Native:
         now=time.monotonic()
         for name,(future,batch,began) in list(self.tasks.items()):
             if not future.done():
+                if now-began>=5 and now>=self.next_warning.get(name,0):
+                    trace=self.traces[name].sample()
+                    with suppress(OSError):
+                        print(f"ATHENA projection · {name} · {len(batch)} receipts · "
+                              f"{trace['stage']} {trace['stage_seconds']:.1f}s · total {now-began:.1f}s",
+                              file=sys.stderr,flush=True)
+                    self.next_warning[name]=now+30
                 continue
             del self.tasks[name]
+            sample=self.traces.pop(name).sample()
+            self.last_batch[name]=dict(sample,receipts=len(batch),success=False)
+            self.next_warning.pop(name,None)
             budget=self.budgets[name]
             try:
                 deferred=future.result()
@@ -95,16 +151,31 @@ class Native:
                 if not resilience.busy(exc):
                     raise
                 self.conflicts[name]=self.conflicts.get(name,0)+1
+                self.last_conflict[name]=_sqlstate(exc)
                 budget.observe(now-began,0)
                 self.retry[name]=now+.1
+                if name.startswith("study"):
+                    self.cooling.update({execution.identity(job):self.retry[name] for job,_ in batch})
                 if now>=self.last_fault.get(name,0):
                     resilience.diagnostic(self.base,"Result projection "+name,exc)
                     self.last_fault[name]=now+30
                 continue
+            self.last_batch[name]["success"]=True
+            # A large backlog must not immediately undo slow-batch feedback.
+            # Use actual worker time; polling delay is independent of batch cost.
+            elapsed=sample["elapsed_seconds"]-sample["stage_ms"].get("executor queue",0)/1000
+            # Shrinking a sync-dominated batch to singletons would multiply
+            # durability barriers. Adjust concurrency instead on this path.
+            sync_ms=sum(v for k,v in sample["stage_ms"].items() if k.startswith(("Sync ","Link and sync")))
+            if elapsed>1 and sync_ms<elapsed*500:
+                self.slow_limit[name]=max(1,int(len(batch)/elapsed))
+            elif elapsed<.5 and name in self.slow_limit:
+                self.slow_limit[name]=min(32,2*self.slow_limit[name])
             self.completed[name]=self.completed.get(name,0)+len(batch)
             backlog=(len(self.window.analysis) if name=="analysis" else
-                     sum(lane(job)==name for job,_ in self.window.pending.values()))
-            budget.observe(now-began,len(batch),backlog)
+                     sum(lane(job)==name.split("-")[0] if name.startswith("study") else lane(job)==name
+                         for job,_ in self.window.pending.values()))
+            budget.observe(elapsed,len(batch),backlog)
             for job,entry in batch:
                 if name=="analysis":
                     del self.window.analysis[execution.identity(job)]
@@ -115,8 +186,30 @@ class Native:
                         self.window.retire(job)
                     self.committed(job)
         groups={}
+        occupied={execution.identity(job) for name,(_,items,_) in self.tasks.items()
+                  if name!="analysis" for job,_ in items}
+        self.cooling={k:v for k,v in self.cooling.items() if now<v}
+        occupied.update(self.cooling)
         for job,entry in self.window.batch(len(self.window.pending)):
-            groups.setdefault(lane(job),[]).append((job,entry))
+            if execution.identity(job) not in occupied:
+                groups.setdefault(lane(job),[]).append((job,entry))
+        # Independent, row-locked primary study receipts may use idle
+        # projector threads. Leave the shared scientific writer serial.
+        # Schedule other lanes first so one busy study queue cannot monopolise
+        # every turn. Never resubmit an in-flight receipt, even after SQL commit.
+        studies=groups.pop("study",[])
+        if studies:
+            active=sum(name!="analysis" for name in self.tasks)
+            ready=sum(name not in self.tasks and now>=self.retry.get(name,0) for name in groups)
+            remaining=max(0,self.study_lanes-sum(k.startswith("study") for k in self.tasks))
+            available=min(remaining,max(1,4-active-ready))
+            names=[name for name in ("study","study-1","study-2","study-3")
+                   if name not in self.tasks and now>=self.retry.get(name,0)]
+            count=min(available,len(names),(len(studies)+7)//8)
+            if count:
+                width=(len(studies)+count-1)//count
+                for i,name in enumerate(names[:count]):
+                    groups[name]=studies[i*width:(i+1)*width]
         # Only one scientific derivation writer: shared scientific state is
         # deliberately not sharded and must remain transactionally consistent.
         if self.window.analysis:
@@ -125,16 +218,29 @@ class Native:
             if name in self.tasks or now<self.retry.get(name,0):
                 continue
             budget=self.budgets.setdefault(name,meta.ProjectionBudget())
-            size=min(4,budget.select(len(items))) if name=="analysis" else budget.select(len(items))
-            batch=items[:size]
+            size=min(budget.select(len(items)),self.slow_limit.get(name,32),4 if name=="analysis" else 32)
+            batch=[]
+            payload=0
+            for item in items[:size]:
+                amount=len(getattr(item[1],"record",None) or b"")
+                if batch and payload+amount>16<<20:
+                    break
+                batch.append(item)
+                payload+=amount
             pool=analysis if name=="analysis" else primary
-            self.tasks[name]=(pool.submit(self.work,batch,name!="analysis"),batch,now)
+            trace=self.traces[name]=BatchTrace(time.monotonic())
+            self.tasks[name]=(pool.submit(_traced,trace,self.work,batch,name!="analysis"),batch,trace.started)
         self.window.inflight=tuple(item for name,(_,batch,_) in self.tasks.items()
                                    if name!="analysis" for item in batch)
 
     def status(self):
         now=time.monotonic()
-        return {name:dict(batch_limit=min(4,budget.limit) if name=="analysis" else budget.limit,active=name in self.tasks,
+        return {name:dict(batch_limit=min(self.slow_limit.get(name,32),budget.limit,
+                                         4 if name=="analysis" else 32),
+                          active=name in self.tasks,
+                          batch=len(self.tasks[name][1]) if name in self.tasks else 0,
+                          current=self.traces[name].sample() if name in self.traces else None,
+                          last=self.last_batch.get(name),last_conflict=self.last_conflict.get(name),
                           retrying=now<self.retry.get(name,0),committed=self.completed.get(name,0),
                           conflicts=self.conflicts.get(name,0))
                 for name,budget in self.budgets.items()}

@@ -51,32 +51,48 @@ def _time(t):
     return isinstance(t, (float, int)) and math.isfinite(t) and t >= 0
 
 
+def decode_packet(raw):
+    if isinstance(raw, str):
+        try:
+            result = json.loads(raw)
+            if isinstance(result, dict):
+                return result
+        except (ValueError, TypeError, RecursionError):
+            pass
+    return {}
+
+
+def observation(key, lab, n, parent, start, end, state, raw, digest, highlight, attempts, result):
+    """Shared evidence gate for a streamed packet, independent of history counts."""
+    if type(n) is not int or key != f"{lab}-{n:05d}":
+        return
+    kind = protocol(lab, n)
+    if state == "queued":
+        if kind and not attempts:
+            return Trial(key, lab, n, parent, None, None, None, False, kind)
+        return
+    if state != "done" or not _time(end) or not digest or not isinstance(raw, str):
+        return
+    try:
+        if (result.get("lab") != lab or type(result.get("case")) is not int
+                or result["case"] != n or result.get("outcome") not in LABELS
+                or (sha256(raw.encode()).hexdigest() != digest and research.digest(result) != digest)):
+            return
+    except (ValueError, TypeError, RecursionError):
+        return
+    return Trial(key, lab, n, parent, start, end, result["outcome"], bool(highlight), kind)
+
+
 def _records(db):
     """Check identity before using even pending observations. Never expose the payload."""
     rows = getattr(db,"stream",db.execute)("""SELECT t.id,t.lab,t.number,t.parent,t.started,t.finished,
             t.state,t.result,t.digest,h.trial IS NOT NULL,t.attempts
         FROM trials t LEFT JOIN highlights h ON h.trial=t.id
         WHERE t.state IN ('done','queued') AND t.review IN ('pending','accepted')""")
-    for key, lab, n, parent, start, end, state, raw, digest, highlight, attempts in rows:
-        if type(n) is not int or key != f"{lab}-{n:05d}":
-            continue
-        kind = protocol(lab, n)
-        if state == "queued":
-            if kind and not attempts:
-                yield Trial(key, lab, n, parent, None, None, None, False, kind)
-            continue
-        if not _time(end) or not digest or not isinstance(raw, str):
-            continue
-        try:
-            result = json.loads(raw)
-            if (not isinstance(result, dict) or result.get("lab") != lab
-                    or type(result.get("case")) is not int or result["case"] != n
-                    or result.get("outcome") not in LABELS
-                    or (sha256(raw.encode()).hexdigest() != digest and research.digest(result) != digest)):
-                continue
-        except (ValueError, TypeError, RecursionError):
-            continue
-        yield Trial(key, lab, n, parent, start, end, result["outcome"], bool(highlight), kind)
+    for row in rows:
+        record = observation(*row, decode_packet(row[7]))
+        if record:
+            yield record
 
 
 def _move(parent, child):
@@ -219,11 +235,11 @@ def _effects(done, children, closures):
                    salvaged=sum(any(c.highlighted for c in r) for r in rows))
 
 
-def study(db, previous):
+def study(db, previous, *, observations=None):
     """Analyse the current snapshot from scratch. A stale policy confers no authority."""
     previous = previous if isinstance(previous, dict) else {}
     done, queue = {}, []
-    for r in _records(db):
+    for r in _records(db) if observations is None else observations:
         if r.outcome is None:
             queue.append(r)
         else:

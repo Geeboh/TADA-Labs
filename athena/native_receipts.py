@@ -1,0 +1,254 @@
+"""Bounded group commit of immutable PostgreSQL receipts."""
+from concurrent.futures import Future, TimeoutError
+from contextlib import suppress
+from queue import Queue, Empty
+import sqlite3
+import threading
+import time
+
+from . import instrument, resilience
+
+MAX_BATCH = 32
+MAX_BYTES = 16 << 20
+COALESCE_SECONDS = .004
+WAIT_SECONDS = 1
+OUTAGE_COOLDOWN = 5
+
+
+def supported(db):
+    return getattr(db, "concurrent", False) and getattr(db, "receipt_objects", False)
+
+
+def has_store(db):
+    if hasattr(db, "columns"):
+        return "receipt_objects" in db.columns
+    return bool(db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='receipt_objects'").fetchone())
+
+
+def availability(error,db=None):
+    """Retry only recognised transient/uncertain outcomes, never integrity errors."""
+    if resilience.busy(error):
+        return True
+    state = getattr(error, "sqlstate", None)
+    cause = getattr(error, "__cause__", None)
+    if not state and cause:
+        state = getattr(cause, "sqlstate", None)
+    if state:
+        return state.startswith(("08", "53")) or state in (
+            "55P03", "40001", "40P01", "57014", "57P01", "57P02", "57P03")
+    if db is not None and isinstance(error if isinstance(error,db.driver.OperationalError) else cause,db.driver.OperationalError):
+        if db.raw.closed or db.raw.broken:
+            return True
+    return isinstance(error, sqlite3.OperationalError) and str(error) in (
+        "PostgreSQL connection unavailable",
+        "Native commit failed; outcome may be uncertain")
+
+
+def load(db, keys, *, lock=False):
+    if not keys or not has_store(db):
+        return {}
+    sql = "SELECT key,sha256,record FROM receipt_objects WHERE key IN (" + ",".join("?" for _ in keys) + ")"
+    if lock and supported(db):
+        sql += ' ORDER BY key COLLATE "C" FOR SHARE'
+    return {key: (checksum, text) for key, checksum, text in db.execute(sql, tuple(keys))}
+
+
+def pending(db, limit=32):
+    if not has_store(db):
+        return []
+    return db.execute("""SELECT r.key,r.sha256,r.record FROM receipt_objects r
+        LEFT JOIN projected_receipts ack ON ack.key=r.key
+        LEFT JOIN projected_receipts marker ON marker.key='analysis-pending:'||r.key
+        WHERE ack.key IS NULL OR ack.sha256<>r.sha256 OR marker.key IS NOT NULL
+        ORDER BY r.key LIMIT ?""", (limit,)).fetchall()
+
+
+def _verify_session(db):
+    if not supported(db) or db.in_transaction:
+        raise ValueError("Direct receipt writer requires a qualified idle native session")
+    row = db.raw.execute("SELECT source_sha256,contract_sha256,catalog_sha256,authority_id FROM athena_native_manifest").fetchall()
+    if row != [(db.source_sha256,db.contract_sha256,db.catalog_sha256,db.authority_id)]:
+        raise ValueError("Direct receipt authority changed")
+    if any(db.raw.execute("SHOW "+name).fetchone()[0]!="on"
+           for name in ("fsync","synchronous_commit","full_page_writes")):
+        raise ValueError("Direct receipt durability changed")
+    db.verify_contract()
+
+
+def store(db, batch):
+    """One short synchronous transaction. Retry of an exact record is a no-op."""
+    from .result_journal import JournalError, decode_record
+    wanted = {}
+    for key,checksum,raw in batch:
+        record = decode_record(raw,key)
+        if checksum != record["sha256"]:
+            raise JournalError("Direct receipt checksum changed before commit")
+        value = (checksum,raw.decode("ascii"))
+        if key in wanted and wanted[key] != value:
+            raise JournalError("Conflicting direct receipt in batch")
+        wanted[key] = value
+    with db:
+        db.begin_receipts()
+        entries = [(key,*value) for key,value in sorted(wanted.items())]
+        db.execute("INSERT OR IGNORE INTO receipt_objects(key,sha256,record) VALUES "+
+                   ",".join(["(?,?,?)"]*len(entries)),
+                   [field for entry in entries for field in entry])
+        if load(db,list(wanted),lock=True) != wanted:
+            raise JournalError("Conflicting durable PostgreSQL receipt")
+
+
+class Pool:
+    """One bounded background writer, while callers retain worker slots.
+
+    During a known outage, the caller uses the existing reserved local
+    journal. No unacknowledged result is released as a durable receipt.
+    """
+    def __init__(self,base):
+        self.base=base
+        self.queue=Queue(maxsize=64)
+        self.lock=threading.Lock()
+        self.waiting={}
+        self.phase="idle"
+        self.since=time.monotonic()
+        self.counts=dict(submitted=0,committed=0,fallback=0,failed=0,batches=0)
+        self.outage_until=0
+        self.db=None
+        self.thread=threading.Thread(target=self._run,name="athena-receipt-inbox")
+
+    def mark(self,name):
+        with self.lock:
+            self.phase=name
+            self.since=time.monotonic()
+
+    def status(self):
+        with self.lock:
+            now=time.monotonic()
+            return dict(**self.counts,stage=self.phase,stage_seconds=round(now-self.since,3),
+                        pending=len(self.waiting),
+                        oldest_seconds=round(max((now-at for at in self.waiting.values()),default=0),3),
+                        retrying=now<self.outage_until)
+
+    def publish(self,key,checksum,raw):
+        from .result_journal import JournalError
+        result=Future()
+        with self.lock:
+            if not self.thread.is_alive() or len(self.waiting)>=64:
+                raise JournalError("Native receipt inbox unavailable or at its worker bound")
+            self.counts["submitted"]+=1
+            self.waiting[result]=time.monotonic()
+        self.queue.put((key,checksum,raw,result))
+        try:
+            while True:
+                try:
+                    return result.result(timeout=.5)
+                except TimeoutError:
+                    if not self.thread.is_alive():
+                        raise JournalError("Native receipt inbox stopped before acknowledgement")
+        finally:
+            with self.lock:
+                self.waiting.pop(result,None)
+
+    def fallback(self):
+        with self.lock:
+            self.counts["fallback"]+=1
+
+    def _finish(self,batch,ok,error=None):
+        with self.lock:
+            if ok:
+                self.counts["committed"]+=len(batch)
+            elif error is not None:
+                self.counts["failed"]+=len(batch)
+            for *_,future in batch:
+                self.waiting.pop(future,None)
+        for *_,future in batch:
+            if error is not None:
+                future.set_exception(error)
+            else:
+                future.set_result(ok)
+
+    def _close(self):
+        if self.db is not None:
+            with suppress(Exception):
+                self.db.close()
+            self.db=None
+
+    @instrument.measured("Native inbox commit")
+    def _write(self,batch):
+        from . import ledger
+        self.mark("verify native inbox session")
+        if self.db is None:
+            self.db=ledger.connect(self.base,timeout=WAIT_SECONDS,statement_timeout=5)
+            self.db.admission_seconds=WAIT_SECONDS
+        _verify_session(self.db)
+        self.mark("commit native inbox")
+        store(self.db,[item[:3] for item in batch])
+        with self.lock:
+            self.counts["batches"]+=1
+
+    def _apply(self,batch):
+        from .result_journal import JournalError
+        if time.monotonic()<self.outage_until:
+            self._finish(batch,False)
+            return
+        # A fresh connection resolves uncertain COMMIT by comparing the
+        # unique attempt key and exact record. Bounded retry avoids blocking
+        # every research worker through a prolonged outage.
+        for _ in range(2):
+            try:
+                self._write(batch)
+            except Exception as exc:
+                retryable=availability(exc,self.db)
+                self._close()
+                if not retryable:
+                    self._finish(batch,False,JournalError("Native receipt integrity or authority failure"))
+                    return
+            else:
+                self._finish(batch,True)
+                return
+        with self.lock:
+            self.outage_until=time.monotonic()+OUTAGE_COOLDOWN
+        instrument.emit("Native inbox unavailable",0,error=True)
+        self._finish(batch,False)
+
+    def _run(self):
+        carry=None
+        try:
+            while True:
+                self.mark("idle")
+                item=carry if carry is not None else self.queue.get()
+                carry=None
+                if item is None:
+                    break
+                self.mark("coalesce native inbox")
+                batch=[item]
+                size=len(item[2])
+                end=time.monotonic()+COALESCE_SECONDS
+                stopping=False
+                while len(batch)<MAX_BATCH and size<MAX_BYTES:
+                    try:
+                        following=self.queue.get(timeout=max(0,end-time.monotonic()))
+                    except Empty:
+                        break
+                    if following is None:
+                        stopping=True
+                        break
+                    if size+len(following[2])>MAX_BYTES:
+                        carry=following
+                        break
+                    size+=len(following[2])
+                    batch.append(following)
+                self._apply(batch)
+                if stopping:
+                    break
+        finally:
+            self._close()
+
+    def __enter__(self):
+        self.thread.start()
+        return self
+
+    def __exit__(self,*args):
+        # The director has already joined every submitting worker.
+        if self.thread.is_alive():
+            self.queue.put(None)
+        self.thread.join()

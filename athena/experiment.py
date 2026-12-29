@@ -178,26 +178,41 @@ def _block(db, run):
                  rate=None, slot_seconds=0., seconds_per_hit=None) for k, label in (("A","Default"),("B","META"))]
     admissions = []
     deployed = False
-    for c in db.execute("""SELECT c.*,w.protocol,w.action FROM meta_choices c
-            LEFT JOIN meta_witness w ON w.choice=c.seq WHERE c.run=? ORDER BY c.seq""", (run,)):
+    choices = db.execute("""SELECT c.*,w.protocol,w.action FROM meta_choices c
+            LEFT JOIN meta_witness w ON w.choice=c.seq WHERE c.run=? ORDER BY c.seq""", (run,)).fetchall()
+    trials, retries = {}, {}
+    if choices:
+        # One read per block, at most N pairs. Stream packets and only keep
+        # validated outcomes and the fields needed for witness/cost checks.
+        for row in getattr(db,"stream",db.execute)("""SELECT id,state,review,lab,number,result,digest,
+                parent,started,finished,allocated FROM trials WHERE id IN (
+                    SELECT trial FROM meta_choices WHERE run=?
+                    UNION SELECT parent FROM meta_choices WHERE run=?)""", (run,run)):
+            trials[row["id"]] = dict(state=row["state"], digest=row["digest"], parent=row["parent"],
+                                     started=row["started"], finished=row["finished"],
+                                     allocated=row["allocated"], outcome=_outcome(row))
+        for prior in db.execute("""SELECT p.trial,p.started,p.finished,p.allocated FROM prior_attempts p
+                JOIN meta_choices c ON c.trial=p.trial WHERE c.run=?""", (run,)):
+            retries.setdefault(prior["trial"], []).append(prior)
+    for c in choices:
         deployed = c["strategy"] == "Monitor"
         a = arms[int(c["arm"] == "B")]
         a["assigned"] += 1
-        t = db.execute("SELECT * FROM trials WHERE id=?", (c["trial"],)).fetchone()
-        p = db.execute("SELECT * FROM trials WHERE id=?", (c["parent"],)).fetchone()
+        t = trials.get(c["trial"])
+        p = trials.get(c["parent"])
         outcome = "Pending"
         if not t or t["state"] in ("done", "failed"):
             failed = not t or t["state"] == "failed"
             a["failed" if failed else "completed"] += 1
-            result = _outcome(t)
-            prior = list(db.execute("SELECT started,finished,allocated FROM prior_attempts WHERE trial=?", (c["trial"],)))
+            result = t["outcome"] if t else None
+            prior = retries.get(c["trial"], [])
             timings = prior + ([t] if t else [])
             measured = all(x["started"] and x["finished"] and x["finished"] > x["started"]
                            and x["allocated"] for x in timings)
             if measured:
                 a["slot_seconds"] += sum((x["finished"]-x["started"])*x["allocated"] for x in timings)
             valid = (p and t and p["digest"] == c["digest"] and t["parent"] == c["parent"]
-                     and _outcome(p) == c["source"] and (failed or result))
+                     and p["outcome"] == c["source"] and (failed or result))
             if not valid or not measured:
                 a["invalid"] += 1
             hit = bool(valid and result in ("Negative","Positive") and result != c["source"])
@@ -284,16 +299,26 @@ def revival(db, proposal):
 
 
 def revisit(db, closed):
+    engine = None
     for lab in closed:
         if lab.removeprefix("INV-") not in science.LABS:
             continue
+        # Exhausted sweeps cannot produce a new neighbour. Avoid a full
+        # counterexample search for every already-complete direction.
+        occupied = {n for (n,) in db.execute("""SELECT number FROM trials WHERE lab=?
+                     AND number>=? AND number<?""", (lab, science.COUNT, science.COUNT+63*128))
+                    if type(n) is int}
+        if len(occupied) == 63*128:
+            continue
+        if engine is None:
+            engine = extraction.engine()
         rows = db.execute("""SELECT e.method,t.* FROM extraction_evidence e JOIN extraction_sources s ON s.seq=e.seq
             JOIN trials t ON t.id=s.trial JOIN extraction_methods m ON m.id=e.method
             JOIN extraction_rounds r ON r.generation=m.generation
             WHERE r.decision='admitted' AND r.engine=? AND t.lab=? AND matches=0 AND t.state='done' AND t.review!='rejected'
             AND t.number>=? AND t.number<? AND m.pos>=r.last_seq
             AND NOT EXISTS(SELECT 1 FROM meta_revivals v WHERE v.lab=t.lab AND v.method=e.method)
-            ORDER BY e.seq DESC LIMIT 32""", (extraction.engine(), lab, science.COUNT, science.COUNT+63*128))
+            ORDER BY e.seq DESC LIMIT 32""", (engine, lab, science.COUNT, science.COUNT+63*128))
         for t in rows:
             if not _outcome(t):
                 continue
@@ -301,5 +326,5 @@ def revisit(db, closed):
             for dw, ds in ((0,1),(0,-1),(1,0),(-1,0)):
                 if 2 <= w+dw <= 64 and 0 <= step+ds <= 127:
                     n = research.sweep(w+dw, step+ds)
-                    if not db.execute("SELECT 1 FROM trials WHERE lab=? AND number=?", (lab,n)).fetchone():
+                    if n not in occupied:
                         return lab,t["method"],t["id"],n

@@ -116,15 +116,61 @@ def clear(base):
     sync_directory(base)
 
 
+def has_receipt_objects(db):
+    # Native sessions qualify either exact schema version. SQLite may still be
+    # a frozen pre-upgrade snapshot open read-only for transfer/verification.
+    if hasattr(db,"receipt_objects"):
+        return db.receipt_objects
+    return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='receipt_objects'").fetchone() is not None
+
+
+def verify_receipt_objects(db,*,allow_pending=False):
+    """Verify canonical direct receipts in a bounded stream.
+
+    File-backed duplicates may exist after ambiguous commits and fallback;
+    check both representations but count each unique evidence key once.
+    """
+    from . import result_journal as journal
+    if not has_receipt_objects(db):
+        return 0
+    count=0
+    scan=getattr(db,"stream",db.execute)
+    # Session.stream enters a native snapshot if the caller hasn't already.
+    # Restore its ordinary autocommit boundary in that case, including on
+    # malformed evidence. Caller-held snapshots remain untouched.
+    opened=hasattr(db,"stream") and not db.in_transaction
+    try:
+        for key,checksum,raw,ack,duplicate in scan("""SELECT r.key,r.sha256,r.record,p.sha256,e.key
+                 FROM receipt_objects r LEFT JOIN projected_receipts p ON p.key=r.key
+                 LEFT JOIN evidence_objects e ON e.key=r.key"""):
+            try:
+                if not isinstance(raw,str) or not 0<len(raw)<=journal.MAX_RECORD:
+                    raise ValueError("Invalid direct receipt size")
+                encoded=raw.encode("ascii")
+                record=journal.decode_record(encoded,key)
+                if (record["sha256"]!=checksum
+                        or journal.task_key(record["body"].get("kind","trial"),record["body"]["job"])!=key
+                        or (ack!=checksum and (ack is not None or not allow_pending))):
+                    raise ValueError("Direct receipt differs from durable identity")
+            except (journal.JournalError,ValueError,TypeError,UnicodeError,KeyError,OverflowError,RecursionError,AttributeError) as exc:
+                raise ValueError("Direct receipt integrity or acknowledgement differs") from exc
+            if duplicate is None:
+                count+=1
+    finally:
+        if opened:
+            db.rollback()
+    return count
+
+
 def verify_archive(base,db):
     from .evidence_store import Store
     store=None
     count=0
     for key,digest,ack in db.execute("SELECT e.key,e.object_sha256,p.sha256 FROM evidence_objects e LEFT JOIN projected_receipts p ON p.key=e.key"):
-        if store is None: store=Store(base)
+        if store is None: store=Store(base,read_only=True)
         from .result_journal import digest as receipt_digest, encode
         record=json.loads(store.get(digest))
         if not ack or record["key"]!=key or record["sha256"]!=ack or receipt_digest(encode([1,key,record["body"]]))!=ack:
             raise ValueError("Archived evidence disagrees with ledger")
         count+=1
-    return count
+    return count+verify_receipt_objects(db)

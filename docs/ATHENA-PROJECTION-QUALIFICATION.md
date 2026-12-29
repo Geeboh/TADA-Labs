@@ -43,3 +43,78 @@ actual rates. After deployment, observe sustained slot occupancy, oldest
 receipt and derivation age, completed trials and independent reviews per five
 minutes, per-lane conflict counts, and drain time. A full ledger audit or
 storage checkpoint is intentionally not a normal scheduling operation.
+
+## Direct native receipt intake (second contract)
+
+A new PostgreSQL authority retains the complete canonical receipt in the
+portable `receipt_objects` table. An existing authority first updates to
+this release in its exact legacy catalog. After that update succeeds,
+`athena storage receipts --start` stops admission, drains the dashboard and
+activates the additive catalog under exclusive lifecycle and authority locks.
+It can be repeated. The old runtime refuses the new catalog; the current
+release can still export and reverse-transfer to SQLite, retaining complete
+receipt records. A software rollback across the catalog boundary requires
+a compatible release. No historical journal, archive or decision is deleted.
+
+On the normal native continuous path, one bounded intake writer coalesces
+validated records by attempt into a synchronous commit (at most 32 records
+and 16 MiB per batch). A worker retains its slot until the database
+acknowledges the exact record or the bounded local journal fallback is
+durable. Reconnecting and comparing the exact attempt, checksum and bytes
+resolves an uncertain commit. Conflicting records, authority changes and
+integrity failures fail closed. SQLite and finite execution retain the
+journal path. Old content-addressed archive references remain verified.
+
+The existing asynchronous projection and derivation workers then verify and
+apply each durable object. Independent structural receipts can be projected
+on idle writers; shared scientific derivations remain serialized. Restart
+projects unacknowledged native objects, outstanding analysis markers and
+fallback files before recovering interrupted claims. A fallback file and an
+identical committed object produce one result. Successful parameterized
+studies avoid a second standalone report file. Root, timing and failed
+reports retain their file contracts.
+
+The safety cap remains three times the configured slot count. Sustained
+receipt delay, conflict or slow intake triggers bounded pacing and fewer
+additional study writers where supported by the measured cause. Healthy
+observations restore capacity. The configured slots, approval authority and
+memory, disk and timing isolation constraints are unchanged. Each automatic
+sample contains bounded stage durations, CPU/I/O/memory pressure,
+authority-scoped PostgreSQL waits and database or cluster counters where
+available. A separate watchdog notices a blocked director even when its
+normal sampling loop cannot advance. `athena diagnose` collects seven samples
+over 30 seconds plus recent automatic slowdown records, or
+`athena diagnose --seconds 0` takes one sample. It does not export credentials,
+SQL text, job identities or raw evidence.
+
+Shutdown reports worker and receipt counts separately from the active join
+stages. Native receipt writers, scientific analysis, publication and other
+pools must finish before the dashboard lock authorizes handover. No lock file
+should be manually removed. The first upgrade still drains the previously
+running version and may show only legacy counts.
+
+## Benchmark interpretation
+
+Isolated PostgreSQL fixtures with 100,000 historical studies demonstrated
+that set-wise structural primary projection reduces the 32-result batch from
+289 adapter calls to approximately ten, before additional native receipt
+checks. Derived follow-ups required approximately 336 calls versus roughly
+900. Full META analysis of 12,000 synthetic packet-shaped trials averaged
+1.05 seconds versus 3.43 seconds on the previous implementation. Separate
+indexed history and review queries avoided full-history hash joins.
+Independent directory syncs overlap at most four-way without skipping
+required durability barriers on the fallback path.
+
+These measurements establish isolated improvements. They cannot determine
+the live host's storage latency or attribute system-wide I/O pressure to a
+specific device. The supplied six live samples showed roughly 52–57% full
+I/O pressure over 10-second windows, with CPU and memory pressure near zero
+and no blocked PostgreSQL sessions captured. A short sample may miss
+intermittent database waits. The diagnostics preserve that distinction; no
+automatic cluster-wide setting or storage device change is made.
+
+Qualification includes both receipt paths over three overlapping 64-slot
+waves with a 66,000-trial history, replay after interruption, exact
+acknowledgement, archive and native evidence verification, old-catalog
+activation, reverse transfer and conflict isolation. A production measurement
+on the actual ATHENA host remains essential.

@@ -5,16 +5,19 @@ from pathlib import Path
 import re
 import stat
 
-from .result_journal import JournalError, private_directory, sync_directory, MAX_RECORD
+from . import instrument
+from .result_journal import JournalError, private_directory, sync_directory, sync_partitions, MAX_RECORD
 
 KEY=re.compile(r"[0-9a-f]{64}")
 
 
 class Store:
-    def __init__(self,base):
+    def __init__(self,base,*,read_only=False):
         self.base=Path(base)
-        self.root=private_directory(self.base/"evidence-objects-v1")
-        sync_directory(self.base)
+        self.read_only=read_only
+        self.root=private_directory(self.base/"evidence-objects-v1",create=not read_only)
+        if not read_only:
+            sync_directory(self.base)
 
     def path(self,key):
         if not isinstance(key,str) or not KEY.fullmatch(key):
@@ -40,12 +43,14 @@ class Store:
     def put(self,source,raw):
         return self.put_many([(source,raw)])[0]
 
-    def put_many(self,objects):
+    def put_many(self,objects,*,pool=None):
         """Link a bounded batch, then fsync shared directories once.
 
         The journal has already fsynced each source inode. Nothing is
         acknowledged to the ledger until all directory entries are durable.
         """
+        if self.read_only:
+            raise JournalError("Cannot write to a read-only evidence archive")
         keys=[]
         partitions=set()
         for source,raw in objects:
@@ -65,7 +70,7 @@ class Store:
             if self.get(key)!=raw:
                 raise JournalError("Conflicting content-addressed object")
             keys.append(key)
-        for partition in sorted(partitions):
-            sync_directory(partition)
+        sync_partitions(partitions,pool,"Sync archive partitions",sync_directory)
+        instrument.stage("Sync archive root")
         sync_directory(self.root)
         return keys

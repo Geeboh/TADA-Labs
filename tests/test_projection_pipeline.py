@@ -1,0 +1,191 @@
+import json
+import sqlite3
+import tempfile
+import time
+import unittest
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import closing
+from pathlib import Path
+from threading import Event
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from athena import adaptive, diagnose, director, dispatch, drain, execution, instrument, ledger, projection
+
+
+class ManualPool:
+    def __init__(self):
+        self.tasks=[]
+
+    def submit(self, operation, *args):
+        future=Future()
+        self.tasks.append((future,operation,args))
+        return future
+
+
+class Pipeline(unittest.TestCase):
+    def setUp(self):
+        self.base=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.window=execution.Window()
+        self.committed=[]
+        self.service=projection.Native(self.base,None,"engine",self.window,self.committed.append)
+
+    def add(self,n,age=0):
+        for i in range(n):
+            job=dict(kind="phase",id=str(i),stamp=i,revision="revision",attempts=1,cost=1)
+            entry=SimpleNamespace(finished=time.monotonic()-age+i*.00001,path=i)
+            self.window.pending[execution.identity(job)]=(job,entry)
+
+    def test_measured_slowdown_tunes_then_recovers_without_touching_evidence(self):
+        self.add(184,252)
+        for job,_ in self.window.batch(25):
+            self.window.defer(job)
+        self.assertEqual((len(self.window.pending),len(self.window.analysis)),(159,25))
+        service=self.service
+        comparison=dispatch.Research(self.base,"active")
+        supervisor=adaptive.Supervisor(self.base)
+        pool=ManualPool()
+        service.poll(pool,pool)
+        for trace in service.traces.values():
+            trace.mark("Sync archive partitions")
+            trace.since-=7
+        stages=set()
+        with (ThreadPoolExecutor(1) as diagnostics,
+              patch.object(ledger,"connect",side_effect=ValueError("private data")),
+              patch.object(diagnose,"capture",return_value=dict(host={"io_full_avg10_pct":55.01}))):
+            for i in range(8):
+                supervisor.next=0
+                supervisor.tick(diagnostics,service,64,comparison)
+                stages.add(self.window.soft_limit)
+                supervisor.probe.result(2)
+            self.assertEqual(stages,{64,96,128,160,192})
+            self.assertEqual(service.study_lanes,1)
+            self.assertEqual(comparison.tuning["cause"],"storage pressure")
+            self.assertEqual((len(self.window.pending),len(self.window.analysis)),(159,25))
+            with patch.object(execution,"debt",return_value=184):
+                self.assertEqual(execution.remaining(SimpleNamespace(execution_window=self.window),64),0)
+            for _ in range(64):
+                for future,_,_ in service.tasks.values():
+                    future.set_result(set())
+                service.poll(pool,pool)
+                if not service.tasks:
+                    break
+            self.assertFalse(self.window.pending or self.window.analysis)
+            for _ in range(9):
+                supervisor.next=0
+                supervisor.tick(diagnostics,service,64,comparison)
+                if supervisor.probe:
+                    supervisor.probe.result(2)
+        self.assertEqual((self.window.soft_limit,service.study_lanes,supervisor.level),(192,4,0))
+        self.assertEqual(adaptive.history(self.base)[-1]["cause"],"recovering")
+        self.assertNotIn("private",json.dumps(adaptive.history(self.base)))
+
+    def test_no_probe_on_healthy_work_and_no_tuning_for_unrelated_pressure(self):
+        supervisor=adaptive.Supervisor(self.base)
+        comparisons=dispatch.Research(self.base,"active")
+        supervisor.last=dict(at=time.time(),io_full_avg10_pct=99,cause="storage pressure")
+        pool=ManualPool()
+        for slots in [1,64,3,1]:
+            supervisor.tick(pool,self.service,slots,comparisons)
+            self.assertEqual(self.window.soft_limit,3*slots)
+        self.assertFalse(pool.tasks)
+        comparisons.unexplained_since=time.monotonic()-30
+        supervisor.next=0
+        supervisor.tick(pool,self.service,64,comparisons)
+        self.assertEqual(len(pool.tasks),1)
+        self.assertEqual(comparisons.tuning["cause"],"admission delay")
+        self.assertEqual(self.window.soft_limit,192)
+
+    def test_controlled_retry_does_not_resubmit_to_another_stripe(self):
+        self.add(48)
+        pool=ManualPool()
+        self.service.poll(pool,pool)
+        self.assertEqual(len(self.service.tasks),4)
+        failed,batch,_=self.service.tasks["study"]
+        failed.set_exception(sqlite3.OperationalError("database is locked"))
+        with patch.object(projection.resilience,"diagnostic"):
+            self.service.poll(pool,pool)
+        self.assertEqual(self.service.status()["study"]["conflicts"],1)
+        self.assertFalse(set(j["id"] for j,_ in batch)&set(j["id"] for j,_ in self.window.inflight))
+        self.assertEqual(len(self.window.pending),48)
+        self.service.cooling.clear()
+        self.service.retry.clear()
+        for _ in range(10):
+            ids=[j["id"] for j,_ in self.window.inflight]
+            self.assertEqual(len(ids),len(set(ids)))
+            for future,_,_ in self.service.tasks.values():
+                future.set_result(set())
+            self.service.poll(pool,pool)
+            if not self.window.pending:
+                break
+        self.assertCountEqual([j["id"] for j in self.committed],map(str,range(48)))
+
+    def test_trace_isolated_and_reports_worker_time(self):
+        trace=projection.BatchTrace(time.monotonic()-3)
+        def op():
+            instrument.stage("Check archive references")
+            self.assertEqual(trace.sample()["stage"],"Check archive references")
+            with instrument.stages(lambda name:None):
+                instrument.stage("other")
+            raise ValueError("test")
+        with self.assertRaises(ValueError):
+            projection._traced(trace,op)
+        status=trace.sample()
+        self.assertNotIn("other",status["stage_ms"])
+        self.assertGreaterEqual(status["stage_ms"]["executor queue"],3000)
+        self.assertEqual(status["stage"],"awaiting director")
+
+    def test_drain_shows_post_claim_wait_and_does_not_resume_admission(self):
+        stop,joined,release=Event(),Event(),Event()
+        def publication(base):
+            stop.set()
+            release.wait(8)
+        def stage(base,component,stage,**values):
+            if component=="director" and stage=="publisher":
+                joined.set()
+        with (patch.object(director.result_journal,"admission_ready",return_value=False),
+              patch.object(director.intelligence.Observer,"tick"),
+              patch.object(director.intelligence.Observer,"collect"),
+              patch.object(director.pages,"due",return_value=True),
+              patch.object(director.pages,"refresh",side_effect=publication) as refresh,
+              patch.object(drain,"report",side_effect=stage) as reports,
+              patch.object(director,"prepare_ready") as prepare, ThreadPoolExecutor(1) as pool):
+            task=pool.submit(director.run,self.base,continuous=True,shutdown=stop)
+            try:
+                self.assertTrue(joined.wait(5))
+                self.assertFalse(task.done())
+                self.assertTrue(any(call.args[2]=="workers and receipts" and call.kwargs["pending"]==0
+                                    for call in reports.call_args_list))
+            finally:
+                release.set()
+                task.result(10)
+            prepare.assert_not_called()
+            self.assertEqual(refresh.call_count,1)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertEqual(ledger.settings(db)["mode"],"stopped")
+
+    def test_watchdog_samples_when_director_is_stuck(self):
+        supervisor=adaptive.Supervisor(self.base)
+        supervisor.observation=(time.monotonic()-10,dict(stage_seconds=0,
+            oldest_seconds=0,pending=0,derivations=0,eligible_seconds=0,conflicts=0))
+        captured=Event()
+        with (ThreadPoolExecutor(1) as pool,
+              patch.object(adaptive,"_capture",side_effect=lambda base,row:captured.set()) as probe,
+              supervisor.watchdog(pool)):
+            self.assertTrue(captured.wait(3))
+            row=probe.call_args.args[1]
+            self.assertGreaterEqual(row["director_seconds"],10)
+            self.assertEqual(row["cause"],"director delay")
+
+    def test_progress_does_not_fight_completed_claims(self):
+        comparison=dispatch.Research(self.base,"session")
+        comparison.journal=True
+        comparison.next_sample=time.monotonic()+60
+        for job in [dict(id="retired",kind="phase",stamp=1),dict(id="active",kind="phase",stamp=2)]:
+            comparison.steps.put((2,job))
+        changes=[]
+        with (patch.object(dispatch.flow_events,"emit") as emit,
+              patch.object(dispatch.queue,"progress",side_effect=lambda db,steps,*args,**kw:changes.extend(steps))):
+            comparison.flush(None,{Future():job})
+        self.assertEqual(emit.call_count,2)
+        self.assertEqual(changes,[(2,"active",2)])

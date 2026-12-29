@@ -1,6 +1,6 @@
 """Bounded research epochs with concurrent workers and a separate editorial queue."""
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
-from contextlib import closing, ExitStack, nullcontext
+from contextlib import closing, ExitStack, contextmanager
 import json
 import os
 import re
@@ -14,7 +14,7 @@ import time
 
 from . import ledger as l, dispatch, research, workspace as w, editions, reflection, improvement, frontier, pages, exchange, fieldwork, highlights, discoveries, extraction, relationship_lab, resilience, intelligence, instrument, experiment
 
-from . import execution, result_journal, flow_events, trial_review, meta, discovery_frontier
+from . import adaptive, drain, execution, result_journal, flow_events, trial_review, meta, discovery_frontier
 
 WORKER = Path(__file__).with_name("worker.py")
 
@@ -69,19 +69,28 @@ def render(base, reviewed=False, check=False, *, curated=True):
     curated = curated and not reviewed
     name = "reviewed" if reviewed else "library" if curated else "trial-archive"
     folder = w.private(base, name)
+    instrument.stage("library lock and connection")
     with w.exclusive(base, name, wait=True), closing(l.connect(base)) as db:
         db.execute("BEGIN")
         names = set()
         with tempfile.TemporaryDirectory(dir=base) as stage:
+            instrument.stage("library shortlist")
             shortlist = highlights.selected(db, review=None) if curated else None
             marker = base / "library.selection"
             if curated and (marker.is_symlink() or (check and
                     (not marker.is_file() or marker.read_text() != json.dumps(shortlist)))):
                 raise ValueError("stale or linked library.selection")
             records = l.records(db, shortlist=shortlist, reviewed_only=reviewed)
-            output = (discoveries.build(records, leads=extraction.leads(db),
-                                     studies=discovery_frontier.library_findings(db)).items()
-                      if curated else editions.emit(records, reviewed))
+            if curated:
+                instrument.stage("library extraction")
+                leads=extraction.leads(db)
+                instrument.stage("library studies")
+                findings=discovery_frontier.library_findings(db)
+                instrument.stage("library assembly")
+                output=discoveries.build(records,leads=leads,studies=findings).items()
+            else:
+                output=editions.emit(records,reviewed)
+            instrument.stage("library publication")
             for key, data in output:
                 if not (reviewed or curated) and key.endswith(".html"):
                     data = data.replace(b"Discovery library", b"Trial archive")
@@ -306,6 +315,48 @@ def prepare_ready(base, db, prepared, pending, setup):
     return None
 
 
+def _wait_for_completion(running, parallel, projection_task):
+    """Wake for a commit or derivation even if a long-running worker is busy."""
+    futures=set(running)
+    if parallel:
+        futures.update(task[0] for task in parallel.tasks.values())
+    if projection_task is not None:
+        futures.add(projection_task)
+    if futures:
+        wait(futures,timeout=.2,return_when=FIRST_COMPLETED)
+    else:
+        time.sleep(.05)  # aborted transaction waiting for its retry deadline
+
+
+def _report_drain(base, running, window, parallel, serial):
+    now=time.monotonic()
+    counts=dict(trials=0,studies=0,reviews=0)
+    for job in running.values():
+        counts["reviews" if job.get("review_task") else "studies" if "kind" in job else "trials"]+=1
+    entries=[entry for group in (window.pending,window.analysis) for _,entry in group.values()]
+    drain.report(base,"director","workers and receipts",**counts,pending=len(window.pending),
+                 derivations=len(window.analysis),oldest_s=max((now-e.finished for e in entries),default=0))
+    if parallel:
+        inbox=parallel.journal.direct_status()
+        if inbox and inbox["pending"]:
+            drain.report(base,"inbox",inbox["stage"],pending=inbox["pending"],
+                         stage_s=inbox["stage_seconds"],oldest_s=inbox["oldest_seconds"])
+        else:
+            drain.clear(base,"inbox")
+        for name,stats in parallel.status().items():
+            current=stats["current"]
+            if current:
+                drain.report(base,name,current["stage"],batch=stats["batch"],stage_s=current["stage_seconds"],
+                             seconds=current["elapsed_seconds"],conflicts=stats["conflicts"])
+            else:
+                drain.clear(base,name)
+    elif serial:
+        current=serial.sample()
+        drain.report(base,"projection",current["stage"],stage_s=current["stage_seconds"])
+    else:
+        drain.clear(base,"projection")
+
+
 def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=None, session=None):
     with w.exclusive(base), closing(l.initialize(base)) as db, flow_events.recording(base):
         if hasattr(db,"own_director"): db.own_director()
@@ -358,7 +409,12 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             finally:
                 instrument.emit("Director · "+name,time.monotonic()-began)
 
+        def stopping():
+            return shutdown is not None and shutdown.is_set()
+
         def admit_reviews(workers,running,slots,*,elastic=False):
+            if stopping():
+                return []
             with ExitStack() as stack:
                 # When another process owns the isolated qualification lock,
                 # do not begin new reviews. The comparisons coordinator may
@@ -390,6 +446,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 return jobs
 
         def admit_science(workers,running,slots):
+            if stopping():
+                return False
             comparisons.fill(db,workers,running,slots)
             return True
 
@@ -484,7 +542,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 flow_events.emit(base, "retry" if state == "queued" else state, job)
                 del running[future]
 
-        projection_task=None
+        projection_task=serial_trace=None
         projection_batch=None
         projection_started=None
         projection_retry=0
@@ -517,13 +575,13 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 result_journal.project_many(journal,sink,[entry for _,entry in batch],engine)
 
         def project_pending(projector=None):
-            nonlocal next_frontier
+            nonlocal next_frontier,serial_trace
             nonlocal projection_task, projection_batch, projection_started, projection_retry, projection_fault
             if projection_task is not None:
                 if not projection_task.done():
                     return
                 task,batch,began=projection_task,projection_batch,projection_started
-                projection_task=projection_batch=projection_started=None
+                projection_task=projection_batch=projection_started=serial_trace=None
             elif not window.pending or (projector is not None and time.monotonic()<projection_retry):
                 return
             else:
@@ -531,7 +589,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 began=time.monotonic()
                 if projector is not None:
                     window.inflight=batch
-                    projection_task=projector.submit(project_worker,batch)
+                    serial_trace=projection_service.BatchTrace(began)
+                    projection_task=projector.submit(projection_service._traced,serial_trace,project_worker,batch)
                     projection_batch,projection_started=batch,began
                     return
                 task=None
@@ -571,30 +630,82 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
 
         rendered, next_edition, previous_selection = -1, 0, None
         next_publication_check=0
-        # Provisioning, experiments and documentation have independent lifetimes.
-        with (comparisons, parallel if parallel else nullcontext(), ThreadPoolExecutor(1) as setup, ThreadPoolExecutor(64) as workers,
-              ThreadPoolExecutor(1) as editor, ThreadPoolExecutor(1) as analyst, ThreadPoolExecutor(1) as knowledge,
-              ThreadPoolExecutor(4 if parallel else 1) as projector, ThreadPoolExecutor(1) as derivations,
-              ThreadPoolExecutor(1) as planning, ThreadPoolExecutor(1) as reservoir,
-              ThreadPoolExecutor(1) as publisher,
-              intelligence.Observer(base, continuous) as observer):
+        def report(stage):
+            if stopping():
+                drain.report(base,"director",stage)
+
+        @contextmanager
+        def service(stage, workers=1):
+            with ThreadPoolExecutor(workers) as pool:
+                try:
+                    yield pool
+                finally:
+                    report(stage)
+
+        # Exit in reverse dependency order. Never release authority while
+        # a worker, durable projection or directory barrier is outstanding.
+        with ExitStack() as stack:
+            enter=stack.enter_context
+            enter(comparisons)
             if parallel:
+                enter(parallel)
+                enter(journal.sync_pool())
+                from . import native_receipts
+                if native_receipts.supported(db):
+                    enter(journal.direct_pool())
+            setup=enter(service("worktree preparation"))
+            workers=enter(service("worker pool",64))
+            editor=enter(service("editor"))
+            analyst=enter(service("extraction"))
+            knowledge=enter(service("knowledge exchange"))
+            projector=enter(service("projector pool",4 if parallel else 1))
+            derivations=enter(service("scientific derivation"))
+            planning=enter(service("method planning"))
+            reservoir=enter(service("historical learning"))
+            publisher=enter(service("publisher"))
+            diagnostics=enter(service("diagnostics"))
+            observer=enter(intelligence.Observer(base, continuous))
+            supervisor=adaptive.Supervisor(base)
+            if parallel:
+                enter(supervisor.watchdog(diagnostics))
                 comparisons.maintenance_pool=derivations
                 comparisons.native_projector=parallel
             if ready is not None:
                 ready.set()
             while True:
                 instrument.heartbeat()
+                if stopping():
+                    observer.stop.set()
+                    supervisor.observation=None
                 if parallel:
                     parallel.poll(projector,derivations)
                 elif projection_task is not None and projection_task.done():
                     project_pending(projector)
                 if running:
                     collect([future for future in running if future.done()],running)
-                if shutdown and shutdown.is_set() and l.settings(db)["mode"] != "stopped":
-                    l.control(db, {"mode": "stopped"})
                 config = l.settings(db)
                 mode = config["mode"]
+                if stopping() and mode!="stopped":
+                    report("stop admission")
+                    l.control(db, {"mode": "stopped"})
+                    mode="stopped"
+                if mode=="stopped":
+                    supervisor.observation=None
+                    # Stop submitting new work immediately. Keep only receipt,
+                    # derivation and final publication obligations in the drain.
+                    if continuous:
+                        comparisons._collect_steps()
+                        comparisons.pending.clear()
+                    if not parallel and window.pending:
+                        project_pending(projector if continuous else None)
+                    if stopping():
+                        _report_drain(base,running,window,parallel,serial_trace)
+                    if not running and not window.pending and not window.analysis:
+                        break
+                    _wait_for_completion(running,parallel,projection_task)
+                    continue
+                if parallel:
+                    supervisor.tick(diagnostics,parallel,config["slots"],comparisons)
                 observed("Research progress", comparisons.flush, db, running)
                 if continuous:
                     observed("META scheduling", observer.tick, setup, mode)
@@ -654,7 +765,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 projection_recovering=not parallel and native_projection and projection.contested and bool(window.pending)
                 if projection_recovering:
                     comparisons.hold="PostgreSQL result projection retry: admitting after durable commit"
-                if (mode == "running" and not full and journal_ready and not projection_recovering
+                if (mode == "running" and not stopping() and not full and journal_ready and not projection_recovering
                         and (not journal_writes or execution.remaining(db,config["slots"])>0)):
                     if continuous and time.monotonic() >= next_frontier:
                         if exchange_task is None or exchange_task.done():
@@ -710,12 +821,12 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     # for slots keeps priority as the active cohort drains.
                     reserved = False
                     admission_failed = False
-                    if ready and study_turn:
+                    if ready and study_turn and not stopping():
                         before = len(running)
                         observed("Research admission", comparisons.fill, db, workers, running, config["slots"], share=True)
                         if len(running)>before:
                             study_turn = False
-                    while ready and (limit is None or count < limit):
+                    while ready and not stopping() and (limit is None or count < limit):
                         if journal_writes and not result_journal.admission_ready(base):
                             comparisons.hold="Result journal disk reserve: waiting for free space"
                             admission_failed=True
@@ -755,7 +866,7 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         flow_events.emit(base, "start", job)
                         count += 1
                     review_reserved = reserved
-                    if not reserved:
+                    if not reserved and not stopping():
                         science_pass=observed("Research admission",admit_science,workers,running,config["slots"])
                         # Work-conserving second pass: scientific admission had
                         # first refusal, so only residual safe slots are loaned.
@@ -786,12 +897,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     project_pending(projector)
                 elif window.pending:
                     project_pending()
-                if running:
-                    done, _ = wait(running, timeout=0.2, return_when=FIRST_COMPLETED)
-                    collect(done,running)
-                    continue
-                if window.pending or window.analysis:
-                    time.sleep(.05)
+                if running or window.pending or window.analysis:
+                    _wait_for_completion(running,parallel,projection_task)
                     continue
                 if mode == "stopped" or full:
                     break
@@ -804,13 +911,19 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     break
                 time.sleep(1)
             if edition:
+                report("edition join")
                 observed("Documentation", edition.result)
+            report("final edition")
             if rendered != db.execute("SELECT generation FROM editorial").fetchone()[0]:
-                observed("Documentation", render, base)
+                with instrument.stages(report):
+                    observed("Documentation", render, base)
+            report("META observer")
+        report("final ledger event")
         with db:
             if l.settings(db)["mode"] == "running":
                 db.execute("UPDATE director SET mode='stopped'")
             l.event(db, f"Director drained · {count} assignments")
+        drain.clear(base,"director")
         return count
 
 

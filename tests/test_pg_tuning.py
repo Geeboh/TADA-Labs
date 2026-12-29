@@ -1,0 +1,103 @@
+"""Bounded diagnostics and measured PostgreSQL query-path optimizations."""
+from contextlib import closing
+import json
+import os
+from pathlib import Path
+import sqlite3
+import tempfile
+import unittest
+from unittest.mock import Mock
+
+from athena import discovery, institution, ledger, operational_storage, pg_tuning, work_queue
+
+
+def seed(db):
+    for i in range(257):
+        db.execute("""INSERT INTO research_jobs
+            (id,revision,kind,topic,programme,title,metric,question,recipe,depth,atlas)
+            VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+            (str(i),"r","phase",discovery.TOPIC,"p","t","m","q",str(i),0,0))
+        db.execute("INSERT INTO discovery_questions VALUES(?,?,?,?,?,?,?)",
+                   (str(i),"p","{}",str(i),"m"+str(i),json.dumps([i]),1))
+    db.execute("INSERT INTO discovery_questions VALUES(?,?,?,?,?,?,?)",
+               ("alias","p","{}","1","other","[]",2))
+    db.execute("INSERT INTO discovery_measurements VALUES(?,?,?,?)",
+               ("1","report",'{"bytes":20}','{"bytes":10}'))
+
+
+def preview():
+    return [{"id":str(i),"topic":discovery.TOPIC} for i in range(258)] + [
+        {"id":"1","topic":discovery.TOPIC},{"id":"2","topic":"other"}]
+
+
+class PostgreSQLTuning(unittest.TestCase):
+    def _verify_preview(self, db):
+        items=preview()
+        wrapped=Mock(wraps=db)
+        work_queue._discovery_details(wrapped,items)
+        self.assertEqual(wrapped.execute.call_count,4)
+        self.assertEqual(items[1]["motive"],"m1")
+        self.assertEqual(items[1]["objectives"],[{"bytes":20},{"bytes":10}])
+        self.assertEqual(items[1],items[-2])
+        self.assertEqual(items[256]["sources"],[256])
+        self.assertEqual(items[257],{"id":"257","topic":discovery.TOPIC})
+        self.assertEqual(items[-1],{"id":"2","topic":"other"})
+
+    def test_preview_uses_two_queries_per_bounded_batch(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(work_queue.SCHEMA)
+            seed(db)
+            self._verify_preview(db)
+
+    def test_narrow_fetch_size_only(self):
+        db=Mock()
+        institution._narrow_stream(db,institution._TRIALS)
+        db.stream.assert_called_once_with(institution._TRIALS,fetch_rows=128)
+        db.stream.reset_mock()
+        db.stream.return_value=[]
+        institution._packets(db,None,{},lambda *a:None)
+        db.stream.assert_called_once_with(institution._PACKETS)
+        with closing(sqlite3.connect(":memory:")) as sqlite:
+            self.assertEqual(list(institution._narrow_stream(sqlite,"SELECT 123")),[(123,)])
+
+    def test_allowlist_and_failure_privacy(self):
+        raw=Mock()
+        counters=Mock()
+        counters.fetchone.return_value=(5,1,2,3,4,0,0,0.5,1.2,10)
+        raw.execute.side_effect=[
+            [("fsync","on",None),("full_page_writes","on",None),
+             ("work_mem","123","kB"),("shared_buffers","456","16kB"),
+             ("synchronous_commit","private",None),("data_directory","private",None),
+             ("random_page_cost","nan",None)], counters, RuntimeError("private")]
+        result=pg_tuning.sample(raw)
+        self.assertEqual(result["settings"],{"fsync":True,"full_page_writes":True,"work_mem":123})
+        self.assertEqual(result["database_counters"]["xact_commit"],5)
+        self.assertEqual(result["database_counters"]["reset_epoch"],10)
+        self.assertTrue(result["cluster_wal_counters_unavailable"])
+        self.assertNotIn("private",json.dumps(result))
+        self.assertEqual(raw.execute.call_count,3)
+
+    @unittest.skipUnless(os.environ.get("ATHENA_TEST_POSTGRES_DSN"),"dedicated PostgreSQL fixture required")
+    def test_native_preview_and_scoped_counters(self):
+        import psycopg
+        dsn=os.environ["ATHENA_TEST_POSTGRES_DSN"]
+        base=Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        with closing(ledger.initialize(base)) as db, db:
+            seed(db)
+        schema=operational_storage.migrate(base,dsn,backup_confirmed=True)["schema"]
+        try:
+            with closing(ledger.connect(base)) as db:
+                self._verify_preview(db)
+                self.assertEqual(list(db.stream("SELECT 1",fetch_rows=128))[0][0],1)
+            with psycopg.connect(dsn,autocommit=True) as raw:
+                raw.execute("SET statement_timeout='2s'")
+                raw.execute("SET default_transaction_read_only=on")
+                result=pg_tuning.sample(raw)
+                self.assertIsInstance(result["settings"]["fsync"],bool)
+                self.assertIn("synchronous_commit",result["settings"])
+                self.assertIn("xact_commit",result["database_counters"])
+                self.assertIn("wal_records",result["cluster_wal_counters"])
+                self.assertNotIn(dsn,json.dumps(result))
+        finally:
+            with psycopg.connect(dsn,autocommit=True) as raw:
+                raw.execute(psycopg.sql.SQL("DROP SCHEMA {} CASCADE").format(psycopg.sql.Identifier(schema)))

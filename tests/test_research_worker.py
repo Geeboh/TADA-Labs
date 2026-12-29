@@ -53,6 +53,28 @@ class ResearchWorkerTests(unittest.TestCase):
         self.assertTrue((self.base/"research-followups"/(row["id"]+".json")).is_file())
         self.assertIsNone(worker.recover(self.base, dict(job, params={"phase_bits":1})))
 
+    def test_direct_followups_omit_only_duplicate_success_reports(self):
+        job = dict(self.job, topic="BIT-02", parent="seed", depth=1,
+                   params={"phase_bits":3, "shifted_words":16})
+        row = worker.perform(self.base, job, self.lock, lambda _:None, retain_success=False)
+        self.assertIn("gain", row["decision"])
+        path = self.base/"research-followups"/(row["id"]+".json")
+        self.assertFalse(path.exists())
+        worker.retain_report(self.base, job, row)
+        worker.retain_report(self.base, job, row)
+        self.assertEqual(worker.recover(self.base, job), row)
+        with self.assertRaisesRegex(RuntimeError, "matching complete result"):
+            worker.retain_report(self.base, job, dict(row, decision={}))
+        failed = dict(job, stamp=job["stamp"]+1)
+        with patch.object(worker, "_probe", side_effect=RuntimeError("test interruption")):
+            with self.assertRaisesRegex(RuntimeError, "interruption"):
+                worker.perform(self.base, failed, self.lock, lambda _:None, retain_success=False)
+        self.assertTrue((path.parent/f'study-{failed["stamp"]}.json').is_file())
+        seed = dict(self.job, stamp=job["stamp"]+2)
+        root = worker.perform(self.base, seed, self.lock, lambda _:None, retain_success=False)
+        self.assertEqual(phase.history(self.base), [root])
+        self.assertEqual(worker.recover(self.base, seed), root)
+
     def test_incomplete_pin_change_does_not_publish_success(self):
         pin = {"branch":"research/lab-004","revision":"b"*40}
         job = dict(self.job, topic="indexed-access", lab_pin=pin)

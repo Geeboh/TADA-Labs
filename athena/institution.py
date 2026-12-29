@@ -5,12 +5,11 @@ in the current graph says nothing about whether a topic has been abandoned.
 """
 from bisect import bisect_right
 from collections import Counter, defaultdict, deque
-import json
 from math import ceil
 import re
 from statistics import median
 
-from . import fieldwork, methods, science, workspace
+from . import fieldwork, methods, meta, science, workspace
 
 
 _METRICS = ("ideas topics hypotheses labs done positive negative mixed inconclusive "
@@ -89,27 +88,61 @@ def _methods(db, admitted):
         count(*) FILTER (WHERE decision='withdrawn') FROM extraction_rounds""").fetchone()
     matches, counterexamples = db.execute("""SELECT count(*) FILTER (WHERE matches=1),
         count(*) FILTER (WHERE matches=0) FROM extraction_evidence""").fetchone()
-    sources = db.execute("SELECT count(*) FROM extraction_sources").fetchone()[0]
-    detectors = scanned = 0
-    for pos, count in db.execute("SELECT pos,count(*) FROM extraction_methods GROUP BY pos"):
-        detectors += count
-        scanned += count * db.execute("SELECT count(*) FROM extraction_sources WHERE seq<=?", (pos,)).fetchone()[0]
+    # Count source ranks once across all detector positions, including gaps.
+    detectors, scanned, sources = db.execute("""
+        WITH positions AS (
+            SELECT seq AS pos, 1 AS source_count, 0 AS detector_count FROM extraction_sources
+            UNION ALL SELECT pos, 0, 1 FROM extraction_methods
+        ), coverage AS (
+            SELECT detector_count, sum(source_count) OVER (ORDER BY pos
+                RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS covered FROM positions
+        )
+        SELECT coalesce(sum(detector_count),0), coalesce(sum(detector_count*covered),0),
+               coalesce(max(covered),0) FROM coverage""").fetchone()
     return dict(rounds=db.execute("SELECT count(*) FROM method_rounds").fetchone()[0],
                 admitted=admitted, detectors=detectors, searches=searches, tested=tested, withdrawn=withdrawn,
                 matches=matches, counterexamples=counterexamples, scanned=scanned,
                 remaining=sources*detectors-scanned, skipped=scanned-matches-counterexamples)
 
 
-# Read narrow projections only. A single json_extract avoids copying packet
-# tables into Python. Do not infer historical answers from today's templates.
+# The packet stream is intentionally unordered. Sorting payloads on disk,
+# parsing a large TOAST value five times as JSONB, then reading it again in
+# the policy pass are all unnecessary. The ordered history join is narrow.
+_PACKETS = """SELECT id,lab,number,parent,started,finished,state,result,digest,attempts,review
+    FROM trials WHERE state IN ('done','queued')"""
 _TRIALS = """
 SELECT t.id,t.lab,t.number,t.parent,t.state,t.review,t.started,t.finished,t.allocated,t.hypothesis,
-       CASE WHEN json_valid(t.result) THEN json_extract(t.result,
-           '$.question','$.outcome','$.input_sha256','$.decision') END,
-       p.lab,p.number,(SELECT count(*) FROM trials c WHERE c.parent=t.id)
+       p.lab,p.number,coalesce(c.n,0)
 FROM trials t LEFT JOIN trials p ON p.id=t.parent AND p.state='done'
+LEFT JOIN (SELECT parent,count(*) AS n FROM trials WHERE parent IS NOT NULL GROUP BY parent) c
+    ON c.parent=t.id
 ORDER BY CASE WHEN t.finished BETWEEN 0 AND 253402300799 THEN t.finished ELSE 253402300800 END,t.id
 """
+
+
+def _narrow_stream(db, statement):
+    """Amortize PostgreSQL fetches for metadata, never large packet payloads."""
+    if hasattr(db,"stream"):
+        return db.stream(statement, fetch_rows=128)
+    return db.execute(statement)
+
+
+def _packets(db, observations, highlights, progress):
+    fields = {}
+    for i, row in enumerate(getattr(db,"stream",db.execute)(_PACKETS), 1):
+        identity, lab, case, parent, start, end, state, raw, digest, attempts, review = row
+        result = meta.decode_packet(raw)
+        if state == "done":
+            fields[identity] = tuple(result.get(k) if isinstance(result.get(k),str) else None
+                                     for k in ("question","outcome","input_sha256","decision"))
+        if observations is not None and review in ("pending","accepted"):
+            record = meta.observation(identity, lab, case, parent, start, end, state, raw, digest,
+                                      identity in highlights, attempts, result)
+            if record:
+                observations.append(record)
+        if i % 4096 == 0:
+            progress("packet verification", i)
+    return fields
 
 
 def _edge(source, target):
@@ -122,7 +155,8 @@ def _topic(lab, question):
                 families=set(), example=None, sweep=0)
 
 
-def _report(db, tracked_questions=()):
+def _report(db, tracked_questions, observations, progress):
+    progress("history indexes")
     bins, interval = _bins(db)
     specs = workspace.portfolio(db)
     states = {lab: dict(enabled=bool(enabled), paused=bool(paused), blocked=bool(blocked))
@@ -132,7 +166,7 @@ def _report(db, tracked_questions=()):
     links, topics = {}, {}
     lineage, terminal = deque(maxlen=48), deque(maxlen=24)
     rules = defaultdict(list)
-    for trial, rule in db.execute("""SELECT e.trial,e.rule FROM rule_evidence e
+    for trial, rule in _narrow_stream(db,"""SELECT e.trial,e.rule FROM rule_evidence e
             JOIN trials t ON t.id=e.trial AND e.digest=t.digest
             WHERE t.state='done' AND t.review!='rejected'"""):
         rules[trial].append(rule)
@@ -146,11 +180,14 @@ def _report(db, tracked_questions=()):
     incoming, outgoing = Counter(), Counter()
     admitted = 0
     oldest_pending=None
+    progress("packet verification")
+    fields = _packets(db, observations, highlights, progress)
+    progress("lineage aggregation")
     for (identity, lab, number, parent, state, review, start, end, slots, hypothesis,
-         result, sender, source_case, children) in getattr(db,"stream",db.execute)(_TRIALS):
+         sender, source_case, children) in _narrow_stream(db,_TRIALS):
         item = stats[lab]
         done = state == "done"
-        question, outcome, fingerprint, decision = json.loads(result) if result else (None,)*4
+        question, outcome, fingerprint, decision = fields.pop(identity, (None,)*4)
         if not isinstance(question, str):
             question = ""
         if not isinstance(fingerprint, str) or not _FINGERPRINT.fullmatch(fingerprint):
@@ -259,6 +296,7 @@ def _report(db, tracked_questions=()):
         topic["findings"] = len(topic.pop("families"))
         topic["dormant"] = not (lab.counts["queued"] or lab.counts["running"])
         topic["exhausted"] = topic.pop("sweep") == 63*128
+    progress("detector coverage")
     return dict(totals=totals, labs=labs, directions=directions, interval=interval, series=series,
                 links=sorted(links.values(), key=lambda x: (-x["sent"], x["source"], x["target"])),
                 topics=sorted(topics.values(), key=lambda x: (-x["done"], x["lab"], x["question"]))[:64],
@@ -278,11 +316,11 @@ def _report(db, tracked_questions=()):
                 ])
 
 
-def report(db, *, tracked_questions=()):
+def report(db, *, tracked_questions=(), observations=None, progress=lambda *args: None):
     """One consistent snapshot, also inside an existing read-only transaction."""
     db.execute("SAVEPOINT institutional_history")
     try:
-        return _report(db, frozenset(tracked_questions))
+        return _report(db, frozenset(tracked_questions), observations, progress)
     except BaseException:
         # PostgreSQL aborts the transaction on a statement/cursor error.
         # Recover the report's own savepoint before releasing it.

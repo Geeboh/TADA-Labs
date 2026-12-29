@@ -231,8 +231,30 @@ def apply_result(db, job, values, reason, children, report=None, *, failed=False
 
 @resilience.transaction
 def progress(db, changes, hold, *, sample=None):
+    # Every transition already went to the event stream. Persist only the
+    # last progress value for each attempt in this flush, preserving order
+    # across retries and avoiding repeated writes against projector locks.
+    latest={(identity,stamp):step for step,identity,stamp in changes}
     with db:
-        db.executemany("UPDATE research_jobs SET step=? WHERE id=? AND state='running' AND stamp=?",changes)
+        if latest and getattr(db,"concurrent",False):
+            # Match the projector's lock order even across chunk boundaries.
+            # UPDATE ... FROM alone leaves the row order up to the query plan.
+            items=sorted(latest.items())
+            for start in range(0,len(items),64):
+                chunk=items[start:start+64]
+                values=",".join(["(?::text,?::bigint,?::bigint)"]*len(chunk))
+                db.execute("WITH changes(id,stamp,step) AS (VALUES "+values+
+                           """), locked AS (
+                           SELECT j.id,j.stamp,v.step FROM research_jobs j
+                           JOIN changes v ON j.id=v.id AND j.stamp=v.stamp
+                           WHERE j.state='running' AND j.step IS DISTINCT FROM v.step
+                           ORDER BY j.id COLLATE "C" FOR UPDATE OF j)
+                           UPDATE research_jobs AS j SET step=v.step FROM locked v
+                           WHERE j.id=v.id AND j.stamp=v.stamp AND j.state='running'""",
+                           [v for (identity,stamp),step in chunk for v in (identity,stamp,step)])
+        else:
+            db.executemany("UPDATE research_jobs SET step=? WHERE id=? AND state='running' AND stamp=?",
+                           [(step,identity,stamp) for (identity,stamp),step in latest.items()])
         db.execute("UPDATE research_state SET hold=? WHERE revision=? AND hold<>?",(hold,w.ROOT.name,hold))
         if sample is not None:
             db.execute("INSERT OR REPLACE INTO research_supervision VALUES(?,?)",
@@ -245,6 +267,34 @@ def display(row):
     a,b=job.pop("a"),job.pop("b")
     job.update(total=4,cost=int(job["state"]=="running"),values=[a,b] if a is not None else None)
     return job
+
+
+def _discovery_details(db, items):
+    """Batch only the preview's discovery lookups, even with a large ledger."""
+    jobs=[job for job in items if job["topic"]==discovery.TOPIC]
+    ids=list(dict.fromkeys(job["id"] for job in jobs))
+    leads, measurements={}, {}
+    # Respect SQLite's variable limit and avoid any unbounded IN clause on
+    # a recovered ledger with unexpectedly many active claims.
+    for i in range(0,len(ids),256):
+        chunk=ids[i:i+256]
+        placeholders=",".join("?" for _ in chunk)
+        for identity,motive,sources in db.execute(
+                "SELECT job,motive,sources FROM discovery_questions WHERE job IN ("+
+                placeholders+") ORDER BY rowid",chunk):
+            # Historical aliases can name one job. Select its first retained
+            # question consistently across both engines, without duplicating it.
+            if identity not in leads:
+                leads[identity]=(motive,json.loads(sources))
+        for identity,control,candidate in db.execute(
+                "SELECT job,control,candidate FROM discovery_measurements WHERE job IN ("+
+                placeholders+")",chunk):
+            measurements[identity]=[json.loads(control),json.loads(candidate)]
+    for job in jobs:
+        if job["id"] in leads:
+            job["motive"],job["sources"]=leads[job["id"]]
+        if job["id"] in measurements:
+            job["objectives"]=measurements[job["id"]]
 
 
 def summary(db, *, details=True, director_active=True):
@@ -339,15 +389,7 @@ def summary(db, *, details=True, director_active=True):
         job["blocking_reason"] = reason
     data["recent"]=items("state IN ('done','failed') ORDER BY finished DESC LIMIT 32")
     data["topics"]=items("kind='phase' AND depth=0 AND topic<>'DISCOVERY' ORDER BY rowid")
-    for job in data["active"]+data["upcoming"]+data["recent"]:
-        if job["topic"]==discovery.TOPIC:
-            lead=db.execute("SELECT motive,sources FROM discovery_questions WHERE job=?",(job["id"],)).fetchone()
-            if lead:
-                job["motive"]=lead["motive"]
-                job["sources"]=json.loads(lead["sources"])
-            measured=db.execute("SELECT control,candidate FROM discovery_measurements WHERE job=?",(job["id"],)).fetchone()
-            if measured:
-                job["objectives"]=[json.loads(v) for v in measured]
+    _discovery_details(db, data["active"]+data["upcoming"]+data["recent"])
     return data
 
 
