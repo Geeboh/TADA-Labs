@@ -173,6 +173,7 @@ class Progress:
         self.label, self.total = label, total
         self.started = self.last = time.monotonic()
         self.count = self.reused = self.payload_bytes = 0
+        self.last_count = 0
         self.emit()
 
     def advance(self, count=1, reused=0, payload_bytes=0):
@@ -184,12 +185,16 @@ class Progress:
 
     def emit(self):
         now = time.monotonic()
+        if self.count and self.count==self.last_count:
+            return
         rate = self.count / max(.001, now - self.started)
-        eta = f" · ~{max(0, self.total-self.count)/rate:.0f}s remaining" if rate else ""
+        rolling=(self.count-self.last_count)/max(.001,now-self.last)
+        eta = f" · ~{max(0, self.total-self.count)/rolling:.0f}s at recent rate" if rolling and self.count<self.total else ""
         volume = (f" · {self.payload_bytes/(1<<20):,.1f} MiB streamed"
                   if self.payload_bytes else "")
-        report(f"{self.label} {self.count:,}/{self.total:,} · {self.reused:,} unchanged proofs · {rate:.0f}/s{eta}{volume}")
+        report(f"{self.label} {self.count:,}/{self.total:,} · {self.reused:,} unchanged proofs · {rate:.0f}/s avg · {rolling:.0f}/s recent{eta}{volume}")
         self.last = now
+        self.last_count = self.count
 
 
 # Metadata is selected without transferring payloads. Built-in SHA-256

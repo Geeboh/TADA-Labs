@@ -15,3 +15,23 @@ Read README.md, CHARTER.md, docs/PROJECT-REGISTRY.md, the active project's chart
 - Prefer conservative, reversible operations; seek owner approval for destructive changes, production rollout, release scope expansion and authority exceptions.
 - No need to request repetitive approval for bounded routine implementation with passing checks and independent review; do not infer permission to cross protected boundaries.
 - Keep experiments separate from claims of production readiness.
+
+## Observability and feedback (ATHENA-META)
+
+- Treat observability as part of implementation, not a future enhancement. New
+  or substantially changed execution, lifecycle, persistence, publication,
+  recovery, scientific-analysis and transfer paths must identify meaningful
+  stages, work units, elapsed time, failures/retries, queue or blocking reasons,
+  and resource/throughput measurements where applicable. Instrument existing
+  paths when revisiting them; document any measurement gaps.
+- Use the shared bounded instrumentation and existing META supervisor. No
+  synchronous observer SQL/filesystem work in scheduler/worker producers; keep
+  detailed samples separate from core counters and report dropped data.
+- Diagnose before tuning. Compare like workloads, bound and reverse adaptive
+  changes, prioritise verified useful throughput, and distinguish observed
+  pressure from proven causes. Never use telemetry as an evidence proof,
+  approval, progress-watchdog heartbeat, or permission to weaken safeguards.
+- Verify measurement overhead, failure isolation, privacy, retention, exact
+  result parity and recovery in regression tests. No raw payload, credentials,
+  query text or private host paths in exports. Shared/global database settings
+  require separate operational qualification.

@@ -122,6 +122,16 @@ class PostgreSQLTuning(unittest.TestCase):
         self.assertEqual(result[INDEXES[1][0]],{"idx_blks_read":0,"idx_blks_hit":1})
         self.assertNotIn("private",json.dumps(result))
 
+    def test_checkpoint_counters_supported_on_pg16_and_newer(self):
+        raw=Mock()
+        raw.execute.return_value.fetchone.return_value=(1,2,3,4,5,6)
+        for version,view in ((160000,"pg_stat_bgwriter"),(170000,"pg_stat_checkpointer")):
+            raw.info.server_version=version
+            result=pg_tuning._checkpoints(raw)
+            self.assertEqual(result["num_timed"],1)
+            self.assertEqual(result["buffers_written"],5)
+            self.assertIn(view,raw.execute.call_args.args[0])
+
     def test_optional_query_activity_and_bounded_recommendations(self):
         raw=Mock()
         extension=Mock()

@@ -128,3 +128,75 @@ The public reviewed edition counts accepted trial records, not discoveries.
 The separate preliminary structural studies edition contains bounded replayed
 examples, while the live library also shows local, not-yet-accepted structural
 findings. Interpret distinct objective and block-size comparisons separately.
+
+## Operations telemetry and adaptive offline maintenance
+
+Scientific execution and its surrounding infrastructure must be observable.
+The process-local stage timings now use a separate bounded buffer so high
+frequency projection stages cannot evict core completion and transaction
+observations. Department timings include connection, admission, status,
+independent review/receipt, study collection, historical learning, relationship
+extraction, approved deep dives and engineering operations. Observer-only
+subprocesses retain their existing stage reporting. Instrumentation is not
+exhaustive function-level tracing; missing observations and dropped stage
+samples are explicit.
+
+The same META diagnostic approach runs during exclusive native Parquet
+preparation, activation, reclamation and restore, even with the dashboard
+stopped. A background observer samples bounded, schema-scoped PostgreSQL
+waits, table counters, database/WAL/checkpoint counters and local host pressure. It
+does not acquire a competing authority lock or write SQL; it cannot change
+the evidence, approval decisions or server settings. At most 24 local
+sanitised samples are retained in `meta-operation.json`. The latest
+samples and accumulated stage timings are available under **System health →
+Offline operations** and in `athena diagnose --seconds 0` under
+`operations`. No sample or failed telemetry read can qualify a migration
+or persuade the installer watchdog that evidence is advancing.
+
+Doctor displays recent interval rates separately from the cumulative average;
+ETA uses the latest interval and is not a completion promise. Offline
+stages separate metadata, source COPY, validation, deduplication lookup,
+compression, durable file/directory sync, exact readback, registry COPY,
+transaction commit, activation/restore and relation rewrite. Rates count
+committed preparation batches; activation/restore counts scanned rows within
+the still-uncommitted transaction, not durable replacements. Samples contain
+numeric observations and fixed labels only.
+
+Preparation and qualification select a bounded indexed source window before
+joining mutation and archive registries; keyed lateral lookups avoid repeatedly
+materialising a growing registry. Native evidence COPY uses binary transport
+without altering text bytes or the validation contract. Deduplicated evidence
+is read in segment order within each bounded batch; offline readers reuse one
+bounded DuckDB connection, while live sessions retain the previous cache
+and connection policy. When an already-validated receipt shares an archived body, its exact canonical object bytes are compared directly instead of reconstructing the same receipt again. Restore and activation still reconstruct and verify exact logical bytes. No source evidence is removed during preparation.
+
+Batch tuning compares full row- or byte-capped batches with similar bytes per row, tests smaller
+batches after repeated slow intervals, reverts when they do not improve
+throughput, and probes larger batches after recovery. Memory pressure takes
+precedence. The range is 64–512 rows (or the smaller fixture limit); the
+2–16 MiB adaptive ordinary logical-byte window (16 MiB hard cap), single-object safety limits, exact
+verification, fsync/readback, authenticated registry, transaction boundaries,
+backup confirmation, and source retention remain unchanged. Telemetry
+cannot change PostgreSQL global settings. This is a local bounded controller,
+not a claim that the observed host's storage bottlenecks have all been proven
+or that every operation has been instrumented.
+
+### Receipt-path qualification (December 2026)
+
+A disposable PostgreSQL 16.2 fixture with 1,034,520 source/acknowledgement
+rows, about 931,000 prepared references and mixed version stamps returned
+exactly identical 512-row metadata pages at the start, middle, 90% and tail.
+The old and new plans both used bounded index reads on this fixture (roughly
+6–14 ms server execution per page); this does not establish that the old
+query caused the live slowdown. The new query makes the source-page boundary
+explicit regardless of registry growth.
+
+A separate on-disk 20,000-receipt fixture with 1,024 shared synthetic payloads
+(24 KiB each, 473.1 MiB logical input) retained all receipts and returned
+20,000 reusable proofs. A paired run against PR #78 took 8.17 s for the old
+converter and 6.56 s for the revised converter (2,449 vs 3,050 receipts/s,
+approximately 24.5% better throughput). Stage timings identified canonical
+validation as the largest remaining CPU-side cost; repeated deduplicated
+reconstruction was eliminated without changing validation. Actual disk,
+receipt sizes, reuse patterns and pressure differ on the research host,
+and reclamation, restore and full audits require additional time.

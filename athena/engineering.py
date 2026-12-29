@@ -12,6 +12,7 @@ import sys
 import time
 import traceback
 
+from . import instrument
 from . import engineering_diagnosis as diagnosis, engineering_history as history
 from . import engineering_lab as lab, engineering_release as release
 from . import intelligence, maintenance, updates, workspace as w
@@ -180,6 +181,7 @@ class Department:
                             (r["id"],now,stage,json.dumps(r,allow_nan=False)))
         self.display(detail,stage)
 
+    @instrument.measured("Engineering investigation")
     def investigate(self,item):
         r = self.current = dict(id=secrets.token_hex(8),base=self.version,key=item["key"],
             lab=item["lab"],kind=item["kind"],level=item["level"],attempt=item["attempts"]+1,
@@ -257,6 +259,7 @@ class Department:
             return self.publish(r)
         self.mark(r,"deferred","All finalists failed regression tests or source review.",strategy_failed=True)
 
+    @instrument.measured("Engineering publication")
     def publish(self,r):
         if not self.live():
             return
