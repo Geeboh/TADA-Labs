@@ -271,15 +271,15 @@ class NativeDoctor(unittest.TestCase):
         self.assertGreater(compacted["compacted"],0)
         self.assertTrue(compacted["cold_payloads"])
         with closing(ledger.connect(self.base)) as db:
-            self.assertEqual(original,[tuple(row) for row in db.execute("SELECT id,result FROM trials WHERE state='done' ORDER BY id")])
-            self.assertEqual(receipts,[tuple(row) for row in db.execute("SELECT key,record FROM receipt_objects ORDER BY key")])
+            self.assertEqual(dict(original),dict(db.execute("SELECT id,result FROM trials WHERE state='done'")))
+            self.assertEqual(dict(receipts),dict(db.execute("SELECT key,record FROM receipt_objects")))
             self.assertEqual(db.execute("SELECT count(*) FROM trials WHERE state='done' AND json_valid(result)").fetchone()[0],24)
             self.assertEqual(db.execute("SELECT length(result) FROM trials WHERE id=?",(original[0][0],)).fetchone()[0],len(original[0][1]))
         self.assertEqual(self.verify(full=True),(24,24,0))
         snapshot=operational_storage.checkpoint(self.base)
         with closing(__import__("sqlite3").connect(snapshot)) as db:
-            self.assertEqual(original,db.execute("SELECT id,result FROM trials WHERE state='done' ORDER BY id").fetchall())
-            self.assertEqual(receipts,db.execute("SELECT key,record FROM receipt_objects ORDER BY key").fetchall())
+            self.assertEqual(dict(original),dict(db.execute("SELECT id,result FROM trials WHERE state='done'")))
+            self.assertEqual(dict(receipts),dict(db.execute("SELECT key,record FROM receipt_objects")))
         # A live release can continue adding hot records; offline restoration
         # must not require those rows to be archived before returning to hot.
         with closing(ledger.connect(self.base)) as db,db:
@@ -294,7 +294,7 @@ class NativeDoctor(unittest.TestCase):
         self.assertEqual(restored["restored"],compacted["compacted"])
         self.assertFalse(restored["cold_payloads"])
         with closing(ledger.connect(self.base)) as db:
-            self.assertEqual(original,[tuple(row) for row in db.execute("SELECT id,result FROM trials WHERE state='done' ORDER BY id")])
+            self.assertEqual(dict(original),dict(db.execute("SELECT id,result FROM trials WHERE state='done'")))
 
 
     def test_parquet_cancel_resume_corruption_and_backup_gate(self):
