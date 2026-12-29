@@ -122,3 +122,6 @@ is installed or selected by this change. PostgreSQL cluster-wide tuning
 also requires a separate measured host qualification.
 
 Release qualification also uses [corpus-scale evidence verification](ATHENA-DOCTOR-VERIFICATION.md).
+
+For the next role-specific storage phase, see
+[Role-specific storage and corpus-scaling qualification](ATHENA-ROLE-SPECIFIC-STORAGE.md).

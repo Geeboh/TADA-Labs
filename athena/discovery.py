@@ -3,6 +3,7 @@
 Each hypothesis compares two complete independently framed representations on
 a declared synthetic workload. No generated Python or external inputs execute.
 """
+from functools import lru_cache
 import hashlib
 import json
 import math
@@ -48,11 +49,12 @@ def normalize(ops):
     return tuple(out)
 
 
-def semantic(spec):
-    """Exact full-byte map for pointwise segments; retain other operations."""
+@lru_cache(maxsize=4096)
+def _semantic_tokens(ops):
+    """Pure pointwise-map compilation; bounded and independent of block size."""
     tokens=[]
     mapping=bytes(range(256))
-    for op in list(spec[1])+[None]:
+    for op in (*ops,None):
         if op in ("nibble","zigzag"):
             mapping=transform(mapping,op)
             continue
@@ -61,7 +63,13 @@ def semantic(spec):
         mapping=bytes(range(256))
         if op:
             tokens.append(op)
-    return [spec[0],len(spec[1]),tokens]
+    return tuple(tokens)
+
+
+def semantic(spec):
+    """Exact full-byte map for pointwise segments; retain other operations."""
+    # Never expose the cached tuple as mutable shared state.
+    return [spec[0],len(spec[1]),list(_semantic_tokens(tuple(spec[1])))]
 
 
 def validate(p):
@@ -179,13 +187,24 @@ def decode(packet,size):
     return payload
 
 
+def frame_directory(size,block,packets):
+    """Identical wire-format offsets, constructed in linear rather than quadratic work."""
+    directory=bytearray(4+4*len(packets))
+    struct.pack_into(">HH",directory,0,size,block)
+    offset=0
+    for i,packet in enumerate(packets):
+        struct.pack_into(">I",directory,4+4*i,offset)
+        offset+=len(packet)
+    return bytes(directory)
+
+
 def measure(p,arm):
     source=fixture(p)
     block,ops=p["a" if arm=="A" else "b"]
     packets=[frame(source[i:i+block],ops) for i in range(0,len(source),block)]
     # Offset directory charged in all three objectives; fixed size and block size
     # stored as two 16-bit fields. Each frame is independently decodable.
-    directory=struct.pack(">HH",len(source),block)+b"".join(struct.pack(">I",sum(map(len,packets[:i]))) for i in range(len(packets)))
+    directory=frame_directory(len(source),block,packets)
     container=directory+b"".join(packets)
     # Separate reader derives frame offsets only from the serialized directory.
     size,span=struct.unpack_from(">HH",container)

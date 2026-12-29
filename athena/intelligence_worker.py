@@ -9,6 +9,7 @@ import time
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
     os.nice(10)
+    os.umask(0o077)
     resource.setrlimit(resource.RLIMIT_AS, (512 << 20, 512 << 20))
     from athena.intelligence import analyze
     started = previous = time.monotonic()

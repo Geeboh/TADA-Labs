@@ -106,9 +106,11 @@ def analyze(base, previous, *, progress=lambda *args: None):
     progress("read snapshot")
     with closing(readonly(base)) as db:
         epoch = experiment.epoch(db)
-        observations = []
+        observations, analytics_metrics = [], {}
         history = institution.report(db, tracked_questions=tracked_questions,
-                                     observations=observations, progress=progress)
+                                     observations=observations, progress=progress,
+                                     analytics_base=base if hasattr(db,"stream") else None,
+                                     analytics_metrics=analytics_metrics)
         progress("direction transitions")
         generation = db.execute("SELECT coalesce(max(generation),0) FROM extraction_methods").fetchone()[0]
         transitions = directions(history, previous.get("tracked", {}), now, generation)
@@ -141,7 +143,7 @@ def analyze(base, previous, *, progress=lambda *args: None):
         productivity=phase_knowledge.scorecard(history,institutional.get("evidence",[]),methods=institutional.get("methods"),observation_time=now)
         return dict(format=1, generated=now, history=history, meta=study, tracked=transitions,
                     experiment=comparison, decisions=moves[:24], admissions=admissions, epoch=epoch, reopen=reopen,
-                    institutional=institutional,productivity=productivity)
+                    institutional=institutional,productivity=productivity,analytics=analytics_metrics)
 
 
 def _health(db, base):
@@ -259,7 +261,7 @@ def dashboard(base):
     health["metaStatus"] = (health["state"] if health["state"] != "Running" else
                             "Awaiting heartbeat" if stale else sample.get("status", "Starting"))
     return dict(generated=saved.get("generated"),history=saved.get("history",{}),meta=saved.get("meta",{}),
-                analysis_stages_ms=saved.get("analysis_stages_ms",{}),
+                analysis_stages_ms=saved.get("analysis_stages_ms",{}), analytics=saved.get("analytics",{}),
                 experiment=saved.get("experiment",{}),institutional=saved.get("institutional",{}).get("inventory",{}),
                 productivity=saved.get("productivity",{}),learning=knowledge_learning.dashboard(base),health=health,telemetry=data,engineering=engineering.dashboard(base),
                 qualification=qualification_study.dashboard(base),research_department=research_department.dashboard(base,saved.get("institutional",{}).get("pins")))
@@ -301,7 +303,7 @@ def _run(base, tree, revision, stop=None):
     # Drain both pipes without making a managed update wait for a corpus pass.
     with subprocess.Popen([sys.executable,"-I","-B","-S",str(WORKER),str(base.absolute())],
             stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,
-            env={"LC_ALL":"C.UTF-8"},cwd=tree or base) as process:
+            env={"LC_ALL":"C.UTF-8","MALLOC_ARENA_MAX":"2"},cwd=tree or base) as process:
         message = json.dumps(payload).encode()
         try:
             while True:
