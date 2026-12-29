@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 
+from . import instrument
 from . import resilience
 from . import extractors, research, science, workspace
 
@@ -115,6 +116,7 @@ def high_water(db):
 
 
 @resilience.transaction
+@instrument.measured("Relationship extraction scan")
 def scan(db, batch=BATCH):
     """Scan the oldest pending range once for all detectors sharing that position.
 

@@ -303,12 +303,12 @@ class NativeDoctor(unittest.TestCase):
         self.seed(12)
         original=cold._write_segment
         calls=0
-        def interrupted(reader,objects):
+        def interrupted(reader,objects,operation=None):
             nonlocal calls
             calls+=1
             if calls==2:
                 raise KeyboardInterrupt()
-            return original(reader,objects)
+            return original(reader,objects,operation)
         with patch.object(cold,"BATCH",4),patch.object(cold,"_write_segment",interrupted):
             with self.assertRaises(KeyboardInterrupt):
                 cold.prepare(self.base)
@@ -378,3 +378,38 @@ class NativeDoctor(unittest.TestCase):
             self.assertTrue(db.raw.execute("SELECT record FROM receipt_objects WHERE key=%s",(key,)).fetchone()[0].startswith(cold.PREFIX))
             native_receipts.store(db,[(key,checksum,payload)])
             self.assertEqual(native_receipts.load(db,[key]),{key:(checksum,payload.decode())})
+
+    def test_receipt_keyset_windows_and_exclusive_observer(self):
+        from athena import cold_storage as cold, operation_telemetry as ot
+        from unittest.mock import patch
+        self.seed(40)
+        # Mixed receipts, some deliberately share an identical result body.
+        with closing(ledger.connect(self.base)) as db, db:
+            rows=[]
+            for i in range(100):
+                body={"job":{"id":f"dedup-{i}","attempts":0},"engine":"fixture","runtime":"fixture",
+                      "result":{"values":[i%7]*900}}
+                key=result_journal.task_key("trial",body["job"])
+                checksum=result_journal.digest(result_journal.encode([1,key,body]))
+                raw=result_journal.encode(dict(version=1,key=key,body=body,sha256=checksum)).decode("ascii")
+                rows.append((key,checksum,raw))
+            db.executemany("INSERT INTO receipt_objects(key,sha256,record) VALUES(?,?,?)",rows)
+            db.executemany("INSERT INTO projected_receipts(key,sha256) VALUES(?,?)",[r[:2] for r in rows])
+        with patch.object(cold,"BATCH",8):
+            # Reader honours the same archive bound for this fixture.
+            self.assertEqual(cold.prepare(self.base)["receipts"],140)
+            self.assertEqual(cold.prepare(self.base)["receipts"],0)
+            self.assertEqual(self.verify()[:2],(40,140))
+            with cold.exclusive(self.base) as owner:
+                op=ot.Operation(self.base,owner,"prepare")
+                sample=op.snapshot()
+                op.capture(sample)
+                self.assertIn("database",sample)
+                self.assertIn("refs",sample["tables"])
+                self.assertNotIn(self.dsn,json.dumps(ot.public(sample)))
+            self.assertEqual(cold.reclaim(self.base,backup_confirmed=True)["cold_payloads"],True)
+            self.assertEqual(self.verify()[:2],(40,140))
+            cold.reclaim(self.base,backup_confirmed=True,restore=True)
+            with closing(ledger.connect(self.base)) as db:
+                got=dict(db.execute("SELECT key,record FROM receipt_objects"))
+                self.assertEqual({k:got[k] for k,_,_ in rows},{k:raw for k,_,raw in rows})

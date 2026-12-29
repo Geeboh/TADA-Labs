@@ -6,6 +6,7 @@ import sqlite3
 import time
 from typing import NamedTuple
 
+from . import instrument
 from . import execution
 from . import research as r, interests, documentation, funding, trends, reflection, improvement, frontier, pages
 from .science import LABS
@@ -50,6 +51,7 @@ CREATE TABLE IF NOT EXISTS receipt_objects (key TEXT PRIMARY KEY NOT NULL, sha25
 """
 
 
+@instrument.measured("Ledger connection")
 def connect(base, *, backend=None, dsn=None, schema=None, read_only=False, timeout=15, statement_timeout=None):
     """Select the persisted authority unless an isolated fixture requests a backend."""
     from . import backend as authority
@@ -246,6 +248,7 @@ class Reservation(NamedTuple):
 
 
 @resilience.transaction
+@instrument.measured("Trial admission")
 def claim(db, allowed, plan=None, *, report_wait=False):
     """Least recently served first. Reserve space for the next heavy trial as others drain."""
     with db:
@@ -457,6 +460,7 @@ def records(db, identity=None, *, shortlist=None, reviewed_only=False):
         yield record
 
 
+@instrument.measured("Ledger status snapshot")
 def status(db, base):
     cfg = settings(db)
     from . import backend

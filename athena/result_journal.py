@@ -435,6 +435,7 @@ def _stage(journal,kind,job,engine,result):
     return Prepared(path,expected,validation,time.monotonic(),learning=learning)
 
 
+@instrument.measured("Independent trial verification and receipt")
 def perform_review(journal,base,job,engine):
     from . import trial_review
     result=trial_review.perform(base,job)

@@ -129,6 +129,7 @@ class Research(ExitStack):
             self.display_steps[job["id"],job["stamp"]]=step
             flow_events.emit(self.base,"step",job,step=step)
 
+    @instrument.measured("Study result collection")
     def flush(self, db, running):
         if not self.session:
             return
@@ -372,6 +373,7 @@ class Research(ExitStack):
         self.maybe_refill(slots,pins,timing_waiting and self.throughput.timing_due(
             self.admitted,self.WAVE,bool(self.reservoir_queued)))
 
+    @instrument.measured("Historical learning scheduler")
     def learn_history(self, learning_budget=16):
         from . import ledger
         with closing(ledger.connect(self.base,timeout=.15)) as db:

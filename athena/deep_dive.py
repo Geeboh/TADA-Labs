@@ -19,6 +19,7 @@ import sys
 import tempfile
 import time
 
+from . import instrument
 from . import decision_centre as dc, maintenance, qualification_study, workspace as w
 
 DEFAULT_MODELS = ("openai-codex/gpt-6-luna", "openai-codex/gpt-6-astra")
@@ -500,6 +501,7 @@ def _guarded_run(argv,cwd,seconds,prompt,lock):
     return result.stdout.decode("utf-8").strip()
 
 
+@instrument.measured("Approved deep dive")
 def conduct(base,approval,session,lock):
     settings=limits(approval["settings"])
     scope=approval["scope"]

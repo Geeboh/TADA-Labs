@@ -129,7 +129,7 @@ def _waits(db):
           JOIN pg_catalog.pg_locks l ON a.pid=l.pid AND a.datid=l.database
           CROSS JOIN scope s
          WHERE a.datname=current_database() AND a.pid<>pg_backend_pid()
-           AND l.locktype='advisory' AND l.granted AND l.objsubid=1 AND l.mode='ShareLock'
+           AND l.locktype='advisory' AND l.granted AND l.objsubid=1 AND l.mode IN ('ShareLock','ExclusiveLock')
            AND l.classid::bigint=((s.key >> 32) & 4294967295)
            AND l.objid::bigint=(s.key & 4294967295)
          GROUP BY 1,2 ORDER BY 1,2 LIMIT 64""", (db.schema,))
@@ -309,6 +309,7 @@ def series(base, seconds=30):
                         **_metrics({"age_seconds":max(0,time.time()-saved["generated"])},("age_seconds",))}
     if base:
         with suppress(Exception):
-            from . import adaptive
+            from . import adaptive, operation_telemetry
             result["recent"] = adaptive.history(base)
+            result["operations"] = operation_telemetry.history(base)
     return result

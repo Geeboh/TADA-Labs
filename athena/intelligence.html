@@ -498,7 +498,7 @@ function runtimeView(root){
       table("Repair priorities",["Score","Lab","Symptom","Episodes","Returns","Occurrences","Open","Latest","Next step"],
         (health.repairs||[]).map(r=>[num(r.score),r.lab,r.kind,num(r.episodes),num(r.returns),num(r.occurrences),num(r.open),stamp(r.latest),r.action]),[2,8])),
     pair(panel("Bottlenecks",note("95th percentile elapsed time per operation in the latest sample."),bars([...depts].sort((a,b)=>b.p95-a.p95).map(d=>[d.name,d.p95]),null,v=>val(v," ms"))),
-      panel("Monitoring cost",metrics([["Samples in chart history",num(samples.length)],["Dropped in interval",num(last.dropped)],["Monitor CPU / interval",val(last.overhead," ms")],["History scan",val(scan.ms," ms")],["History scan CPU",val(scan.cpuMs," ms")],["Snapshot size",val(frac(scan.bytes,1024)," KiB")],["Historical packet path",analyticsMode],["Reused summaries",num(analytics.hits)],["Revalidated packets",num(analytics.misses)],["Source payload transferred",val(frac(analytics.payload_bytes,1048576)," MiB")]]),
+      panel("Monitoring cost",metrics([["Samples in chart history",num(samples.length)],["Dropped in interval",num(last.dropped)],["Dropped stage observations",num(last.stage_dropped)],["Monitor CPU / interval",val(last.overhead," ms")],["History scan",val(scan.ms," ms")],["History scan CPU",val(scan.cpuMs," ms")],["Snapshot size",val(frac(scan.bytes,1024)," KiB")],["Historical packet path",analyticsMode],["Reused summaries",num(analytics.hits)],["Revalidated packets",num(analytics.misses)],["Source payload transferred",val(frac(analytics.payload_bytes,1048576)," MiB")]]),
         note("Health telemetry stays local. Historical resource use before monitoring began, energy and monetary costs are unavailable."))),
     panel("Department timings",note("Calls and elapsed times cover only the latest sampling interval."),table("Department timings",["Operation","Calls","Errors","Mean","95th %"],depts.map(d=>[d.name,num(d.calls),num(d.errors),val(d.ms," ms"),val(d.p95," ms")]))),
     panel("Recovery",metrics([["Incidents",num(health.incidents)],["Open",num(health.open)],["Recovered",num(health.recovered)]]),
@@ -510,6 +510,10 @@ function runtimeView(root){
     panel("Daily activity",note("UTC totals from recorded samples only. The current day is partial."),
       table("Daily telemetry",["Day","Jobs","Transactions","Retries","Errors","Samples"],
         [...(telemetry.daily||[])].reverse().map(r=>[stamp(r.time).slice(0,10),num(r.jobs),num(r.transactions),num(r.retries),num(r.errors),num(r.samples)]))),
+    panel("Offline operations",note("Bounded local samples from storage maintenance; last observed stage, not current scheduler occupancy."),
+      table("Storage operation samples",["Time","Phase / stage","Rows/s recent","Rows/s phase avg","Row / MiB batch limit","Observed pressure","State"],
+        [...(telemetry.operations||[])].reverse().map(r=>[stamp(r.at),[r.phase,r.stage].filter(Boolean).join(" · "),val(r.rolling_rows_s,"/s"),val(r.average_rows_s,"/s"),[num(r.batch_limit),val(frac(r.batch_byte_limit,1048576)," MiB")].join(" / "),r.cause||"—",r.state||"—"])),
+      bars(Object.entries((telemetry.operations||[]).at(-1)?.stage_ms||{}),null,v=>val(v," ms"))),
     panel("Recent operations",table("Operations",["Time","Event","Detail"],(telemetry.events||[]).map(r=>[stamp(r.time),r.kind,r.detail]),[2])));
 }
 const onOff=b=>b==null?"—":b?"on":"off";

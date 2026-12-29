@@ -11,6 +11,7 @@ import math
 import sqlite3
 import time
 
+from . import instrument
 from . import discovery as d, discovery_frontier as frontier, ledger, maintenance, meta, research, resilience
 
 FILE = "knowledge-learning-v1.json"
@@ -403,6 +404,7 @@ def packet_cost(state, requested, telemetry, rows, seconds):
     strategy["last_path"]=actual
 
 
+@instrument.measured("Historical learning")
 def step(base, limit):
     start=time.monotonic()
     state=load(base)

@@ -21,7 +21,7 @@ import time
 
 from . import backend, doctor_verify as v, evidence_conversion as tracking
 from . import postgres_ledger as pg, resilience, result_journal as journal
-from . import storage_transition, workspace
+from . import storage_transition, workspace, operation_telemetry as telemetry
 
 PREFIX = "!ATHENA-PARQUET-v1:"
 FIELDS = ("question", "outcome", "finding", "boundary", "transfer", "decision", "input_sha256")
@@ -202,13 +202,14 @@ def reconstruct(fields,body):
 
 class Reader:
     """Lazily decode only referenced Parquet segments, never source SQL JSON."""
-    def __init__(self,base,db,*,create=False):
+    def __init__(self,base,db,*,create=False,offline=False):
         self.base,self.db=Path(base),db
         self.directory=root(base,db.authority_id,create=create)
         self.key=key_for(self.directory,create=create)
         self.validator=v.contract()
         self.connection=None
         self.inventory=None
+        self.offline=offline
 
     def close(self):
         if self.connection is not None:
@@ -247,8 +248,12 @@ class Reader:
         return len(self.inventory)
 
     def read(self,text):
-        global _CACHE_SIZE
         f=decode_pointer(self.key,self.db.authority_id,text)
+        return reconstruct(f,self._object(f))
+
+    def _object(self,f):
+        """Resolve already authenticated/internal fields; verify segment and object bytes."""
+        global _CACHE_SIZE
         file=f["file"]
         info=self.manifests().get(file)
         if info is None:
@@ -266,8 +271,11 @@ class Reader:
                 self.check_file(file,hash_file=True)
                 if not (0<info[2]<=MAX_BYTES+CHUNK_BYTES and 0<info[1]<=BATCH and info[0]>0):
                     raise ValueError("Oversized Parquet segment")
-                with closing(duck(self.base)) as conn:
-                    rows=conn.execute("SELECT digest,payload FROM read_parquet(?)",[str(path)]).fetchall()
+                if self.offline:
+                    rows=self.conn().execute("SELECT digest,payload FROM read_parquet(?)",[str(path)]).fetchall()
+                else:
+                    with closing(duck(self.base)) as conn:
+                        rows=conn.execute("SELECT digest,payload FROM read_parquet(?)",[str(path)]).fetchall()
                 values=dict(rows)
                 actual=sum(len(b) for b in values.values())
                 if len(rows)!=len(values) or len(values)!=info[1] or actual!=info[2]:
@@ -282,15 +290,17 @@ class Reader:
                 else:
                     obj=values.get(f["object"])
                     if obj is None: raise ValueError("Missing Parquet evidence object")
-                    return reconstruct(f,obj)
+                    return obj
             _CACHE.move_to_end(identity)
             obj=_CACHE[identity][0].get(f["object"])
             if obj is None:
                 raise ValueError("Missing Parquet evidence object")
-            return reconstruct(f,obj)
+            return obj
 
 
-def _write_segment(reader,objects):
+def _write_segment(reader,objects,operation=None):
+    mark=operation.mark if operation else lambda name: None
+    mark("compression")
     if not objects:
         raise ValueError("Empty Parquet segment")
     logical=sum(len(b) for b in objects.values())
@@ -305,11 +315,14 @@ def _write_segment(reader,objects):
         conn.execute("INSERT INTO packet_objects SELECT unnest(?),unnest(?)",
                      [list(objects),list(objects.values())])
         conn.execute("COPY packet_objects TO ? (FORMAT PARQUET, COMPRESSION ZSTD, ROW_GROUP_SIZE 2048)",[str(path)])
+        conn.execute("DROP TABLE packet_objects")
+        mark("file sync")
         os.chmod(path,0o600)
         with path.open("rb") as stream:
             file=__import__("hashlib").file_digest(stream,"sha256").hexdigest()
             size=os.fstat(stream.fileno()).st_size
             os.fsync(stream.fileno())
+        mark("readback")
         if dict(conn.execute("SELECT digest,payload FROM read_parquet(?)",[str(path)]).fetchall())!=objects:
             raise ValueError("Parquet segment readback differs")
         target=reader.directory/(file+".parquet")
@@ -322,6 +335,7 @@ def _write_segment(reader,objects):
         # Remove only the temporary hard link; immutable published segment
         # remains, with a single link, before publishing any registry row.
         path.unlink()
+        mark("directory sync")
         journal.sync_directory(reader.directory)
     return file,size,len(objects),logical
 
@@ -417,18 +431,24 @@ def _queries(db,kind):
     else:
         select="t.rowid,t.key,t.sha256,p.sha256,e.key"
         filter="true"
-    join=(" LEFT JOIN projected_receipts p ON p.key=t.key LEFT JOIN evidence_objects e ON e.key=t.key"
-          if kind=="receipts" else "")
-    join+=f" LEFT JOIN {versions} v ON v.kind='{kind}' AND v.identity=t.{idcol}"
-    join+=f" LEFT JOIN {target}.refs r ON r.kind='{kind}' AND r.identity=t.{idcol} AND r.stamp=coalesce(v.stamp::text,'pristine')"
-    filter+=" AND t.rowid>%s"
-    # Length only, not the original JSON/receipt. Compact pointer transport is
-    # bounded by the archive source limit and never fetches raw hot payloads.
+    # Bound the indexed source window *before* joining growing registries.
+    # OFFSET 0 preserves parameterised primary-key probes, rather than a
+    # repeated hash/merge scan of the entire archive on each page.
     pointer=(f"CASE WHEN substring(t.{column} from 1 for {len(PREFIX)})='{PREFIX}' THEN t.{column} END"
              if db.cold_payloads else "NULL::text")
-    sql=(f"SELECT {select},coalesce(v.stamp::text,'pristine'),octet_length(t.{column}),"+pointer+","
-         "r.metadata,r.pointer,r.raw_bytes,r.mac,pg_column_size(t."+column+") FROM "+table+" t"+join+
-         " WHERE "+filter+" ORDER BY t.rowid LIMIT %s")
+    source_select=select if kind=="trials" else "t.rowid,t.key,t.sha256"
+    source=(f"SELECT {source_select},octet_length(t.{column}) AS raw_size,"
+            f"{pointer} AS cold_pointer,pg_column_size(t.{column}) AS stored_size "
+            f"FROM {table} t WHERE {filter} AND t.rowid>%s ORDER BY t.rowid LIMIT %s")
+    join=(" LEFT JOIN LATERAL (SELECT sha256 FROM projected_receipts WHERE key=t.key OFFSET 0) p ON true"
+          " LEFT JOIN LATERAL (SELECT key FROM evidence_objects WHERE key=t.key OFFSET 0) e ON true"
+          if kind=="receipts" else "")
+    join+=f" LEFT JOIN LATERAL (SELECT stamp FROM {versions} WHERE kind='{kind}' AND identity=t.{idcol} OFFSET 0) v ON true"
+    join+=f""" LEFT JOIN LATERAL (SELECT metadata,pointer,raw_bytes,mac FROM {target}.refs
+        WHERE kind='{kind}' AND identity=t.{idcol} AND stamp=coalesce(v.stamp::text,'pristine') OFFSET 0) r ON true"""
+    sql=(f"WITH source_window AS MATERIALIZED ({source}) SELECT {select},coalesce(v.stamp::text,'pristine'),"
+         "t.raw_size,t.cold_pointer,r.metadata,r.pointer,r.raw_bytes,r.mac,t.stored_size "
+         "FROM source_window t"+join+" ORDER BY t.rowid")
     return sql
 
 
@@ -468,35 +488,44 @@ def _copy_payloads(db,kind,rows):
     # COPY streams server-side rows without small named-cursor FETCH round
     # trips. The metadata plan bounds both total bytes and single-row size.
     with db.raw.cursor() as cur:
-        with cur.copy(f"COPY (SELECT rowid,{column} FROM {table} WHERE rowid=ANY(%s) ORDER BY rowid) TO STDOUT",(ids,)) as cp:
+        with cur.copy(f"COPY (SELECT rowid,{column} FROM {table} WHERE rowid=ANY(%s) ORDER BY rowid) TO STDOUT (FORMAT BINARY)",(ids,)) as cp:
             cp.set_types(["int8","text"])
             for rowid,raw in cp.rows():
                 yield rowid,raw
 
 
-def prepare_locked(base,db):
+def prepare_locked(base,db,operation=None):
+    mark=operation.mark if operation else lambda name: None
     if not tracking.generation(db):
         tracking.install_tracking(db); _refresh(db)
     # Create private files before publishing a catalog which needs them.
-    with closing(Reader(base,db,create=not catalog(db))) as reader:
+    with closing(Reader(base,db,create=not catalog(db),offline=True)) as reader:
         install_catalog(db); _refresh(db)
         reader.check_inventory()
         counts={}
         target=aux(db.schema)
         for kind in SPECS:
             last=0; converted=0
+            controller=telemetry.Batch(BATCH,maximum_bytes=CHUNK_BYTES)
+            if operation: operation.begin("prepare "+kind)
             total=db.raw.execute("SELECT count(*) FROM "+SPECS[kind][0]+
                  (" WHERE state='done'" if kind=="trials" else "")).fetchone()[0]
             progress=v.Progress("Parquet preparation "+kind,total)
             # Scan metadata in rowid order; reuse already committed proofs and
             # emit progress even after an interrupted conversion.
             while True:
+                began=time.monotonic()
+                mark("metadata")
+                if operation:
+                    operation.batch_limit=controller.limit
+                    operation.batch_byte_limit=controller.byte_limit
                 with db.raw.transaction():
                     db.raw.execute("SET LOCAL synchronous_commit=on")
                     db.raw.execute("LOCK TABLE "+SPECS[kind][0]+" IN SHARE MODE")
-                    rows=db.raw.execute(_queries(db,kind),(last,BATCH)).fetchall()
+                    rows=db.raw.execute(_queries(db,kind),(last,controller.limit)).fetchall()
                     if not rows:
                         break
+                    mark("reference verification")
                     selected=[]; volume=0; advance=0
                     for row in rows:
                         ref=_ref(reader,kind,row)
@@ -510,18 +539,22 @@ def prepare_locked(base,db):
                         limit=MAX_BYTES if kind=="trials" else journal.MAX_RECORD
                         if type(n) is not int or not 0<n<=limit:
                             raise ValueError("Missing or oversized source evidence")
-                        if selected and volume+n>CHUNK_BYTES:
+                        if selected and volume+n>controller.byte_limit:
                             break
                         selected.append(row); volume+=n; last=row[0]
-                        if volume>=CHUNK_BYTES:
+                        if volume>=controller.byte_limit:
                             break
                     if advance:
                         progress.advance(count=advance,reused=advance)
                     if not selected:
+                        if operation: operation.batch(advance,0,controller.limit)
                         continue
                     by_id={row[0]:row for row in selected}
                     staged=[]; objects={}
+                    mark("source COPY")
+                    validation=0.0
                     for pos,raw in _copy_payloads(db,kind,selected):
+                        checked=time.monotonic()
                         row=by_id.pop(pos)
                         identity,fields,stamp,size,*_=_metadata(kind,row)
                         if not isinstance(raw,str) or len(raw.encode("utf8"))!=size:
@@ -529,36 +562,53 @@ def prepare_locked(base,db):
                         f,body=make_record(kind,identity,fields,raw)
                         objects.setdefault(f["object"],body)
                         staged.append((f,stamp))
+                        validation+=time.monotonic()-checked
                     if by_id:
                         raise ValueError("COPY omitted source evidence")
+                    mark("object lookup")
+                    if operation: operation.attribute("source COPY","validation",validation)
                     known={r[0]:(r[1],r[2]) for r in db.raw.execute(
-                        "SELECT digest,file,bytes FROM "+target+".objects WHERE digest=ANY(%s)",(list(objects),))}
+                        "SELECT o.digest,o.file,o.bytes FROM unnest(%s::text[]) AS k(digest) "
+                        "JOIN LATERAL (SELECT digest,file,bytes FROM "+target+".objects WHERE digest=k.digest OFFSET 0) o ON true",(list(objects),))}
                     missing={key:raw for key,raw in objects.items() if key not in known}
                     if missing:
-                        segment=_write_segment(reader,missing)
+                        segment=_write_segment(reader,missing,operation)
+                        mark("registry COPY")
                         db.raw.execute("INSERT INTO "+target+".segments VALUES(%s,%s,%s,%s)",segment)
                         with db.raw.cursor().copy("COPY "+target+".objects(digest,file,bytes) FROM STDIN") as cp:
                             for key,body in missing.items():
                                 cp.write_row((key,segment[0],len(body)))
                                 known[key]=(segment[0],len(body))
                         reader.inventory[segment[0]]=segment[1:]
+                    mark("deduplicated verification")
+                    staged.sort(key=lambda item: known[item[0]["object"]][0])
+                    references=[]
+                    for fields,stamp in staged:
+                        file,size=known[fields["object"]]
+                        if size!=len(objects[fields["object"]]):
+                            raise ValueError("Parquet deduplicated object length differs")
+                        fields["file"]=file
+                        fields["validator"]=reader.validator
+                        pointer=pointer_text(reader.key,db.authority_id,fields)
+                        if fields["object"] not in missing:
+                            # make_record already verified the original and exact
+                            # receipt factoring. Compare its canonical object
+                            # bytes to the authenticated archived object, rather
+                            # than decode and reconstruct the same raw receipt
+                            # again. Missing mappings still fail closed.
+                            if reader._object(decode_pointer(reader.key,db.authority_id,pointer))!=objects[fields["object"]]:
+                                raise ValueError("Parquet deduplicated object bytes differ")
+                        meta=v.packed(fields["meta"]).decode("ascii")
+                        args=(fields["kind"],fields["id"],stamp,meta,pointer,fields["bytes"])
+                        references.append((*args,mac(reader.key,db.authority_id,"ref",*args)))
+                    mark("registry COPY")
                     with db.raw.cursor().copy("COPY "+target+".refs(kind,identity,stamp,metadata,pointer,raw_bytes,mac) FROM STDIN") as cp:
-                        for fields,stamp in staged:
-                            file,size=known[fields["object"]]
-                            if size!=len(objects[fields["object"]]):
-                                raise ValueError("Parquet deduplicated object length differs")
-                            fields["file"]=file
-                            fields["validator"]=reader.validator
-                            pointer=pointer_text(reader.key,db.authority_id,fields)
-                            # Existing object mappings are not sufficient:
-                            # reconstruct the original bytes from the segment
-                            # before recording a reusable qualification.
-                            if fields["object"] not in missing:
-                                reader.read(pointer)
-                            meta=v.packed(fields["meta"]).decode("ascii")
-                            args=(fields["kind"],fields["id"],stamp,meta,pointer,fields["bytes"])
-                            cp.write_row((*args,mac(reader.key,db.authority_id,"ref",*args)))
+                        for args in references:
+                            cp.write_row(args)
                     converted+=len(staged)
+                    mark("commit")
+                if operation: operation.batch(len(staged)+advance,volume,controller.limit)
+                controller.observe(len(staged),volume,time.monotonic()-began,operation.pressure if operation else False)
                 progress.advance(count=len(staged),payload_bytes=volume)
             progress.emit()
             if progress.count!=total:
@@ -591,8 +641,8 @@ def exclusive(base,*,backup_confirmed=None):
 
 
 def prepare(base):
-    with exclusive(base) as db:
-        return prepare_locked(base,db)
+    with exclusive(base) as db, telemetry.observe(base,db,"prepare") as operation:
+        return prepare_locked(base,db,operation)
 
 
 def verify(base,db,*,full=False):
@@ -679,13 +729,14 @@ def _size(db):
 def reclaim(base,*,backup_confirmed=False,restore=False):
     # Installation and the whole authority must be exclusively owned during
     # both pointer activation and physical relation rewrites.
-    with workspace.exclusive(base,"installation"),exclusive(base,backup_confirmed=backup_confirmed) as db:
+    with workspace.exclusive(base,"installation"),exclusive(base,backup_confirmed=backup_confirmed) as db, telemetry.observe(base,db,"reclaim") as operation:
         if restore and not db.cold_payloads:
             return dict(restored=0,source_retained=True)
         if not restore:
-            prepare_locked(base,db)
+            prepare_locked(base,db,operation)
+        operation.begin("reclaim")
         before=_size(db); moved=0
-        with closing(Reader(base,db)) as reader:
+        with closing(Reader(base,db,offline=True)) as reader:
             reader.check_inventory(full=True)
             with db.raw.transaction():
                 db.raw.execute("SET LOCAL synchronous_commit=on")
@@ -697,11 +748,18 @@ def reclaim(base,*,backup_confirmed=False,restore=False):
                     total=db.raw.execute("SELECT count(*) FROM "+table+
                         (" WHERE state='done'" if kind=="trials" else "")).fetchone()[0]
                     progress=v.Progress("Parquet "+("restore " if restore else "activation ")+kind,total)
+                    operation.begin(("restore " if restore else "activate ")+kind)
+                    controller=telemetry.Batch(BATCH,maximum_bytes=CHUNK_BYTES)
                     while True:
-                        rows=db.raw.execute(_queries(db,kind),(last,BATCH)).fetchall()
+                        began=time.monotonic()
+                        operation.mark("metadata")
+                        operation.batch_limit=controller.limit
+                        operation.batch_byte_limit=controller.byte_limit
+                        rows=db.raw.execute(_queries(db,kind),(last,controller.limit)).fetchall()
                         if not rows:
                             break
                         last=rows[-1][0]
+                        operation.mark("restore" if restore else "reference verification")
                         staged=[]; staged_bytes=0
                         def flush():
                             nonlocal count,staged_bytes
@@ -711,6 +769,7 @@ def reclaim(base,*,backup_confirmed=False,restore=False):
                                 for item in staged: cp.write_row(item)
                             count+=len(staged)
                             staged.clear(); staged_bytes=0
+                        references=[]
                         for row in rows:
                             if restore and row[7] is None:
                                 continue
@@ -718,12 +777,15 @@ def reclaim(base,*,backup_confirmed=False,restore=False):
                             if ref is None:
                                 raise ValueError("Missing qualified Parquet reference")
                             f=decode_pointer(reader.key,db.authority_id,ref)
+                            references.append((f["file"],row,ref,f))
+                        references.sort(key=lambda item:item[0])
+                        for _,row,ref,f in references:
                             if restore:
                                 if row[7] is not None:
                                     # Reverse transfer uses the same bounded
                                     # batches, not one COPY handshake per row.
                                     raw=reader.read(ref)
-                                    if staged and staged_bytes+f["bytes"]>CHUNK_BYTES:
+                                    if staged and staged_bytes+f["bytes"]>controller.byte_limit:
                                         flush()
                                     staged.append((kind,f["id"],raw))
                                     staged_bytes+=f["bytes"]
@@ -732,11 +794,14 @@ def reclaim(base,*,backup_confirmed=False,restore=False):
                                 make_record(kind,f["id"],f["meta"],raw)
                                 staged.append((kind,f["id"],ref))
                         flush()
+                        operation.batch(len(rows),0,controller.limit)
+                        controller.observe(len(rows),0,time.monotonic()-began,operation.pressure)
                         progress.advance(count=len(rows))
                     progress.emit()
                     if progress.count!=total:
                         raise ValueError("Compaction inventory differs")
                     if count:
+                        operation.mark("activation")
                         with storage_only(db,table):
                             changed=db.raw.execute(f"UPDATE {table} t SET {column}=p.payload FROM athena_compaction p "
                                 f"WHERE p.kind=%s AND t.{idcol}=p.identity",(kind,)).rowcount
@@ -745,11 +810,13 @@ def reclaim(base,*,backup_confirmed=False,restore=False):
                     moved+=count
                 if moved or restore:
                     _manifest(db,pg.contract_hash() if restore else pg.cold_contract_hash())
+            operation.mark("commit")
             _refresh(db)
         # VACUUM FULL requires disk workspace and an exclusive table lock. The
         # logical activation is already durable; failure here is safely retryable.
         if not restore:
             for table,_,_ in SPECS.values():
+                operation.mark("relation rewrite")
                 v.report("Reclaiming PostgreSQL relation "+table)
                 db.raw.execute("VACUUM (FULL, ANALYZE) "+pg.quote(table))
         registry_bytes=db.raw.execute("""SELECT coalesce(sum(pg_total_relation_size(c.oid)),0)

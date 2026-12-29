@@ -113,7 +113,15 @@ def _table_io(raw):
 
 def _checkpoints(raw):
     fields=("num_timed","num_requested","write_time","sync_time","buffers_written")
-    row=raw.execute("SELECT "+",".join(fields)+",extract(epoch FROM stats_reset)::float8 FROM pg_catalog.pg_stat_checkpointer").fetchone()
+    version=getattr(getattr(raw,"info",None),"server_version",None)
+    if type(version) is int and version<170000:
+        # PostgreSQL 16 exposes checkpoint counters on pg_stat_bgwriter.
+        columns="checkpoints_timed,checkpoints_req,checkpoint_write_time,checkpoint_sync_time,buffers_checkpoint"
+        view="pg_stat_bgwriter"
+    else:
+        columns=",".join(fields)
+        view="pg_stat_checkpointer"
+    row=raw.execute("SELECT "+columns+",extract(epoch FROM stats_reset)::float8 FROM pg_catalog."+view).fetchone()
     return _safe_numbers(row or (),fields+("reset_epoch",))
 
 

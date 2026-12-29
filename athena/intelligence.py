@@ -239,7 +239,7 @@ def _store(base, sample, departments, events, scan):
 
 
 def dashboard(base):
-    from . import engineering, qualification_study, research_department, knowledge_learning
+    from . import engineering, qualification_study, research_department, knowledge_learning, operation_telemetry
     saved = _load(base)
     with closing(readonly(base)) as db:
         health = _health(db,base)
@@ -256,6 +256,7 @@ def dashboard(base):
             data["scans"] = [dict(r) for r in db.execute("SELECT * FROM scans ORDER BY rowid DESC LIMIT 60")][::-1]
     except (OSError, sqlite3.Error, ValueError, KeyError):
         pass
+    data["operations"] = operation_telemetry.history(base)
     sample = data["samples"][-1] if data["samples"] else {}
     stale = time.time()-sample.get("time",0) > 3*data["period"]+10
     health["metaStatus"] = (health["state"] if health["state"] != "Running" else
@@ -494,9 +495,11 @@ class Observer:
         with ThreadPoolExecutor(1,thread_name_prefix="meta-study") as pool:
             while not self.stop.wait(.5):
                 try:
-                    if self.mode != "running" or shutil.disk_usage(self.base).free < 512*MIB:
+                    if shutil.disk_usage(self.base).free < 512*MIB:
                         self.plan = None
                         continue
+                    if self.mode != "running":
+                        self.plan = None
                     scan = None
                     if task and task.done():
                         scan = self.accept(task)
@@ -509,7 +512,7 @@ class Observer:
                             self.recovered["META telemetry"] = time.time()
                         except Exception as exc:
                             self.fault("META telemetry",exc)
-                    if task is None and now >= self.next:
+                    if self.mode == "running" and task is None and now >= self.next:
                         tree, pin = self.prepared or (None,None)
                         if pin:
                             self.status = "Testing research directions"
