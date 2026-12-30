@@ -47,3 +47,11 @@ ATHENA coordinates concurrent, recoverable research within each approved charter
 ## STD-MFE-01 — Adaptive Memory-First Execution
 
 The owner-approved [STD-MFE-01](docs/STD-MFE-01.md) applies to all projects, including retrospective assessment. Optimise useful verified work across available resources; preserve durable evidence, resource headroom, independence and frozen release scopes. Under STD-KTR-01, supported findings may inform receiving projects, but each project retains its qualification and admission authority.
+
+## STD-POC-01 — Profile, Optimise, Confirm
+
+The owner-approved [STD-POC-01](docs/STD-POC-01.md) is the standing performance
+improvement cycle for all projects under ATHENA-META. Iteratively profile,
+remove demonstrable costs, independently qualify and reprofile; retain
+negative results and disclose measurement gaps. Preserve all existing
+evidence, resource, governance and release boundaries.
