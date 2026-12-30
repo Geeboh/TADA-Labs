@@ -6,6 +6,8 @@ TADA Labs is an independent research, experimentation, and incubation project as
 
 ## ATHENA · Research Directorate
 
+[POLYMORPH / IDEA-059 research programme](docs/IDEA-059-POLYMORPH.md) investigates explicit multi-view representations, portable passive data and resilience tradeoffs.
+
 [Adaptive Mathematical Geometry](docs/ATHENA-ADAPTIVE-GEOMETRY.md) connects measured discoveries through transform-dependent seams, hidden dimensions, exact queries and resilience.
 
 [Public activity](https://geeboh.github.io/TADA-Labs/athena/) · [Reviewed trials](https://geeboh.github.io/TADA-Labs/athena/reviewed/) · [Run the director](docs/ATHENA.md) · [Try the first discoveries offline](docs/athena-library/index.html) · [Read the evidence](docs/ATHENA-IMPROVEMENT.md) · [OMP continuation](prompts/athena.md)

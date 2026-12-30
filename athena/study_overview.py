@@ -98,10 +98,10 @@ def detailed(base, pin_status=None):
     # Keep the attempt visible, without modifying a cached or persisted report.
     safe = []
     for row in report["studies"]:
-        if row["topic"] in atlas:
+        if row["topic"] in atlas or row["topic"] in phase.phase_polymorph.TOPICS:
             check = phase.compare(row["topic"], row["arms"])
             if ("gain" not in check or check != row["decision"] or
-                    row.get("implementation_revision", row.get("revision")) != row.get("revision")):
+                    row.get("implementation_revision", row.get("revision") if row["topic"] in atlas else None) != row.get("revision")):
                 row = dict(row, arms=[], decision=dict(supported=False, reason="Incomplete or inconsistent"))
         safe.append(row)
     report["studies"] = safe

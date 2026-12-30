@@ -489,11 +489,25 @@ def learn_original(db,job,values,report):
         "URO-82":("sparse","xor"),"URO-101":("terrain","delta"),"URO-124":("multichannel","planes"),
         "compressed-count":("sparse","xor"),"adaptive-blocks":("imagery","planes"),
         "fused-pass":("terrain","delta"),"parity-recovery":("periodic","xor"),
+        # Fresh grammar questions, not proof of format/payload equivalence.
+        "POLYMORPH-formats":("multichannel","planes"),
+        "POLYMORPH-no-overlap":("noise","planes"),
+        "POLYMORPH-selective":("multichannel","delta"),
+        "POLYMORPH-progressive":("periodic","planes"),
+        "POLYMORPH-degradation":("sparse","xor"),
+        "POLYMORPH-describe":("terrain","delta"),
+        "POLYMORPH-discovery":("periodic","delta"),
+        "POLYMORPH-integrity":("sparse","xor"),
+        "POLYMORPH-portability":("multichannel","planes"),
     }
     if topic not in hints:
         return
     family,op=hints[topic]
-    motive="Reconsider adverse atlas result" if values[1]>=values[0] else "Transfer measured atlas result"
+    if topic.startswith("POLYMORPH-"):
+        motive=("Reconsider adverse POLYMORPH result" if values[1]>=values[0]
+                else "Challenge POLYMORPH representation lead")
+    else:
+        motive="Reconsider adverse atlas result" if values[1]>=values[0] else "Transfer measured atlas result"
     receipt=dict(source(job),report=report,values=values)
     _leads(db,((d.recipe(family,512,2 if values[1]>=values[0] else 6,metric,
                          [128,[op]],[64,[op,"planes" if op!="planes" else "delta"]]),

@@ -36,7 +36,7 @@ class NextPhase(unittest.TestCase):
         self.assertEqual({k for k in n.TOPICS if k.startswith("ER-")},{f"ER-{i:02}" for i in range(1,9)})
         # These original positive witnesses must still pass. Atlas comparisons
         # include deliberate falsifiers, tested separately with frozen outcomes.
-        for topic in n.TOPICS.keys()-n.LEGACY_TOPICS.keys()-n.phase_atlas.TOPICS.keys()-n.phase_geometry.TOPICS.keys():
+        for topic in n.TOPICS.keys()-n.LEGACY_TOPICS.keys()-n.phase_atlas.TOPICS.keys()-n.phase_geometry.TOPICS.keys()-n.phase_polymorph.TOPICS.keys():
             with self.subTest(topic=topic):
                 arms=[n.probe(topic,a) for a in "ABBA"]
                 decision=n.compare(topic,arms)

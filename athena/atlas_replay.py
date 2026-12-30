@@ -11,7 +11,7 @@ from . import next_phase as n, phase_atlas as atlas, workspace as w
 
 
 def sources():
-    files = [m.__file__ for m in (*atlas.MODULES, atlas, n, n.phase_knowledge, n.phase_geometry)]
+    files = [m.__file__ for m in (*atlas.MODULES, atlas, n, n.phase_knowledge, n.phase_geometry, n.phase_polymorph)]
     from pathlib import Path
     result = {}
     for path in map(Path, [*files, __file__, w.ROOT/"athena/deep_dive_guard.py"]):
@@ -27,8 +27,8 @@ def qualified_software(root, historical_raw):
     if manifest["historical_evidence_sha256"]!=hashlib.sha256(historical_raw).hexdigest():
         raise ValueError("Replay manifest names different evidence")
     software=manifest["software"]
-    additions={"athena/phase_geometry.py"}
-    changes={"athena/next_phase.py","athena/atlas_replay.py"}
+    additions={"athena/phase_geometry.py","athena/phase_polymorph.py"}
+    changes={"athena/next_phase.py","athena/atlas_replay.py","athena/phase_knowledge.py"}
     if set(software)!=set(historical)|additions:
         raise ValueError("Replay source set changed")
     if any(software[k]!=historical[k] for k in historical.keys()-changes):
