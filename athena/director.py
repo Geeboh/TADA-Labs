@@ -361,9 +361,10 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
     with w.exclusive(base), closing(l.initialize(base)) as db, flow_events.recording(base):
         if hasattr(db,"own_director"): db.own_director()
         if getattr(db,"cold_payloads",False):
-            from . import cold_storage
-            with closing(cold_storage.Reader(base,db)) as reader:
-                reader.check_inventory(full=True)
+            from . import cold_storage, operation_telemetry
+            with (closing(cold_storage.Reader(base,db)) as reader,
+                  operation_telemetry.observe(base,db,"startup archive") as operation):
+                reader.check_inventory(full=True,operation=operation)
         db.execute("PRAGMA busy_timeout=150")
         db.admission_seconds=.15
         engine = l.settings(db)["engine"]
