@@ -16,6 +16,7 @@ import re
 import shutil
 import stat
 import threading
+import tempfile
 import time
 
 from . import backend, doctor_verify as v, evidence_conversion as tracking
@@ -82,10 +83,10 @@ def _private_dir(path, *, create=False):
     return path
 
 
-def root(base,identity,*,create=False):
+def root(base,identity,*,create=False,tier=None):
     if not isinstance(identity,str) or not re.fullmatch(r"[a-f0-9]{32}",identity):
         raise ValueError("Invalid Parquet authority identity")
-    return _private_dir(_private_dir(Path(base)/NAME,create=create)/identity,create=create)
+    return _private_dir(_private_dir(Path(base)/NAME if tier is None else tier,create=create)/identity,create=create)
 
 
 def key_for(directory,*,create=False):
@@ -203,7 +204,7 @@ class Reader:
     """Lazily decode only referenced Parquet segments, never source SQL JSON."""
     def __init__(self,base,db,*,create=False,offline=False):
         self.base,self.db=Path(base),db
-        self.directory=root(base,db.authority_id,create=create)
+        self.directory=root(base,db.authority_id,create=create,tier=getattr(db,"parquet_tier",None))
         self.key=key_for(self.directory,create=create)
         self.validator=v.contract()
         self.connection=None
@@ -241,10 +242,16 @@ class Reader:
                 raise ValueError("Parquet segment hash differs")
         return path,info
 
-    def check_inventory(self,*,full=False):
+    def check_inventory(self,*,full=False,operation=None):
         self.manifests(refresh=True)
+        progress=v.Progress("Parquet startup segments",len(self.inventory)) if operation else None
         for file in self.inventory:
-            self.check_file(file,hash_file=full)
+            if operation: operation.mark("readback")
+            _,info=self.check_file(file,hash_file=full)
+            if operation:
+                operation.batch(1,info[0],1)
+                progress.advance(payload_bytes=info[0])
+        if progress: progress.emit()
         return len(self.inventory)
 
     def read(self,text):
@@ -798,6 +805,10 @@ def reclaim(base,*,backup_confirmed=False,restore=False):
             return dict(restored=0,source_retained=True)
         if not restore:
             prepare_locked(base,db,operation)
+        # Qualify the destination mode descriptor before changing any pointers.
+        target_contract=(_descriptor(base,db.authority_id,db.parquet_tier,not restore)
+                         if db.parquet_tier is not None else
+                         pg.contract_hash() if restore else pg.cold_contract_hash())
         operation.begin("reclaim")
         before=_size(db); moved=0
         with closing(Reader(base,db,offline=True)) as reader:
@@ -873,7 +884,7 @@ def reclaim(base,*,backup_confirmed=False,restore=False):
                             raise ValueError("Compaction replacement count differs")
                     moved+=count
                 if moved or restore:
-                    _manifest(db,pg.contract_hash() if restore else pg.cold_contract_hash())
+                    _manifest(db,target_contract)
             operation.mark("commit")
             _refresh(db)
         # VACUUM FULL requires disk workspace and an exclusive table lock. The
@@ -887,7 +898,197 @@ def reclaim(base,*,backup_confirmed=False,restore=False):
              FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
              WHERE n.nspname=%s AND c.relkind='r'""",(db.schema+"_cold",)).fetchone()[0]
         parquet_bytes=db.raw.execute("SELECT coalesce(sum(bytes),0) FROM "+aux(db.schema)+".segments").fetchone()[0]
+        after=_size(db)
         return dict(restored=moved if restore else 0,compacted=moved if not restore else 0,
-                    before_bytes=before,after_bytes=_size(db),evidence_retained=True,
+                    before_bytes=before,after_bytes=after,physical_relation_bytes_reclaimed=sum(before.values())-sum(after.values()),evidence_retained=True,
                     registry_bytes=int(registry_bytes),parquet_bytes=int(parquet_bytes),
                     cold_payloads=db.cold_payloads)
+
+
+def tier_contract(identity, path, cold):
+    """Bind placement and payload mode to the native authority contract.
+
+    Older runtimes reject external placement rather than silently reading or
+    extending the retained source. The local immutable descriptor is selected
+    by the committed contract, not by a mutable 'current' pointer.
+    """
+    return digest(v.packed(["parquet-tier-v1", identity, str(path),
+                            pg.cold_contract_hash() if cold else pg.contract_hash()]))
+
+
+def _tier_descriptor(base, identity, contract):
+    if not re.fullmatch(r"[a-f0-9]{32}",identity) or not HEX.fullmatch(contract):
+        raise ValueError("Invalid tier identity")
+    return Path(base)/("parquet-tier-"+identity+"-"+contract+".json")
+
+
+def _checked_tier(path,*,external=True):
+    path=Path(path)
+    if not path.is_absolute() or path.resolve(strict=True)!=path:
+        raise ValueError("Archive tier must be an absolute existing path without symlinks")
+    _private_dir(path)
+    if external:
+        for parent in path.parents:
+            info=parent.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0,os.getuid()) or info.st_mode&0o022:
+                raise ValueError("Unsafe external archive ancestor")
+    if publication.filesystem(path)=="tmpfs":
+        raise ValueError("Evidence archive cannot use volatile tmpfs")
+    return path
+
+
+def resolve_tier(base, identity, contract):
+    if base is None:
+        raise ValueError("External archive tier requires the private runtime")
+    with os.fdopen(v._safe_fd(_tier_descriptor(base,identity,contract),os.O_RDONLY),"rb") as f:
+        raw=f.read(8193)
+    if len(raw)>8192:
+        raise ValueError("Oversize archive tier descriptor")
+    data=json.loads(raw)
+    if (not isinstance(data,dict) or set(data)!={"path","cold"} or
+            not isinstance(data["path"],str) or type(data["cold"]) is not bool):
+        raise ValueError("Invalid archive tier descriptor")
+    path=Path(data["path"])
+    if tier_contract(identity,path,data["cold"])!=contract:
+        raise ValueError("Archive tier binding differs from authority")
+    path=_checked_tier(path)
+    # A bare mountpoint must not masquerade as the selected authority.
+    key_for(root(base,identity,tier=path))
+    return path,data["cold"]
+
+
+def _durable_file(path, write):
+    """Publish a private, fsynced file; existing committed names are immutable."""
+    fd,tmp=tempfile.mkstemp(prefix=".tier-",dir=path.parent)
+    try:
+        with os.fdopen(fd,"wb") as f:
+            write(f)
+            f.flush()
+            os.fsync(f.fileno())
+        if path.exists() or path.is_symlink():
+            raise ValueError("Archive relocation destination changed")
+        os.rename(tmp,path)
+    finally:
+        try: os.unlink(tmp)
+        except FileNotFoundError: pass
+
+
+def _descriptor(base, identity, path, cold):
+    contract=tier_contract(identity,path,cold)
+    name=_tier_descriptor(base,identity,contract)
+    if not (name.exists() or name.is_symlink()):
+        raw=json.dumps({"path":str(path),"cold":cold},ensure_ascii=False).encode("utf8")
+        if len(raw)>8192:
+            raise ValueError("Oversize archive tier descriptor")
+        _durable_file(name,lambda f:f.write(raw))
+    if resolve_tier(base,identity,contract)!=(path,cold):
+        raise ValueError("Archive tier descriptor differs")
+    journal.sync_directory(Path(base))
+    return contract
+
+
+def _copy_verified(source, target, expected, size, operation):
+    """Stream exact registered bytes. An interrupted copy cannot be selected."""
+    from hashlib import file_digest
+    operation.mark("source COPY")
+    reused=target.exists() or target.is_symlink()
+    with os.fdopen(v._safe_fd(source,os.O_RDONLY),"rb") as src:
+        if os.fstat(src.fileno()).st_size!=size:
+            raise ValueError("Archive source size differs")
+        if reused:
+            if file_digest(src,"sha256").hexdigest()!=expected:
+                raise ValueError("Archive source hash differs")
+        else:
+            def write(dst):
+                h=sha256()
+                while block:=src.read(1<<20):
+                    h.update(block)
+                    dst.write(block)
+                if h.hexdigest()!=expected:
+                    raise ValueError("Archive source hash differs")
+                operation.mark("file sync")
+            _durable_file(target,write)
+    operation.mark("readback")
+    with os.fdopen(v._safe_fd(target,os.O_RDONLY),"rb") as f:
+        if os.fstat(f.fileno()).st_size!=size or file_digest(f,"sha256").hexdigest()!=expected:
+            raise ValueError("Archive destination hash differs")
+        # Also flush reused destination files: verification alone is not durability.
+        if reused:
+            operation.mark("file sync")
+            os.fsync(f.fileno())
+    operation.batch(1,size,1)
+
+
+def tier_status(base,db):
+    """Private CLI placement report. Unlike META exports, includes local paths."""
+    path=db.parquet_tier or Path(base)/NAME
+    if db.parquet_tier is not None:
+        key_for(root(base,db.authority_id,tier=path))
+    return dict(archive_root=str(path),external=db.parquet_tier is not None,
+                filesystem=publication.filesystem(path),free_bytes=shutil.disk_usage(path if path.exists() else base).free,
+                parquet_prepared=db.parquet_ready,cold_payloads=db.cold_payloads)
+
+
+def relocate(base,destination,*,backup_confirmed=False):
+    """Offline exact copy and contract cutover; never delete retained evidence.
+
+    Destination is an operator-provisioned durable private directory. All
+    registered historical segments and the authority key are verified; existing
+    matching files are resumable. Unregistered source artifacts stay retained.
+    """
+    base=Path(base)
+    with workspace.exclusive(base,"installation"),exclusive(base,backup_confirmed=backup_confirmed) as db, telemetry.observe(base,db,"tier relocation") as operation:
+        if not db.parquet_ready:
+            raise ValueError("Prepare the Parquet archive before relocation")
+        target_parent=_checked_tier(destination,external=Path(destination)!=base/NAME)
+        original_parent=(db.parquet_tier or base/NAME)
+        if target_parent==original_parent:
+            return dict(**tier_status(base,db),relocated=False,source_retained=True)
+        if original_parent in target_parent.parents or target_parent in original_parent.parents:
+            raise ValueError("Archive tiers cannot contain each other")
+        # Only the canonical archive path may be used inside the runtime.
+        if (base in target_parent.parents and target_parent!=base/NAME) or target_parent==base:
+            raise ValueError("External archive tier must be outside the runtime")
+        with closing(Reader(base,db)) as reader:
+            inventory=reader.manifests(refresh=True)
+            target=root(base,db.authority_id,create=True,tier=target_parent)
+            operation.storage_filesystem=publication.filesystem(target)
+            needed=sum(info[0] for file,info in inventory.items() if not (target/(file+".parquet")).exists())
+            if shutil.disk_usage(target).free<needed+journal.RESERVE:
+                raise ValueError("Insufficient archive destination space")
+            # A different key at a retained destination is never overwritten.
+            _copy_verified(reader.directory/"key",target/"key",digest(reader.key),32,operation)
+            for file,info in inventory.items():
+                source,_=reader.check_file(file)
+                _copy_verified(source,target/(file+".parquet"),file,info[0],operation)
+            operation.mark("directory sync")
+            journal.sync_directory(target)
+            journal.sync_directory(target_parent)
+            # The two immutable descriptors permit later hot/cold transitions.
+            # Until the native manifest transaction commits neither is active.
+            operation.mark("activation")
+            if target_parent==base/NAME:
+                contract=pg.cold_contract_hash() if db.cold_payloads else pg.contract_hash()
+            else:
+                for cold in (False,True):
+                    _descriptor(base,db.authority_id,target_parent,cold)
+                contract=tier_contract(db.authority_id,target_parent,db.cold_payloads)
+            operation.mark("commit")
+            with db.raw.transaction():
+                db.raw.execute("SET LOCAL synchronous_commit=on")
+                _manifest(db,contract)
+            _refresh(db)
+            return dict(**tier_status(base,db),relocated=True,segments=len(inventory),
+                        verified_bytes=sum(info[0] for info in inventory.values()),source_retained=True)
+
+
+def reclamation_plan(base,db):
+    """Bounded advisory inventory; no rewrite or estimate of server free space."""
+    if not db.parquet_ready:
+        raise ValueError("No prepared Parquet catalog")
+    with closing(Reader(base,db)) as reader:
+        info=reader.manifests()
+        return dict(**tier_status(base,db),relation_bytes=_size(db),segments=len(info),
+                    parquet_bytes=sum(i[0] for i in info.values()),
+                    verified_backup_required=True,offline=True,
+                    postgres_rewrite_workspace="operator must verify server volume and WAL headroom")
