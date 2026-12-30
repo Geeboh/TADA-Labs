@@ -1,6 +1,9 @@
 """Managed software updates. Only the local launcher can opt out or pin a version."""
 from contextlib import closing
+import errno
 import json
+import os
+import stat
 from pathlib import Path
 import runpy
 import re
@@ -30,10 +33,20 @@ def write(base, name, text):
 
 
 def read(base, name):
-    path = base / name
-    if path.is_symlink():
-        raise ValueError("linked update state")
-    return path.read_text(encoding="ascii").strip() if path.is_file() else ""
+    # Atomically open the record rather than stat then reopen a disappearing
+    # session/endpoint. An open descriptor remains valid across withdrawal.
+    try:
+        fd = os.open(base / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return ""
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise ValueError("linked update state") from exc
+        raise
+    with os.fdopen(fd, "r", encoding="ascii") as stream:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("non-regular update state")
+        return stream.read().strip()
 
 
 def status(base):
