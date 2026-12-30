@@ -70,3 +70,11 @@ authority. A material unresolved concurrency defect blocks admission.
 The owner-approved [STD-ORS-01](docs/STD-ORS-01.md) applies across the Labs.
 Separate control-plane availability from scientific readiness, bound observational
 work and qualify operational latency while retaining evidence and lifecycle gates.
+
+## STD-KSE-01 — Knowledge Synthesis and Evolution
+
+The owner-approved [STD-KSE-01](docs/STD-KSE-01.md) extends ATHENA-META with
+ATHENA-SYNTHESIS: continuously extract and correlate evidence, revisit
+historical knowledge, communicate useful relationships and route testable
+hypotheses through existing qualification. All receiving projects retain
+their own admission and approval authority under STD-KTR-01.

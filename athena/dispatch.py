@@ -72,6 +72,7 @@ class Research(ExitStack):
         self.history_task = None
         self.history_census = Event()
         self.history_turns = 0
+        self.history_sample = None
         self.next_history = 0
         self.publication_active = False
         self.tuning = {}
@@ -409,17 +410,17 @@ class Research(ExitStack):
             self.history_census.set()
         from . import knowledge_learning
         if census_only:
-            knowledge_learning.step(self.base,learning_budget,census_only=True)
-        else:
-            knowledge_learning.step(self.base,learning_budget)
+            return knowledge_learning.step(self.base,learning_budget,census_only=True)
+        return knowledge_learning.step(self.base,learning_budget)
 
     def history_tick(self,pool,mode,running,slots=64,debt=0):
         self.collect_refill()
         if self.history_task is not None and self.history_task.done():
             task,self.history_task=self.history_task,None
             try:
-                task.result()
+                self.history_sample=task.result()
             except Exception as exc:
+                self.history_sample=None
                 resilience.diagnostic(self.base,"Historical scientific learning",exc)
         if (mode!="running" or self.history_task is not None or self.refill_task is not None
                 or self.review_drain or any(j.get("kind") in ("storage","memory") for j in running.values())
@@ -433,7 +434,8 @@ class Research(ExitStack):
         from . import knowledge_learning
         self.refill_turns=0
         self.history_census.clear()
-        limit=knowledge_learning.budget(slots,sum(j.get("cost",1) for j in running.values()),debt)
+        limit=knowledge_learning.budget(slots,sum(j.get("cost",1) for j in running.values()),debt,
+                                        self.history_sample,self.tuning.get("level",0))
         # Keep a nomination turn in every four eligible native rounds.
         # Other turns have no scientific write after frontier maintenance,
         # so a larger read-only census need not suspend replenishment.

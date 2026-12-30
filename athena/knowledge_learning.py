@@ -11,7 +11,7 @@ import math
 import sqlite3
 import time
 
-from . import instrument
+from . import instrument, knowledge_synthesis as synthesis
 from . import discovery as d, discovery_frontier as frontier, ledger, maintenance, meta, research, resilience
 
 FILE = "knowledge-learning-v1.json"
@@ -30,7 +30,7 @@ DEPARTMENTS = (
 
 def blank(cycle=0):
     return dict(source=0, cursor=0, upper=None, counts={}, groups={}, elapsed=0.0,
-                started=time.time(),cycle=cycle)
+                started=time.time(),cycle=cycle,synthesis=synthesis.blank())
 
 
 def load(base):
@@ -43,6 +43,10 @@ def load(base):
     state = json.loads(raw)
     if state.get("version") != 1:
         raise ValueError("Unknown learning cache contract")
+    # Legacy in-flight census has already skipped some records. Do not
+    # mislabel this pass as complete synthesis coverage.
+    if "synthesis" not in state["scan"]:
+        state["scan"]["synthesis"] = dict(synthesis.blank(), partial=True)
     return state
 
 
@@ -96,6 +100,8 @@ def ordinary(scan, row):
     if row["review"] == "rejected":
         return
     count(scan, "trial_" + result["outcome"].lower())
+    synthesis.observe(scan, row["id"], row["lab"], row["review"],
+                      result.get("question"), result["outcome"], result.get("input_sha256"))
     # A negative outcome is evidence about a tested hypothesis, not proof of
     # a general limitation. Pending observations remain explicitly unaccepted.
 
@@ -171,6 +177,8 @@ def structural(scan, row, cache=None):
             fam = entry["families"].setdefault(p["family"], [0,0,0])
             fam[("wins","losses","ties").index(direction)] += 1
             entry["examples"].setdefault(direction,row["id"])
+            if entry is h:
+                entry.setdefault("family_examples", {}).setdefault(p["family"], row["id"])
 
 
 STUDY_SQL = """SELECT j.rowid AS seq,j.id,j.state,j.topic,j.recipe,j.report,j.started,j.finished,
@@ -200,6 +208,7 @@ def study_batch(state,budget):
 
 def transfer(scan, row):
     count(scan,"transfer_links")
+    synthesis.transfer(scan, row)
     if row["target_state"] == "done":
         count(scan,"transfer_completed")
         if row["target_review"] == "accepted":
@@ -211,12 +220,16 @@ def scan_step(db, state, budget, *, base=None, cache=None, telemetry=None):
     source = SOURCES[scan["source"]]
     if telemetry is not None:
         telemetry["packet_path"]="source" if source=="trials" else None
+    latest=db.execute("SELECT coalesce(max(rowid),0) FROM "+source).fetchone()[0]
     if scan["upper"] is None:
-        scan["upper"] = db.execute("SELECT coalesce(max(rowid),0) FROM "+source).fetchone()[0]
+        scan["upper"] = latest
+    if telemetry is not None:
+        telemetry.update(source=source, source_upper=scan["upper"], source_latest=latest,
+                         source_cursor=scan["cursor"])
     sql = {
         "trials": "SELECT rowid AS seq,id,lab,number,state,review,result,digest FROM trials",
         "research_jobs": STUDY_SQL,
-        "cross_checks": """SELECT c.rowid AS seq,t.state AS target_state,t.review AS target_review
+        "cross_checks": """SELECT c.rowid AS seq,c.source,c.target,c.sender,c.recipient,t.state AS target_state,t.review AS target_review
             FROM cross_checks c LEFT JOIN trials t ON t.id=c.target"""
     }[source]
     alias = {"trials":"", "research_jobs":"j.", "cross_checks":"c."}[source]
@@ -224,7 +237,7 @@ def scan_step(db, state, budget, *, base=None, cache=None, telemetry=None):
     if native and source=="research_jobs":
         sql=NATIVE_STUDY_SQL
     elif native and source=="cross_checks":
-        sql="""SELECT c.rowid AS seq,t.state AS target_state,t.review AS target_review
+        sql="""SELECT c.rowid AS seq,c.source,c.target,c.sender,c.recipient,t.state AS target_state,t.review AS target_review
             FROM cross_checks c LEFT JOIN LATERAL (
                 SELECT state,review FROM trials WHERE id=c.target LIMIT 1) t ON true"""
     size = study_batch(state,budget) if source=="research_jobs" else budget
@@ -246,6 +259,7 @@ def scan_step(db, state, budget, *, base=None, cache=None, telemetry=None):
                         count(scan,"trial_digest_checked")
                         if review!="rejected":
                             count(scan,"trial_"+summary[0][1].lower())
+                            synthesis.observe(scan,key,lab,review,*summary[0][:3])
                     if reused:
                         count(scan,"trial_summary_reused")
                 scan["cursor"]=seq
@@ -352,7 +366,7 @@ def forecasts(db,state,cache=None):
 
 
 @resilience.transaction
-def nominate(db, template, source, motive):
+def nominate(db, template, source, motive, *, additional=(), expected=()):
     """A bounded, replayed suggestion through the existing frontier only."""
     with db:
         db.execute("BEGIN IMMEDIATE")
@@ -362,11 +376,17 @@ def nominate(db, template, source, motive):
         row=db.execute("SELECT state,report FROM research_jobs WHERE id=?",(source["id"],)).fetchone()
         if not row or row["state"]!="done" or row["report"]!=source["report"]:
             return False
+        # Composite nomination rechecks both exact snapshots inside the
+        # existing admission transaction, not merely the report name.
+        for identity, snapshot in expected:
+            current=db.execute(STUDY_SQL+" WHERE j.id=?",(identity,)).fetchone()
+            if not current or _study_snapshot(current)!=snapshot:
+                return False
         key=frontier.signature(template)
         if (db.execute("SELECT 1 FROM discovery_questions WHERE signature=?",(key,)).fetchone()
                 or db.execute("SELECT 1 FROM discovery_leads WHERE signature=?",(key,)).fetchone()):
             return False
-        frontier._lead(db,template,motive,[source],source["id"])
+        frontier._lead(db,template,motive,[source,*additional],source["id"])
         return True
 
 
@@ -405,11 +425,97 @@ def challenge(base,state,cache=None):
                 state["nominated"]=state.get("nominated",0)+1
 
 
-def budget(slots, occupied, debt):
-    """Bounded maintenance work, scaled with unused compute and journal debt."""
+def _study_snapshot(row):
+    return tuple(row[key] for key in ("state","topic","recipe","report","measurement_report",
+                                     "control","candidate","condition"))
+
+
+def composite_challenge(base,state,cache=None):
+    """One bounded composite hypothesis per eligible nomination turn.
+
+    Use two different replayed conditions/families with measured source
+    methods; no independent-review claim. The existing frontier performs
+    admission/deduplication and the result receives its normal qualification.
+    """
+    previous=state["previous"]
+    if previous is None:
+        return
+    indexed={}
+    for g in previous["groups"].values():
+        for family,identity in g.get("family_examples",{}).items():
+            indexed.setdefault(family,set()).add(identity)
+    if len(indexed)<2:
+        return
+    families=sorted(indexed)
+    turn=state.get("composite_cursor",0)
+    state["composite_cursor"]=turn+1
+    first=families[turn%len(families)]
+    second=families[(turn%len(families)+1+turn//len(families)%(len(families)-1))%len(families)]
+    identities=[sorted(indexed[f])[turn//len(families)%len(indexed[f])] for f in (first,second)]
+    if len(set(identities))!=2:
+        return
+    snapshots=[]
+    sources=[]
+    recipes=[]
+    with closing(ledger.connect(base,read_only=True,timeout=.15,statement_timeout=2)) as db:
+        for identity in identities:
+            row=db.execute(STUDY_SQL+" WHERE j.id=?",(identity,)).fetchone()
+            replay=verified(row,cache) if row else None
+            if not replay:
+                return
+            p,a,b=replay
+            if row["condition"]!=frontier.signature(p):
+                return
+            sources.append(dict(id=identity,report=row["report"],objective=p["objective"],
+                                family=p["family"],control=a,candidate=b))
+            snapshots.append((identity,_study_snapshot(row)))
+            recipes.append(p)
+    if recipes[0]["family"]==recipes[1]["family"]:
+        return
+    # Select a nonempty source arm (not necessarily the winning arm).
+    # Test composition against the first source arm, including costs.
+    p,q=recipes
+    left=max((p["a"],p["b"]),key=lambda a:len(a[1]))
+    right=max((q["a"],q["b"]),key=lambda a:len(a[1]))
+    if not left[1] or not right[1] or left[1]==right[1]:
+        return
+    try:
+        target=d.recipe(p["family"],p["size"],(p["stress"]+1+turn%7)%8,p["objective"],
+                        left,[left[0],left[1]+right[1]])
+    except ValueError:
+        return
+    if target is None or d.semantic(target["a"])==d.semantic(target["b"]):
+        return
+    with closing(ledger.connect(base,timeout=.15)) as db:
+        db.admission_seconds=.15
+        if nominate(db,target,sources[0],"STD-KSE-01: test composition of replayed cross-family methods",
+                    additional=sources[1:],expected=snapshots):
+            state["composite_nominated"]=state.get("composite_nominated",0)+1
+
+
+
+def budget(slots, occupied, debt, last=None, pressure=0):
+    """Scale the existing executor's packet allocation, not scientific slots.
+
+    Grow only on observed cheap full scan packets with sequence debt. Shrink
+    on slow packets or operational pressure. Studies retain their own much
+    smaller per-replay batch cap and time slice.
+    """
     if debt:
         return 16
-    return max(16,min(512,32+8*max(0,slots-occupied)))
+    base=max(16,min(512,32+8*max(0,slots-occupied)))
+    if pressure:
+        return min(base,32)
+    if not last or last.get("source")!="trials":
+        return base
+    prior=last.get("budget",base)
+    seconds=last.get("scan_seconds",0)
+    remaining=last.get("source_latest",0)-last.get("source_cursor",0)
+    if seconds>.5:
+        return max(16,min(base,prior//2))
+    if 0<seconds<.25 and last.get("rows",0)>=prior and remaining>2*prior:
+        return min(512,max(base,2*prior))
+    return base
 
 
 def packet_path(state, available):
@@ -499,7 +605,11 @@ def step(base, limit, *, census_only=False):
             telemetry["forecast_seconds"]=time.monotonic()-forecast_start
         if limit>16 and not census_only:
             challenge_start=time.monotonic()
-            challenge(base,state,cache)
+            if state.get("synthesis_turn",0)%2:
+                composite_challenge(base,state,cache)
+            else:
+                challenge(base,state,cache)
+            state["synthesis_turn"]=state.get("synthesis_turn",0)+1
             telemetry["challenge_seconds"]=time.monotonic()-challenge_start
         close_start=time.monotonic()
     telemetry["proof_close_seconds"]=time.monotonic()-close_start
@@ -513,9 +623,12 @@ def step(base, limit, *, census_only=False):
     instrument.emit_stage("Learning state serialization",time.monotonic()-save_start)
     write_start=time.monotonic()
     try:
+        if len(payload.encode("ascii")) + 1 > MAX_BYTES:
+            raise ValueError("Learning cache exceeds bounded publication size")
         maintenance.write(base,FILE,payload)
     finally:
         instrument.emit_stage("Learning state publication",time.monotonic()-write_start)
+    return state["last_step"]
 
 
 def dashboard(base):
@@ -553,6 +666,7 @@ def dashboard(base):
                                   brier=s["loss"]/n if n else None,baseline=s["baseline"]/n if n else None,
                                   accuracy=s["correct"]/n if n else None,
                                   qualified=n>=32 and s["loss"]<s["baseline"]),
+                    synthesis=synthesis.dashboard(state),
                     boundary="Rolling census; validated packet summaries and exact replay proofs are not independent review. Structural replay is synthetic only. Forecast comparison is advisory, not scheduler authority. Group capacity is bounded; omissions are counted.")
     except (OSError,ValueError,KeyError,TypeError,IndexError):
         return dict(error="Learning cache unavailable; no authority data changed")
