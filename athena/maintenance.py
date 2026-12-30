@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 from . import updates, workspace as w
 
 INTERVAL = 15 * 60
+QUALIFICATION_MODE_POLL = 30
 
 
 def enabled(base):
@@ -162,6 +163,35 @@ def upgrade(base, session, *, progress=None):
                 and enabled(base) and not (base / "shutdown").exists()
                 and running(base))
 
+    mode_due=0
+    def qualification_cancel(*,force=False):
+        nonlocal mode_due
+        # The session/opt-out/stop predicates cancel work, not authorize it.
+        # A nonblocking installation-lock probe also lets a manual lifecycle
+        # owner preempt the automatic scan without waiting on the inner lease.
+        if not session or session != read(base,"dashboard.session"):
+            return "dashboard session withdrawn"
+        if not link.is_symlink() or link.resolve()!=current:
+            return "selected release changed"
+        if not enabled(base):
+            return "automatic updates disabled"
+        if (base/"shutdown").exists():
+            return "dashboard shutdown requested"
+        try:
+            with w.exclusive(base,"installation"):
+                pass
+        except RuntimeError:
+            return "operator lifecycle operation owns installation"
+        # A native Session includes authority/catalog qualification, so
+        # never open one for every 2s cheap cancellation poll. Dashboard
+        # session withdrawal is immediate; the mode-only fallback is bounded.
+        now=time.monotonic()
+        if force or now>=mode_due:
+            if not running(base):
+                return "director no longer running"
+            mode_due=time.monotonic()+QUALIFICATION_MODE_POLL
+        return None
+
     if not eligible():
         return
     root = base.parent.parent
@@ -195,6 +225,9 @@ def upgrade(base, session, *, progress=None):
         if read(base, "updates.failed") == sha or engineering.quarantined(root,base,sha):
             phase("Waiting for a newer build after failed startup or regression","Fetch and CI",sha)
             return
+    if (reason:=qualification_cancel(force=True)):
+        report(base,"Update cancelled · "+reason,sha)
+        return
     phase("Testing previous release" if rollback else "Testing","Fetch and CI",sha)
     if rollback:
         target = app["materialize"](root, versions, sha)
@@ -206,7 +239,19 @@ def upgrade(base, session, *, progress=None):
     if candidate_app is None:
         candidate_app = runpy.run_path(str(target))
     candidate_app["compatible"](base,target)
-    candidate_app["candidate_doctor"](base,target)
+    if (reason:=qualification_cancel(force=True)):
+        report(base,"Update cancelled · "+reason,sha)
+        return
+    if candidate_app.get("DOCTOR_CANCELLATION")==1:
+        try:
+            candidate_app["candidate_doctor"](base,target,cancel=qualification_cancel)
+        except candidate_app["DoctorCancelled"] as exc:
+            report(base,"Update cancelled · "+str(exc),sha)
+            return
+    else:
+        # Legacy rollback targets retain their existing qualification and
+        # post-check eligibility gate. They do not claim prompt cancellation.
+        candidate_app["candidate_doctor"](base,target)
     # An operator can stop, opt out or replace the session throughout staging.
     with w.exclusive(base, "installation"):
         if not eligible() or (not rollback and w.git(root, "rev-parse", updates.REMOTE) != sha):

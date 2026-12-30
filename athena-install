@@ -34,6 +34,8 @@ DRAIN_PROGRESS_SECONDS = 5
 FOREGROUND_DRAIN_TIMEOUT = 90
 MANAGED_DRAIN_TIMEOUT = 900
 INSTALLER_HANDOFF = 1
+DOCTOR_CANCELLATION = 1
+DOCTOR_CANCEL_POLL = 2.0
 UI_HEARTBEAT_SECONDS = 2.0
 UI_LIFECYCLE = "ATHENA_UI_LIFECYCLE"
 UI_TIMINGS = "ATHENA_UI_TIMINGS"
@@ -407,17 +409,86 @@ def terminal_view(root=None):
     return None
 
 
-def run_doctor(command, root, *, stall_timeout=None, progress_protocol=False):
+class DoctorCancelled(RuntimeError):
+    """Qualification withdrawn, never a successful check."""
+
+
+@contextmanager
+def doctor_signals():
+    # The synchronous caller owns this one child group. A signal records
+    # cancellation, rather than interrupting Popen or its cleanup halfway.
+    received=[]
+    handlers={}
+    if threading.current_thread() is threading.main_thread():
+        for sig in (signal.SIGINT,signal.SIGTERM,signal.SIGHUP):
+            handlers[sig]=signal.getsignal(sig)
+            signal.signal(sig,lambda number,_frame:received.append(number) if not received else None)
+    try:
+        yield received
+    finally:
+        for sig,handler in handlers.items():
+            signal.signal(sig,handler)
+
+
+def doctor_exited(child):
+    # A non-reaping observation keeps the leader PID reserved until the
+    # whole owned process group has been signalled on cancellation/failure.
+    return os.waitid(os.P_PID,child.pid,os.WEXITED|os.WNOHANG|os.WNOWAIT)
+
+
+def cancel_doctor(child):
+    # The process group was created exclusively by this Popen; never signal
+    # a PID inferred from a status file or another host process.
+    if child.returncode is not None:
+        return
+    # Give Python/psycopg a chance to cancel the active query, unwind
+    # read-only transactions and close files before the existing hard stop.
+    start=time.monotonic()
+    for sig,deadline in ((signal.SIGINT,start+2),(signal.SIGTERM,start+5)):
+        try:
+            os.killpg(child.pid,sig)
+        except ProcessLookupError:
+            pass
+        while not doctor_exited(child) and time.monotonic()<deadline:
+            time.sleep(.05)
+    # Send to any inherited helpers BEFORE reaping the leader.
+    try:
+        os.killpg(child.pid,signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    child.wait()
+
+
+def run_doctor(command, root, *, stall_timeout=None, progress_protocol=False, cancel=None):
+    if not progress_protocol and not (Path(root)/"athena"/"doctor_verify.py").is_file():
+        # Preserve legacy fixed-deadline/SIGINT behaviour; this older
+        # protocol does not support progress-aware cancellation.
+        if cancel is not None and (reason:=cancel()):
+            raise DoctorCancelled("Evidence qualification cancelled · "+reason)
+        with ui_wait("Legacy evidence qualification"):
+            subprocess.run(command,cwd=root,check=True,timeout=600)
+        if cancel is not None and (reason:=cancel()):
+            raise DoctorCancelled("Evidence qualification cancelled · "+reason)
+        return
+    with doctor_signals() as received:
+        def check_cancel():
+            if received:
+                raise DoctorCancelled("Evidence qualification cancelled by signal "+str(received[0]))
+            if cancel is not None:
+                reason=cancel()
+                if reason:
+                    raise DoctorCancelled("Evidence qualification cancelled · "+reason)
+        check_cancel()
+        return _run_doctor(command,root,stall_timeout=stall_timeout,check_cancel=check_cancel)
+
+
+def _run_doctor(command, root, *, stall_timeout=None, check_cancel):
     """Allow arbitrarily large *progressing* audits, stop stalled children.
 
     The child emits deliberately bounded stage/progress lines on stderr.
     Its JSON result remains on stdout; an error/timeout never becomes a
     successful qualification. Legacy candidates retain the fixed deadline.
     """
-    if not progress_protocol and not (Path(root)/"athena"/"doctor_verify.py").is_file():
-        with ui_wait("Legacy evidence qualification"):
-            subprocess.run(command,cwd=root,check=True,timeout=600)
-        return
     timeout=DOCTOR_STALL_TIMEOUT if stall_timeout is None else stall_timeout
     view=terminal_view(root)
     interactive=bool(view and view.enabled)
@@ -436,12 +507,16 @@ def run_doctor(command, root, *, stall_timeout=None, progress_protocol=False):
                     selector.register(child.stdout, selectors.EVENT_READ)
                 last=time.monotonic()
                 next_ui=last+UI_HEARTBEAT_SECONDS
+                next_cancel=last
                 pending=b""
                 stage="starting"
-                while selector.get_map() or child.poll() is None:
+                while selector.get_map() or doctor_exited(child) is None:
                     if time.monotonic()-last>timeout:
                         raise RuntimeError(f"Evidence verification made no progress for {timeout:g}s ({stage})")
                     now=time.monotonic()
+                    if now>=next_cancel:
+                        check_cancel()
+                        next_cancel=now+DOCTOR_CANCEL_POLL
                     if os.environ.get(UI_LIFECYCLE)=="1" and now>=next_ui:
                         # A display pulse is NOT a Doctor progress event.
                         live_rows=bool(view and view.rows)
@@ -490,42 +565,61 @@ def run_doctor(command, root, *, stall_timeout=None, progress_protocol=False):
                     if interactive:
                         view.clear()
                     print(pending.decode("utf8","replace"),file=sys.stderr,flush=True)
-                code=child.wait()
-                if code:
+                check_cancel()
+                result=doctor_exited(child)
+                if result is None:
+                    raise RuntimeError("Evidence qualification child not exited")
+                if result.si_code!=os.CLD_EXITED or result.si_status:
+                    code=result.si_status if result.si_code==os.CLD_EXITED else -result.si_status
                     raise subprocess.CalledProcessError(code,command)
+                child.wait()
                 if interactive and view.receipt_total is not None:
                     # Earlier snapshot count is only an ETA estimate for drain.
                     os.environ["ATHENA_UI_RECEIPTS"]=str(view.receipt_total)
         except BaseException:
-            # Also terminate helpers that inherited stderr after their parent
-            # exited. The process group belongs exclusively to this child.
-            try:
-                os.killpg(child.pid,signal.SIGTERM)
-            except ProcessLookupError:
-                pass
-            try:
-                child.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                pass
-            try:
-                os.killpg(child.pid,signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            child.wait()
+            cancel_doctor(child)
             raise
         finally:
             if interactive:
                 view.finish()
 
 
-def candidate_doctor(state, target, *, explicit_legacy=False):
+def candidate_doctor(state,target,*,explicit_legacy=False,cancel=None):
+    """One candidate evidence scan per runtime; manual installation has priority."""
+    path=state/"candidate-qualification.lock"
+    fd=os.open(path,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,0o600)
+    try:
+        info=os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_nlink!=1 or info.st_mode&0o077:
+            raise ValueError("Unsafe candidate qualification lock")
+        if cancel is not None:
+            reason=cancel()
+            if reason:
+                raise DoctorCancelled("Evidence qualification cancelled · "+reason)
+            try:
+                fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise DoctorCancelled("Another candidate evidence qualification owns the runtime") from exc
+        else:
+            try:
+                fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:
+                with ui_wait("Waiting for previous candidate evidence qualification to release ownership"):
+                    fcntl.flock(fd,fcntl.LOCK_EX)
+        return _candidate_doctor(state,target,explicit_legacy=explicit_legacy,cancel=cancel)
+    finally:
+        os.close(fd)
+
+
+def _candidate_doctor(state, target, *, explicit_legacy=False, cancel=None):
     """Never run a legacy write-mode doctor against an active director."""
+    kwargs={"cancel":cancel} if cancel is not None else {}
     command = [runtime_python(state,target.parent), "-B", "-S", "-m", "athena", "doctor"]
     if not (state / "director.db").is_file() and not (state/"ledger-backend.json").exists():
-        run_doctor(command,target.parent)
+        run_doctor(command,target.parent,**kwargs)
         return
     if '"--read-only"' in (target.parent / "athena" / "__main__.py").read_text():
-        run_doctor(command + ["--read-only"],target.parent)
+        run_doctor(command + ["--read-only"],target.parent,**kwargs)
         return
     if not explicit_legacy:
         raise ValueError("Candidate lacks read-only doctor. An explicit offline rollback or revision pin is required.")
@@ -537,7 +631,7 @@ def candidate_doctor(state, target, *, explicit_legacy=False):
             fcntl.flock(director, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as exc:
             raise ValueError("Stop the dashboard and any independent director before legacy validation.") from exc
-        run_doctor(command,target.parent)
+        run_doctor(command,target.parent,**kwargs)
 
 
 def selected_address(version, mode):

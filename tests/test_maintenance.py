@@ -7,7 +7,7 @@ import runpy
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 from athena import ledger, maintenance as m
 
@@ -68,7 +68,7 @@ class MaintenanceTests(unittest.TestCase):
         self.app["launch"].side_effect=AssertionError("obsolete launch")
         m.upgrade(self.base,self.session)
         self.app["stage_candidate"].assert_called_once_with(self.base.parent.parent,self.versions,NEW)
-        candidate["candidate_doctor"].assert_called_once_with(self.base,self.target)
+        candidate["candidate_doctor"].assert_called_once_with(self.base,self.target,cancel=ANY)
         candidate["launch"].assert_called_once_with(self.target.parent,self.base,IP,supervised=True)
         self.assertEqual(self.link.resolve(),self.target)
 
@@ -123,6 +123,57 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(self.doctor.call_count, 3)
         self.app["drain"].assert_not_called()
         self.assertEqual(self.link.resolve(), self.current)
+
+    def test_manual_installation_owner_preempts_automatic_doctor(self):
+        candidate=dict(self.app,candidate_doctor=Mock())
+        self.app["stage_candidate"].return_value=(self.target,candidate)
+        def blocked(_base,_target,*,cancel):
+            self.assertIsNone(cancel())
+            with m.w.exclusive(self.base,"installation"):
+                reason=cancel()
+                self.assertIn("operator lifecycle",reason)
+                raise candidate["DoctorCancelled"](reason)
+        candidate["candidate_doctor"].side_effect=blocked
+        m.upgrade(self.base,self.session)
+        self.assertIn("Update cancelled",m.status(self.base)["result"])
+        self.app["drain"].assert_not_called()
+        self.assertEqual(self.link.resolve(),self.current)
+
+    def test_session_withdrawal_cancels_during_live_doctor(self):
+        candidate=dict(self.app,candidate_doctor=Mock())
+        self.app["stage_candidate"].return_value=(self.target,candidate)
+        def withdrawn(_base,_target,*,cancel):
+            self.assertIsNone(cancel())
+            self.scheduler.close()
+            reason=cancel()
+            self.assertEqual(reason,"dashboard session withdrawn")
+            raise candidate["DoctorCancelled"](reason)
+        candidate["candidate_doctor"].side_effect=withdrawn
+        m.upgrade(self.base,self.session)
+        self.assertIn("session withdrawn",m.status(self.base)["result"])
+        self.app["drain"].assert_not_called()
+        self.assertEqual(self.link.resolve(),self.current)
+
+    def test_cheap_cancel_poll_does_not_reopen_native_session_each_time(self):
+        candidate=dict(self.app,candidate_doctor=Mock())
+        self.app["stage_candidate"].return_value=(self.target,candidate)
+        with patch.object(m,"running",return_value=True) as mode:
+            def observe(_base,_target,*,cancel):
+                before=mode.call_count
+                for _ in range(10):
+                    self.assertIsNone(cancel())
+                self.assertEqual(mode.call_count,before)
+                now=m.time.monotonic()
+                with patch.object(m.time,"monotonic",return_value=now+m.QUALIFICATION_MODE_POLL+1):
+                    self.assertIsNone(cancel())
+                self.assertEqual(mode.call_count,before+1)
+                self.scheduler.close()
+                self.assertEqual(cancel(),"dashboard session withdrawn")
+                self.assertEqual(mode.call_count,before+1)
+                raise candidate["DoctorCancelled"]("withdrawn")
+            candidate["candidate_doctor"].side_effect=observe
+            m.upgrade(self.base,self.session)
+        self.app["drain"].assert_not_called()
 
     def test_failure_to_qualify_cannot_stop_current_version(self):
         for action in (self.app["stage_candidate"], self.doctor):
