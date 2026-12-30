@@ -413,3 +413,51 @@ until a subsequent explicitly guarded preparation/reclamation. Automatic
 online reclamation is not enabled. No system-wide PostgreSQL settings are
 changed. Qualification on a synthetic corpus cannot establish live disk
 throughput, rewrite headroom or sustained 64-slot learning performance.
+
+### Configurable cold archive placement
+
+The default remains `.runtime/athena/parquet-evidence-v1` on the workspace
+filesystem. PostgreSQL data, WAL, the durable outage journal and the private
+runtime are not moved by this command. Provision a durable owner-only
+directory on the desired mounted storage. Do not use tmpfs or disable
+durability. Stop the dashboard and verify a recoverable backup of PostgreSQL,
+the private runtime and all external archive directories before relocation.
+
+```sh
+athena storage cold-plan
+athena shutdown
+# Replace with an existing private directory on the desired tier.
+athena storage cold-relocate --destination /mnt/athena-fast/parquet-evidence-v1 --backup-confirmed
+athena storage cold-plan
+```
+
+Relocation copies and hashes every registered segment and the private key,
+resumes only matching existing files, fsyncs the destination files and
+directories, and commits an authority-bound placement contract only after
+verification. The old directory is retained, including unregistered files.
+Older runtimes reject the new contract rather than silently appending to
+the retained source. Include the immutable private placement descriptors in
+backups. Missing or altered descriptors or a missing archive fail closed.
+Return placement to the original directory with the same command and its
+absolute path; all current segments are verified again, including later
+additions. No source deletion, automatic mount changes or global sync.
+
+`cold-plan` reports prepared segment bytes, physical relation sizes, archive
+placement and free space there. It does not certify server-volume free space,
+WAL capacity, backup recoverability or expected savings. Verify those before
+`cold-reclaim --backup-confirmed`. Reclamation reports measured physical
+relation bytes reclaimed, excluding registry/Parquet overhead, WAL, snapshots
+and actual filesystem free-space changes. Restore preserves selected placement
+and exact logical evidence. Older runtime compatibility also requires returning
+placement to its default and restoring hot payloads.
+
+After restart, use `athena diagnose --seconds 120`. The export distinguishes
+a fresh active scheduler from stale or inactive saved observations, reports
+observed durable/projection/derivation rates, and includes bounded META
+learning snapshots at both interval boundaries. Census deltas apply only to
+the same pass; resets are not negative work. Trial validation, replay/proof
+reuse, knowledge transfer and prospective forecast skill are separate metrics,
+not acceptance authority or proof of scientific benefit. Missing observations
+are not zero throughput. Diagnostic exports contain no archive paths, evidence
+payloads or decision text. Live qualification requires repeated comparable
+workloads and observation windows.
