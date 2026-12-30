@@ -15,6 +15,8 @@ from . import advisory, director, drain, ledger, research, web, workspace, front
 
 
 def show(data):
+    from . import terminal_progress
+    terminal_progress.end_direct()
     print(json.dumps(data, ensure_ascii=False, indent=2))
 
 
@@ -587,7 +589,12 @@ def main():
 
 
 if __name__ == "__main__":
+    from . import terminal_progress
+    if len(sys.argv)>1 and sys.argv[1] in ("doctor","storage"):
+        terminal_progress.enable_direct()
     try:
         sys.exit(main())
     except (ValueError, OSError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
         sys.exit(f"ATHENA · {exc}")
+    finally:
+        terminal_progress.end_direct()

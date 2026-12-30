@@ -14,6 +14,12 @@ import tempfile
 import time
 import unittest
 
+if __package__:
+    from .terminal_progress import View
+else:
+    import runpy
+    View=runpy.run_path(str(Path(__file__).with_name("terminal_progress.py")))["View"]
+
 
 # Explicit case allowlist. Audited cases use private temporary trees, instance
 # fixtures and mocked Git operations. A new case or shared fixture disables
@@ -330,6 +336,7 @@ def qualify(*, suite_timeout=600):
     preparation = 0.0
     passed = False
     failure = None
+    view=View()
     try:
         groups,module_count = group_cases(cases(unittest.defaultTestLoader.discover("tests")))
         if not groups:
@@ -340,6 +347,8 @@ def qualify(*, suite_timeout=600):
         location,storage = scratch_location(slots)
         print(f"ATHENA · {count} checks across {module_count} suites · {len(groups)} jobs · "
               f"{slots} parallel workers · {storage} fixtures",flush=True)
+        if view.enabled:
+            view.update("Release qualification",0,count)
         context = multiprocessing.get_context("fork")
         queue = schedule(groups, history())
         report = time.monotonic() + 2
@@ -383,6 +392,7 @@ def qualify(*, suite_timeout=600):
                         metrics.extend(_read_metrics(scratch))
                         if process.exitcode or not (scratch/"result").exists():
                             if (scratch/"log").is_file():
+                                view.finish()
                                 print((scratch/"log").read_text(errors="replace")[-5000:],file=sys.stderr)
                             raise RuntimeError(f"Installation stopped in {name}")
                         checked, omitted = json.loads((scratch/"result").read_text())
@@ -393,8 +403,12 @@ def qualify(*, suite_timeout=600):
                         name = min(active,key=lambda k:active[k][2])
                         task = _current(active[name][1],name)
                         in_progress = sum(len(_read_metrics(s)) for _,s,_ in active.values())
-                        print(f"ATHENA · {done+in_progress}/{count} checks completed · {len(active)} active · "
-                              f"{now-start:.1f}s · {task}",flush=True)
+                        if view.enabled:
+                            view.update("Release qualification",done+in_progress,count,
+                                        detail=f"{len(active)} active · {task}")
+                        else:
+                            print(f"ATHENA · {done+in_progress}/{count} checks completed · {len(active)} active · "
+                                  f"{now-start:.1f}s · {task}",flush=True)
                         report = now+3
             finally:
                 _cancel(active)
@@ -403,11 +417,14 @@ def qualify(*, suite_timeout=600):
         if done != count or sorted(r["id"] for r in metrics) != sorted(expected_ids):
             raise RuntimeError("Incomplete installation checks")
         passed = True
+        if view.enabled:
+            view.update("Release qualification",done,count,finished=True)
         print(f"ATHENA · {done-skipped} passed · {skipped} skipped · {time.monotonic()-start:.1f}s",flush=True)
     except BaseException as exc:
         failure = type(exc).__name__
         raise
     finally:
+        view.finish()
         _report(dict(schema=1,revision=Path.cwd().name,elapsed=time.monotonic()-start,
                      preparation=preparation,workers=peak,storage=storage,tests=metrics,
                      expected=count,passed=passed,failure=failure,

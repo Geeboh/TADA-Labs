@@ -18,7 +18,7 @@ import stat
 import sys
 import time
 
-from . import backend, research, result_journal
+from . import backend, research, result_journal, terminal_progress
 
 PREFIX = "ATHENA · Doctor · "
 MAX_AGE = 7 * 86400
@@ -27,7 +27,7 @@ MAX_BATCH_ROWS = 128
 
 
 def report(message):
-    print(PREFIX + message, file=sys.stderr, flush=True)
+    terminal_progress.direct_report(PREFIX + message)
 
 
 def packed(value):
