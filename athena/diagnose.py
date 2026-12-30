@@ -251,6 +251,14 @@ def _postgres(sample, db):
         from . import pg_tuning
         # Shared counters have a distinct scope from authority-specific waits.
         sample["postgres_performance"] = pg_tuning.sample(db.raw)
+        sample["postgres_performance"]["storage_features"] = {
+            name: bool(getattr(db,name,False)) for name in
+            ("status_projection","throughput_indexes","receipt_queue","merit_projection","cold_payloads")}
+        from .pg_indexes import INDEXES, SCORE_INDEX
+        observed=sample["postgres_performance"].get("performance_index_counters")
+        if observed is not None:
+            sample["postgres_performance"]["missing_performance_indexes"] = sorted(
+                ({item[0] for item in INDEXES}|{SCORE_INDEX}) - set(observed))
         sample["postgres_performance"]["recommendations"]=pg_tuning.recommendations(
             sample["postgres_performance"],sample["host"])
         sample["postgres_performance"]["qualification_plan"]=pg_tuning.qualification_plan(
@@ -292,7 +300,8 @@ def _learning(base):
         result={"status":"available",**_metrics(state,("cycles","nominated")),
                 "scan":_metrics(scan,("cycle","source","cursor","upper","elapsed")),
                 "scan_counts":_metrics(scan.get("counts"),_LEARNING_COUNTS),
-                "last_step":_metrics(step,("at","rows","budget","seconds","study_replayed","study_proof_reused"))}
+                "last_step":_metrics(step,("at","rows","budget","seconds","study_replayed","study_proof_reused",
+                    "batch_rows","fetch_seconds","replay_seconds","scan_seconds","forecast_seconds"))}
         stamp=_metrics(step,("at",)).get("at")
         if stamp is not None and 0<=time.time()-stamp:
             result["step_age_seconds"]=round(time.time()-stamp,3)

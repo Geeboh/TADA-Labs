@@ -152,12 +152,7 @@ def _health(db, base):
     state = ("Paused" if mode == "paused" else "Draining" if mode == "stopped" and active else
              "Stopped" if mode == "stopped" else "Running" if active else "Interrupted")
     from . import pg_counts
-    if pg_counts.available(db):
-        counts={}
-        for _,state,_,count in pg_counts.trial_totals(db):
-            counts[state]=counts.get(state,0)+count
-    else:
-        counts = dict(db.execute("SELECT state,count(*) FROM trials GROUP BY state"))
+    counts = pg_counts.trial_state_totals(db)
     used = db.execute("SELECT coalesce(sum(allocated),0) FROM trials WHERE state='running'").fetchone()[0]
     from . import work_queue, trial_review
     technical = work_queue.summary(db,details=False)

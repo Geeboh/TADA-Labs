@@ -3,7 +3,7 @@ from contextlib import closing
 import json
 import time
 
-from . import resilience, instrument, reflection
+from . import resilience, instrument, reflection, pg_counts
 from . import calibration, performance, workspace as w
 from .research import dump, digest
 
@@ -43,15 +43,15 @@ def reserve(db, lab, weight):
 @resilience.transaction
 def due(db):
     previous = db.execute("SELECT time,decision,incidents,sample FROM improvements ORDER BY rowid DESC LIMIT 1").fetchone()
-    if previous and previous["decision"] == "running":
+    if previous and (previous["decision"] == "running" or
+                     (previous["decision"] == "blocked" and time.time()-previous["time"] < 60)):
         return None
-    sample = db.execute("SELECT count(*) FROM trials WHERE state='done'").fetchone()[0]
+    totals = pg_counts.trial_state_totals(db)
+    sample = totals.get("done",0)
     incidents = db.execute("SELECT coalesce(max(rowid),0) FROM lessons").fetchone()[0]
     prior = (previous["incidents"] or 0) if previous else 0
     delta = sample - ((previous["sample"] or 0) if previous else 0)
-    queue = db.execute("SELECT count(*) FROM trials WHERE state='queued'").fetchone()[0]
-    if previous and previous["decision"] == "blocked" and time.time()-previous["time"] < 60:
-        return None
+    queue = totals.get("queued",0)
     repair = None
     urgent = False
     if incidents:

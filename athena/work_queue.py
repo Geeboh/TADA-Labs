@@ -428,4 +428,4 @@ def refresh(db):
                       WHERE revision=? AND kind='phase' AND depth=0 AND topic<>'DISCOVERY' AND state IN ('done','failed')
                       AND finished <= ?
                       AND NOT EXISTS (SELECT 1 FROM projected_receipts p WHERE
-                          p.key LIKE 'analysis-pending:study:%')""",(w.ROOT.name,time.time()-86400))
+                          p.key LIKE 'analysis-pending:%' AND p.key LIKE 'analysis-pending:study:%')""",(w.ROOT.name,time.time()-86400))

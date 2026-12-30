@@ -40,6 +40,22 @@ class KnowledgeLearning(unittest.TestCase):
                 return
         self.fail("scan did not complete")
 
+    def test_adaptive_study_batches_resume_exact_cursor(self):
+        for stress in range(8):
+            self.study(256,stress)
+        state=k.load(self.base)
+        state["scan"]["source"]=1
+        state["study_batch"]=8
+        # Force a time slice at each row. Do not mistake a partial batch
+        # for the end of the source.
+        clock=iter(range(10000))
+        with patch.object(k.time,"monotonic",side_effect=lambda:next(clock)*3):
+            while state["scan"]["source"]==1:
+                k.scan_step(self.db,state,16)
+        self.assertEqual(state["scan"]["counts"]["study_replayed"],8)
+        self.assertEqual(state["scan"]["counts"]["study_done"],
+            self.db.execute("SELECT count(*) FROM research_jobs WHERE state='done'").fetchone()[0])
+
     def test_reconcile_replay_forecast_and_pause(self):
         for stress in range(8):
             self.study(256,stress)

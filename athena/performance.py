@@ -18,13 +18,17 @@ def _recent(db, lab, weight):
     # Keep a quiet lab visible even when another runs thousands of tiny jobs.
     rows = db.execute("""SELECT id, started, finished, allocated, state='done' AS ok
         FROM trials WHERE lab=? AND weight=? AND finished>started AND allocated>0
-        AND state IN ('done','failed') ORDER BY finished DESC,id DESC LIMIT ?""",
+        AND state IN ('done','failed') ORDER BY finished DESC NULLS FIRST,id DESC LIMIT ?""",
         (lab, weight, 2*WINDOW)).fetchall()
-    rows += db.execute("""SELECT p.trial AS id,p.started,p.finished,p.allocated,0 AS ok
-        FROM (SELECT * FROM prior_attempts WHERE lab=? ORDER BY finished DESC LIMIT ?) p
+    retries="""SELECT p.trial AS id,p.started,p.finished,p.allocated,0 AS ok
+        FROM (SELECT * FROM prior_attempts WHERE lab=? ORDER BY finished DESC,trial,attempt LIMIT ?) p
         JOIN trials t ON p.trial=t.id
         WHERE t.weight=? AND p.finished>p.started AND p.allocated>0
-        ORDER BY p.finished DESC LIMIT ?""", (lab, 6*WINDOW, weight, 2*WINDOW)).fetchall()
+        ORDER BY p.finished DESC,p.trial,p.attempt LIMIT ?"""
+    if getattr(db,"concurrent",False):
+        retries=retries.replace("JOIN trials t ON p.trial=t.id",
+            "JOIN LATERAL (SELECT weight FROM trials WHERE id=p.trial LIMIT 1) t ON true")
+    rows += db.execute(retries, (lab, 6*WINDOW, weight, 2*WINDOW)).fetchall()
     return sorted(rows, key=lambda x: (x["finished"], x["id"]), reverse=True)[:2*WINDOW]
 
 

@@ -1,6 +1,7 @@
 """Dispatch structural and timed comparisons from the director's worker pool."""
 from contextlib import ExitStack, closing
 from queue import SimpleQueue
+from threading import Event
 import json
 import math
 import shutil
@@ -69,6 +70,7 @@ class Research(ExitStack):
         self.reservoir_queued = None
         self.reservoir_watermark = 0
         self.history_task = None
+        self.history_census = Event()
         self.next_history = 0
         self.publication_active = False
         self.tuning = {}
@@ -342,12 +344,16 @@ class Research(ExitStack):
         target=min(8*slots,max(4*slots,int(rate)+slots))
         return min(target-slots,max(2*slots,slots+predicted))
 
+    def history_writer_pending(self):
+        return self.history_task is not None and not self.history_census.is_set()
+
     def maybe_refill(self,slots,pins,timing_due=False):
-        if (self.maintenance_pool is None or self.refill_task is not None or self.history_task is not None
+        if (self.maintenance_pool is None or self.refill_task is not None or self.history_writer_pending()
                 or self.review_drain or timing_due or self.reservoir_queued is None
                 or self.reservoir_queued>=self.reservoir_watermark):
             return
-        if (self.refill_turns>=4 or (self.refill_turns and not self.refill_added)) and time.monotonic()>=self.next_history:
+        if (self.history_task is None and (self.refill_turns>=4 or (self.refill_turns and not self.refill_added))
+                and time.monotonic()>=self.next_history):
             return  # Allow the due bounded historical-learning turn.
         self.refill_task=self.maintenance_pool.submit(self.refill,slots,pins,self.reservoir_watermark)
 
@@ -356,7 +362,7 @@ class Research(ExitStack):
         self.collect_refill()
         now=time.monotonic()
         if (not self.session or self.maintenance_pool is None or self.refill_task is not None
-                or self.history_task is not None or self.review_drain
+                or self.history_writer_pending() or self.review_drain
                 or any(j.get("kind") in ("storage","memory") for j in running.values())
                 or now<self.next_reservoir_probe):
             return
@@ -380,7 +386,14 @@ class Research(ExitStack):
         from . import ledger
         with closing(ledger.connect(self.base,timeout=.15)) as db:
             db.admission_seconds=.15
+            native=getattr(db,"concurrent",False)
             discovery_frontier.history_step(db)
+        # Refill may overlap the PostgreSQL census only after the frontier
+        # transaction closes, and only on census/forecast-only turns.
+        # Larger turns may nominate new work, and retain writer exclusion.
+        # SQLite keeps its single-writer exclusion on every turn.
+        if native and learning_budget<=16:
+            self.history_census.set()
         from . import knowledge_learning
         knowledge_learning.step(self.base,learning_budget)
 
@@ -403,6 +416,7 @@ class Research(ExitStack):
         self.next_history=time.monotonic()+5*(1+max(self.tuning.get("level",0),min(4,debt//max(1,slots))))
         from . import knowledge_learning
         self.refill_turns=0
+        self.history_census.clear()
         self.history_task=pool.submit(self.learn_history,knowledge_learning.budget(slots,sum(j.get("cost",1) for j in running.values()),debt))
 
     @instrument.measured("Research admission")

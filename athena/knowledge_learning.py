@@ -179,6 +179,25 @@ STUDY_SQL = """SELECT j.rowid AS seq,j.id,j.state,j.topic,j.recipe,j.report,j.st
       LEFT JOIN discovery_merit_sources s ON s.job=j.id"""
 
 
+# PK lookups after the bounded rowid seek. Without the lateral boundary,
+# PostgreSQL can hash/scan both complete evidence tables for a small batch.
+NATIVE_STUDY_SQL = """SELECT j.rowid AS seq,j.id,j.state,j.topic,j.recipe,j.report,j.started,j.finished,
+      m.report AS measurement_report,m.control,m.candidate,s.condition
+      FROM research_jobs j LEFT JOIN LATERAL (
+          SELECT report,control,candidate FROM discovery_measurements WHERE job=j.id LIMIT 1) m ON true
+      LEFT JOIN LATERAL (
+          SELECT condition FROM discovery_merit_sources WHERE job=j.id LIMIT 1) s ON true"""
+
+
+def study_batch(state,budget):
+    # Per-row cost varies from cheap references/proof hits to full replays.
+    # Adapt only to measured work; the scheduler budget is still a hard cap.
+    prior=state.get("study_batch",8)
+    if type(prior) is not int or not 1<=prior<=64:
+        prior=8
+    return min(budget,prior)
+
+
 def transfer(scan, row):
     count(scan,"transfer_links")
     if row["target_state"] == "done":
@@ -201,7 +220,14 @@ def scan_step(db, state, budget, *, base=None, cache=None, telemetry=None):
             FROM cross_checks c LEFT JOIN trials t ON t.id=c.target"""
     }[source]
     alias = {"trials":"", "research_jobs":"j.", "cross_checks":"c."}[source]
-    size = min(budget, 1 if budget<=16 else 16) if source=="research_jobs" else budget
+    native=getattr(db,"concurrent",False)
+    if native and source=="research_jobs":
+        sql=NATIVE_STUDY_SQL
+    elif native and source=="cross_checks":
+        sql="""SELECT c.rowid AS seq,t.state AS target_state,t.review AS target_review
+            FROM cross_checks c LEFT JOIN LATERAL (
+                SELECT state,review FROM trials WHERE id=c.target LIMIT 1) t ON true"""
+    size = study_batch(state,budget) if source=="research_jobs" else budget
     if source=="trials" and base is not None and budget>16:
         from . import analytics
         batch=analytics.learning_batch(base,db,scan["cursor"],scan["upper"],size)
@@ -224,9 +250,17 @@ def scan_step(db, state, budget, *, base=None, cache=None, telemetry=None):
                         count(scan,"trial_summary_reused")
                 scan["cursor"]=seq
             return _advance(scan,state,len(batch),size)
-    rows = getattr(db,"stream",db.execute)(sql+f" WHERE {alias}rowid>? AND {alias}rowid<=? ORDER BY {alias}rowid LIMIT ?",
-                                          (scan["cursor"],scan["upper"],size))
+    sql+=f" WHERE {alias}rowid>? AND {alias}rowid<=? ORDER BY {alias}rowid LIMIT ?"
+    args=(scan["cursor"],scan["upper"],size)
+    fetch_start=time.monotonic()
+    # Studies hold only bounded metadata/measurement rows, not raw trial
+    # evidence. End the native statement before doing CPU replays.
+    rows = (db.execute(sql,args).fetchall() if source=="research_jobs" else
+            getattr(db,"stream",db.execute)(sql,args))
+    fetch_seconds=time.monotonic()-fetch_start
     n=0
+    replay_start=time.monotonic()
+    before={k:scan["counts"].get(k,0) for k in ("study_replayed","study_proof_reused")}
     for row in rows:
         if source=="research_jobs":
             structural(scan,row,cache)
@@ -234,6 +268,20 @@ def scan_step(db, state, budget, *, base=None, cache=None, telemetry=None):
             (ordinary if source=="trials" else transfer)(scan,row)
         scan["cursor"] = row["seq"]
         n+=1
+        # A slow replay is indivisible, but never start an entire extra
+        # batch after the time slice expires. Resume from the exact cursor.
+        if source=="research_jobs" and time.monotonic()-replay_start>=2 and n<len(rows):
+            size=n
+            break
+    if source=="research_jobs":
+        elapsed=time.monotonic()-replay_start
+        if n:
+            target=max(1,min(64,int(n*1.5/max(.001,elapsed+fetch_seconds))))
+            state["study_batch"]=max(1,min(64,target,max(2,study_batch(state,64)*2)))
+        if telemetry is not None:
+            telemetry.update(batch_rows=n,fetch_seconds=fetch_seconds,replay_seconds=elapsed,
+                             study_replayed=scan["counts"].get("study_replayed",0)-before["study_replayed"],
+                             study_proof_reused=scan["counts"].get("study_proof_reused",0)-before["study_proof_reused"])
     return _advance(scan,state,n,size)
 
 
@@ -417,7 +465,9 @@ def step(base, limit):
         with closing(ledger.connect(base,read_only=True,timeout=.15,statement_timeout=2)) as db:
             if db.execute("SELECT mode FROM director").fetchone()[0]!="running":
                 return
-            if SOURCES[current["source"]]=="research_jobs" or (limit>16 and state["previous"] is not None):
+            forecast_due=(limit>16 or (state["previous"] is not None and
+                          time.time()-state.get("forecast_at",0)>=30))
+            if SOURCES[current["source"]]=="research_jobs" or (forecast_due and state["previous"] is not None):
                 from . import learning_proofs
                 try:
                     cache=stack.enter_context(learning_proofs.open_cache(base,db,verified))
@@ -431,13 +481,18 @@ def step(base, limit):
             telemetry={}
             scan_start=time.monotonic()
             n=scan_step(db,state,limit,base=base if requested else None,cache=cache,telemetry=telemetry)
+            telemetry["scan_seconds"]=time.monotonic()-scan_start
             if source=="trials" and limit>16 and getattr(db,"concurrent",False):
                 packet_cost(state,requested,telemetry,n,time.monotonic()-scan_start)
         # Forecast scoring is outside the census transaction. Every use
         # still checks current inputs against the authenticated proof.
-        if limit>16:
+        if forecast_due:
+            forecast_start=time.monotonic()
             with closing(ledger.connect(base,read_only=True,timeout=.15,statement_timeout=2)) as db:
                 forecasts(db,state,cache)
+            state["forecast_at"]=time.time()
+            telemetry["forecast_seconds"]=time.monotonic()-forecast_start
+        if limit>16:
             challenge(base,state,cache)
     current.pop("rank_cutoff",None)
     current["elapsed"]+=time.monotonic()-start

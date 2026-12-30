@@ -138,6 +138,14 @@ def trial_totals(db):
                       " WHERE relation='trials' AND n>0 GROUP BY 1,2,3")
 
 
+def trial_state_totals(db):
+    """Exact operational counts without reading historical evidence payloads."""
+    if not available(db):
+        return dict(db.execute("SELECT state,count(*) FROM trials GROUP BY state"))
+    return dict(db.execute("SELECT dim[2] state,sum(n) total FROM "+table(db)+
+                           " WHERE relation='trials' AND n>0 GROUP BY 1"))
+
+
 def review_totals(db,policy):
     if not available(db):
         return db.execute("SELECT state,count(*) FROM meta_trial_reviews WHERE policy=? AND current=1 GROUP BY state",(policy,))
