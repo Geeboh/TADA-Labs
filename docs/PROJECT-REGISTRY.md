@@ -40,3 +40,11 @@ URO, CE and ER (no new laboratory ID). See
 [the research register and executable pilot controls](ATHENA-ADAPTIVE-GEOMETRY.md).
 All original identifiers, evidence, sequencing and receiving qualification
 remain intact.
+
+## Progressive constraint reconstruction and property synthesis
+
+Owner-approved PCGR and AMPS are coordinated by ATHENA-RESEARCH within
+FRA-01, LAB-F01, LAB-001–004, CE and ER. See the
+[complete executable question register](ATHENA-NEXT-PHASE.md#pcgr--progressive-constraint-guided-reconstruction)
+and [bounded research protocol and development evidence](ATHENA-CONSTRAINT-RECONSTRUCTION.md).
+No additional LAB ID or production admission is created.

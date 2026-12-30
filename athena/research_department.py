@@ -12,6 +12,8 @@ PROGRAMMES = (
     dict(id="ASI",title="Adaptive Storage Intelligence (LAB-004)",owner=DEPARTMENT,purpose="Compare representation and access costs on isolated synthetic workloads.",link="#athena-research"),
     dict(id="UKR",title="Universal Knowledge Reuse",owner=DEPARTMENT,purpose="Validate applicability and transfer evidence under STD-KTR-01.",link="#athena-research"),
     dict(id="ER",title="Emergent Resilience",owner=DEPARTMENT,purpose="Test recovery and resilience under explicit fault domains.",link="#athena-research"),
+    dict(id="PCGR",title="Progressive Constraint-Guided Reconstruction",owner=DEPARTMENT,purpose="Intersect exact surviving witnesses, bound search and reject ambiguous repair.",link="#athena-research"),
+    dict(id="AMPS",title="Adaptive Mathematical Property Synthesis",owner=DEPARTMENT,purpose="Discover low-cost, complementary exact properties and verify their query and recovery value.",link="#athena-research"),
     dict(id="RA",title="Resource Arbitrage",owner=DEPARTMENT,purpose="Measure multidimensional costs and tradeoffs across programmes.",link="#athena-research"),
 
     dict(id="DATA",title="Database architecture and performance",owner=DEPARTMENT,

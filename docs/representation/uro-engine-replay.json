@@ -1,6 +1,6 @@
 {
   "historical_evidence_sha256": "4a929f567c85d06167d43a9667f892aa05e3eb55b554b907be88b8f94a632ab5",
-  "scope": "Exact AMG dispatch engine requalification; frozen FRA and URO comparison rows unchanged.",
+  "scope": "Exact AMG and PCGR/AMPS dispatch and registry requalification; frozen FRA and URO comparison rows unchanged.",
   "software": {
     "athena/atlas_algebra.py": {
       "bytes": 13029,
@@ -23,16 +23,16 @@
       "sha256": "287bece022346c01f0628baff57a0b2880a806d3254d3ef815c27c1918c1c70d"
     },
     "athena/atlas_replay.py": {
-      "bytes": 6280,
-      "sha256": "5e1fc8b87ad9cc937417be5d9eb69f85fac2b47469a0a88a7ef22da6de0ee0ca"
+      "bytes": 6365,
+      "sha256": "85214a070fb8222bb38c0fa42a59a193dd4834b551d077fb89323bccfd0730ba"
     },
     "athena/deep_dive_guard.py": {
       "bytes": 2118,
       "sha256": "7c0665f04d2b01e9ad9fb669ac6ec3eefcad4f2abb5d724d9471e76da80db782"
     },
     "athena/next_phase.py": {
-      "bytes": 23281,
-      "sha256": "c0e9ab87f39955be4dd423cfc1c4a6a6f6d4b7eae2b6adc215c0ce51fa7812a5"
+      "bytes": 23786,
+      "sha256": "17c21b16b2b03a7d8bbb22b21f299b092c96e6ec94bec3611e0f9550b35ecd32"
     },
     "athena/phase_atlas.py": {
       "bytes": 3659,
@@ -43,8 +43,12 @@
       "sha256": "5af1d4dd8a8d9c34d2978a28951dcece8c15bfc9b6933f07d6196d3993a4b760"
     },
     "athena/phase_knowledge.py": {
-      "bytes": 29825,
-      "sha256": "b08b0fb59947d061edf79fef6d414e0805f2f25d1ddddc38569fbbf78fb59a47"
+      "bytes": 29955,
+      "sha256": "0560bf6f2a2a2e4f33aa0f10ee287822fc3c4eb31f4feb32712a7c82e4884ee5"
+    },
+    "athena/phase_reconstruction.py": {
+      "bytes": 26932,
+      "sha256": "9176e92cef257b93a9eef409992691ceb7ccdd037b7f1af84806aefd9e27686d"
     },
     "athena/uro_geometry.py": {
       "bytes": 12435,

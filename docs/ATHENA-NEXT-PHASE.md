@@ -95,3 +95,45 @@ RAD-14, BIT-06/11, URO-13/20/116/134. The finite initial study wave is
 seeded after DATA witnesses; every older root remains. Measured positive,
 equal and adverse relationships feed additional bounded grammar questions.
 No new lab identity or production admission.
+
+## PCGR — Progressive Constraint-Guided Reconstruction
+
+Owner approved 30 December 2026: all twelve questions enter the existing
+ATHENA-RESEARCH unified queue. Prior ER/AMG/URO/FRA questions remain intact.
+The initial synthetic pilots are executable, not independently qualified
+receiving discoveries. Their exact protocols and negative controls are in
+[the research charter](ATHENA-CONSTRAINT-RECONSTRUCTION.md).
+
+| ID | Approved objective | Initial experiment / existing links |
+| --- | --- | --- |
+| PCGR-01 | Algebraic checksum inversion | CRC-32 GF(2) known erasures; ER-07, URO-20. |
+| PCGR-02 | Hierarchical checksum localisation | SHA tree versus flat leaf witnesses; LAB-004, ER-07. |
+| PCGR-03 | Multidimensional constraint intersection | Row/column sums with complete candidate sets; ER-02, LAB-003. |
+| PCGR-04 | Statistical fingerprint reconstruction | Exact min/max, sum, product, squared sum; FRA-01. |
+| PCGR-05 | Progressive uncertainty elimination | Incremental intersections versus re-enumeration; ER-04, AMG-certainty. |
+| PCGR-06 | Adaptive brute-force repair | Bounded residue and range search, digest verification; ER-07. |
+| PCGR-07 | Repair through cross-dataset relationships | Exact modular offset, drift falsifier; LAB-003. |
+| PCGR-08 | Retrospective improvement of repairability | Unchanged archived data and new applicable equality rule; UKR, EXTRACTION. |
+| PCGR-09 | Minimum-cost reconstruction metadata | Exhaustive property-subset search versus already strong baseline; ER-02. |
+| PCGR-10 | Self-healing compressed representations | Constraint repair in reversible residual frame; LAB-003, URO-13. |
+| PCGR-11 | Information-theoretic recovery boundaries | Ambiguous sum witnesses and duplicate constraints; ER-01, ER-07. |
+| PCGR-12 | Joint optimisation of compression, access and resilience | Query sum reused for known erasure at paid byte cost; ER-02, ER-05. |
+
+## AMPS — Adaptive Mathematical Property Synthesis
+
+Owner approved 30 December 2026 alongside PCGR. These six IDs group the six
+approved synthesis objectives; they do not create new laboratory or IDEA IDs.
+
+| ID | Approved objective | Initial experiment |
+| --- | --- | --- |
+| AMPS-01 | Discover cheapest-to-calculate properties | Fused vs separate exact property passes. |
+| AMPS-02 | Discover cheapest-to-store properties | Paid exact bounded fields versus fixed-width control. |
+| AMPS-03 | Find properties revealing previously unknown information | Complete pair-domain signature partition and conditional candidate census. |
+| AMPS-04 | Identify combinations uniquely describing each data class | Declared repeated-value class versus arbitrary pairs; selector cost included. |
+| AMPS-05 | Eliminate properties derivable from other properties | Exact sum-of-squares identity from sum and product. |
+| AMPS-06 | Discover properties serving queries, storage and repair together | Finite feasible subset frontier requiring directly retained sum plus unique repair. |
+
+The AMPS-03/06 managed receipts automatically seed additional alphabet and
+class experiments, including after ties or adverse results. Revision/recipe
+deduplication and the existing supervisor determine admission and preserve
+history. Separate deep-dive proposals retain the existing cost/approval gate.

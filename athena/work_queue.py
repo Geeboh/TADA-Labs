@@ -104,7 +104,8 @@ def seed(db):
         # Finite first wave, not a permanent admission override. Existing
         # merit credit, lab pinning, FIFO and exploration quotas are unchanged.
         first = (list(phase.phase_database.TOPICS) + list(phase.phase_geometry.TOPICS)
-                 + list(phase.phase_geometry.PRIORITY))
+                 + list(phase.phase_geometry.PRIORITY)
+                 + list(phase.phase_reconstruction.PRIORITY))
         for topic in dict.fromkeys(first+list(phase.TOPICS)):
             add(db,topic,{})
 
@@ -233,7 +234,7 @@ def outcome(job, row):
     metric = job["metric"]
     values = [a["cost"].get(metric,a["work"].get(metric)) for a in arms[:2]]
     children = []
-    if job["atlas"] and job["topic"]!=discovery.TOPIC:
+    if (job["atlas"] or job["topic"] in phase.phase_reconstruction.FOLLOWUPS) and job["topic"]!=discovery.TOPIC:
         children = investigations.children(job["topic"],job["params"],decision,arms)
     return values,decision["reason"],children
 
