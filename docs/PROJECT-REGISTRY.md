@@ -23,6 +23,7 @@ Approved research does not mean the selected codec, data format, software implem
 | INV-* | Row-alignment investigations | Three predictor-specific branches admitted by evidence. No new TADA IDEA numbers. |
 | EXTRACTION | [Mathematical relationship extraction](ATHENA.md#relationship-extraction-lab) | Autonomous side lab for synthesis, falsification and full historical rescans. Empirical results remain subject to review. |
 | ATHENA-META | [Institutional research](ATHENA-INTELLIGENCE.md) | Studies past research decisions and tests forecasts against future outcomes on `improvement/athena-meta`. |
+| ATHENA-SYNTHESIS | [Knowledge Synthesis and Evolution](STD-KSE-01.md) | Extends META historical learning and existing research exchange/frontier; no new lab ID or approval authority. |
 | ATHENA-RESEARCH | [Technical and scientific methodology research](ATHENA-RESEARCH.md) | Dedicated autonomous programme register and disposable comparative technical studies, including database architecture and performance and [adaptive memory-first execution (STD-MFE-01)](STD-MFE-01.md). |
 | ATHENA-ENGINEERING | [Operational repair and verification](ATHENA-ENGINEERING.md) | Extends ATHENA-META with isolated source repair studies, independent review, guarded releases and local regression monitoring. |
 | POLYMORPH | [IDEA-059 — Multi-Interpretation Information Architecture](IDEA-059-POLYMORPH.md) | Owner-approved A–P; nine bounded synthetic topics in existing ATHENA-RESEARCH and labs. Registration, execution, independent qualification and adoption are separate. |

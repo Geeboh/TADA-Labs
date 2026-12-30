@@ -995,9 +995,64 @@ function engineeringView(root){
       table("Strategy outcomes",["Symptom","Strategy","Attempts","Deferred","Verified","Rolled back","Verified share"],
         (e.strategies||[]).map(r=>[r.kind,r.strategy,num(r.attempts),num(r.deferred),num(r.verified),num(r.reverted),pct(r.rate)]),[0,1])));
 }
+function synthesisView(root){
+  const k=data.learning?.synthesis||{}, t=k.throughput||{}, pos=k.progress||{};
+  root.append(panel("ATHENA-SYNTHESIS · Knowledge & Discoveries",
+    note(k.status||"Waiting for the first synthesis census."),
+    note(k.boundary||"No evidence available yet."),
+    note(k.as_of?"Last completed pass ended "+new Date(k.as_of*1000).toISOString():"No completed synthesis pass."),
+    metrics([["Digest-checked question observations",num(k.observations)],["Cross-lab candidates (sample)",num(k.cross_lab_candidates)],
+      ["Composite hypotheses nominated",num(k.nomination_count)],["Completed passes",num(k.cycles)],
+      ["Last batch rows / second",num(t.rows_per_second,2)],["Adaptive batch budget",num(t.last_budget)],
+      ["Pending sequence span",num(pos.remaining_sequence_span)],["New sequence span beyond horizon",num(t.new_sequence_span)],
+      ["Omitted observations",num(k.omitted)],["Example capacity omissions",num(k.example_omitted)]]),
+    note("The graph is a bounded local evidence sample. Counts refer to the displayed rolling pass; sequence spans are not counts of completed experiments.")));
+  const links=k.relationships||[];
+  if(!links.length)root.append(panel("Emerging relationships",empty("No cross-lab relationship in the retained sample yet.")));
+  else {
+    const filter=select("synthesis-kind","Relationship type",[["all","All"],["Contrasting outcomes","Contrasting outcomes"],["Shared research question","Shared research question"]],"all");
+    const filtered=links.filter(x=>choice["synthesis-kind"]==="all"||x.kind===choice["synthesis-kind"]);
+    if(!filtered.length)root.append(panel("Emerging relationships",controls(filter),empty()));
+    else {
+      const selector=select("synthesis-link","Relationship",filtered.map(x=>[x.id,x.question]),filtered[0].id);
+      const x=filtered.find(x=>x.id===choice["synthesis-link"])||filtered[0];
+      const chart=el("div",""), graph=canvas(chart,700,Math.max(240,58*x.examples.length),"Question and evidence witnesses");
+      const cy=Math.max(120,29*x.examples.length);
+      svg(graph,"rect",{x:12,y:cy-27,width:218,height:54,rx:9,fill:"#64748b","fill-opacity":".18",stroke:"#64748b"});
+      svg(graph,"text",{x:121,y:cy-4,"text-anchor":"middle",fill:"currentColor","font-size":13},x.kind);
+      svg(graph,"text",{x:121,y:cy+14,"text-anchor":"middle",fill:"currentColor","font-size":11},x.labs.length+" represented labs");
+      const detail=el("p","sub","Select an evidence node for its observed review and outcome.");
+      x.examples.forEach((e,i)=>{
+        const y=29+i*58, c=e.outcome==="Negative"?"#c26735":e.outcome==="Positive"?"#38918a":"#64748b";
+        svg(graph,"line",{x1:230,y1:cy,x2:310,y2:y,stroke:c,"stroke-opacity":.7});
+        const node=svg(graph,"g",{});
+        svg(node,"rect",{x:310,y:y-20,width:370,height:40,rx:7,fill:c,"fill-opacity":.12,stroke:c});
+        svg(node,"text",{x:322,y:y-2,fill:"currentColor","font-size":12},e.id);
+        svg(node,"text",{x:322,y:y+13,fill:"currentColor","font-size":10},e.outcome+" · "+e.review);
+        interactive(node,e.id+" "+e.outcome,()=>{detail.replaceChildren(trial(e.id)," · "+e.lab+" · "+e.outcome+" · observed review: "+e.review)});
+      });
+      root.append(panel("Emerging relationships",controls(filter,selector),el("h4","",x.question),
+        note(x.explanation),note(x.validation),chart,detail,
+        note(x.shared_input_witness?"At least two witnesses share a recorded input hash. Protocol equivalence is unproven.":"No shared input hash witness in this sample."),
+        table("Evidence witnesses",["Trial","Lab","Outcome","Review when scanned"],x.examples.map(e=>[trial(e.id),e.lab,e.outcome,e.review]),[0]),
+        el("h4","","How to investigate the relationship"),note(x.next_test)));
+    }
+  }
+  root.append(panel("Recorded cross-project transfers · STD-KTR-01",
+    note("These are existing exchange routes, not authorisation to deploy or a new qualification."),
+    table("Transfer witnesses",["Source","Recipient","Target","Target state","Observed target review"],
+      (k.transfers||[]).map(e=>[trial(e.source),e.recipient,trial(e.target),e.state,e.review]),[0,2])));
+  const l=data.learning||{};
+  root.append(panel("Mathematical relationships and counterexamples",
+    note("The existing learning engine replays bounded structural comparisons. This table preserves their observed reversals."),
+    table("Cross-family replay groups",["Comparison","Families","Witnesses"],(l.cross_domain||[]).map(g=>[g.label,Object.keys(g.families||{}).join(", "),Object.values(g.family_examples||g.examples||{}).join(", ")]),[0,2]),
+    table("Contradictions",["Comparison","Positive direction","Negative direction","Ties"],(l.contradictions||[]).map(g=>[g.label,num(g.wins),num(g.losses),num(g.ties)]),[0]),
+    note("Retrospective deep-dive recommendations remain in Research decisions; their recorded approvals are unchanged."),
+    anchor("#decisions","Open Research decisions")));
+}
 const tabs=[
   ["research","Research",researchView],["exchange","Cross-lab flow",exchangeView],["lineage","Lineage",lineageView],
-  ["compare","Lab profiles",compareView],["health","System health",runtimeView],["meta","ATHENA-META",metaView],["ab","A/B study",abView],["athena-research","ATHENA-RESEARCH",departmentResearchView],["decisions","Research decisions",decisionCentreView],["representations","FRA-01",representationView],["engineering","Engineering",engineeringView]
+  ["compare","Lab profiles",compareView],["health","System health",runtimeView],["meta","ATHENA-META",metaView],["synthesis","Knowledge & Discoveries",synthesisView],["ab","A/B study",abView],["athena-research","ATHENA-RESEARCH",departmentResearchView],["decisions","Research decisions",decisionCentreView],["representations","FRA-01",representationView],["engineering","Engineering",engineeringView]
 ];
 function viewKey(){return tabs.find(t=>t[0]===location.hash.slice(1))||tabs[0]}
 for(const [key,label] of tabs)$("tabs").append(anchor("#"+key,label));
@@ -1010,7 +1065,7 @@ function draw(){
     if(a.hash==="#"+key)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");
   }
   const root=$("view");root.replaceChildren();
-  if(!data.generated&&key!=="health"&&key!=="engineering"&&key!=="athena-research"&&key!=="representations"&&key!=="decisions")root.append(empty("Waiting for ATHENA’s first research snapshot."));else render(root);
+  if(!data.generated&&key!=="health"&&key!=="engineering"&&key!=="athena-research"&&key!=="representations"&&key!=="decisions"&&key!=="synthesis")root.append(empty("Waiting for ATHENA’s first research snapshot."));else render(root);
   for(const n of root.querySelectorAll(".scroll")){
     if(positions.has(n.dataset.scroll))n.scrollTo(...positions.get(n.dataset.scroll));
   }

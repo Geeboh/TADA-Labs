@@ -18,6 +18,8 @@ The dashboard’s [Foundational Rules](docs/ATHENA.md#foundational-rules) page g
 
 Open **[ATHENA](docs/ATHENA-INTELLIGENCE.md)** on the dashboard to explore research over time, cross-lab transfers, dead ends, efficiency, system health and repair priorities. ATHENA-META checks proposed directions against later evidence and runs bounded A/B comparisons on eligible queued work. Recurring operational failures move up the improvement queue. The telemetry stays on your installation.
 
+[ATHENA-SYNTHESIS](docs/ATHENA-SYNTHESIS.md) extends the existing historical-learning engine with a bounded, evidence-linked Knowledge & Discoveries Centre, cross-lab relationships, and composite research hypotheses under [STD-KSE-01](docs/STD-KSE-01.md).
+
 [ATHENA-ENGINEERING](docs/ATHENA-ENGINEERING.md) investigates recurring operational faults while labs continue working. It compares bounded source repairs, requests independent OMP review and publishes qualifying changes through GitHub. The **Engineering** tab tracks each investigation and its outcome. Managed engineering can incur model charges.
 
 [ATHENA-RESEARCH](docs/ATHENA-RESEARCH.md) runs permanent local technical studies, including [STD-MFE-01 adaptive memory-first execution](docs/STD-MFE-01.md), and records supported candidates for Engineering and cross-project knowledge transfer without changing production storage. [STD-POC-01](docs/STD-POC-01.md) governs the permanent profile–optimise–confirm cycle. [STD-CSE-01](docs/STD-CSE-01.md) governs concurrency safety, atomic ownership, adversarial qualification and retrospective audits. [STD-ORS-01](docs/STD-ORS-01.md) governs operational responsiveness and service isolation.
