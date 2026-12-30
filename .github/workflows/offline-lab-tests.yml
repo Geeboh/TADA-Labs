@@ -150,4 +150,5 @@ jobs:
         env:
           ATHENA_TEST_POSTGRES_DSN: postgresql://postgres:athena-fixture-only@127.0.0.1:5432/postgres
           ATHENA_SCALE_FIXTURE: '1'
-        run: "$RUNNER_TEMP/athena-scale/bin/python" -B scripts/qualify-parquet-scale.py
+        run: |
+          "$RUNNER_TEMP/athena-scale/bin/python" -B scripts/qualify-parquet-scale.py
