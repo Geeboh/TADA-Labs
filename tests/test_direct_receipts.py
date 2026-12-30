@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 from athena import (backend, evidence_store, ledger, native_receipts as n,
-                    operational_storage, postgres_ledger, research, result_journal as j)
+                    operational_storage, postgres_ledger, pg_receipt_queue, research, result_journal as j)
 import test_operational_storage
 
 
@@ -104,6 +104,7 @@ class Native(unittest.TestCase):
         import psycopg
         with psycopg.connect(self.dsn,autocommit=True) as db:
             db.execute("DROP SCHEMA "+postgres_ledger.schema_name(self.schema)+" CASCADE")
+            db.execute("DROP SCHEMA IF EXISTS "+postgres_ledger.quote(pg_receipt_queue.projection_schema(self.schema))+" CASCADE")
 
     def claim(self):
         job=ledger.claim(self.db,{"LAB-001"})
@@ -159,6 +160,28 @@ class Native(unittest.TestCase):
             self.assertEqual(reopened.execute("SELECT count(*) FROM evidence_objects").fetchone()[0],0)
             self.assertEqual(backend.verify_archive(self.base,reopened),2)
         self.assertFalse(list(self.journal.pending()))
+
+    def test_valid_hidden_receipt_recovers_from_canonical_authority(self):
+        # Drain the fixture before installing the optional projection; reopen
+        # with its new catalog binding before creating genuine evidence.
+        ledger.control(self.db,{"mode":"stopped"})
+        self.db.close()
+        operational_storage.activate_indexes(self.base,receipt_queue=True)
+        self.db=self.enterContext(closing(ledger.connect(self.base)))
+        ledger.control(self.db,{"mode":"running"})
+        job,result=self.claim()
+        with self.journal.direct_pool():
+            entry=self.stage(job,result)
+            self.assertTrue(entry.record)
+        key=j.decode_record(entry.record)["key"]
+        target=pg_receipt_queue.table(self.schema)
+        with self.db:
+            self.db.raw.execute("DELETE FROM "+target+" WHERE key=%s",(key,))
+        self.assertEqual(n.pending(self.db),[])
+        self.assertEqual(j.replay(self.journal,self.db,self.engine),1)
+        self.assertEqual(j.replay(self.journal,self.db,self.engine),0)
+        self.assertEqual(self.db.execute("SELECT state FROM trials WHERE id=?",(job["id"],)).fetchone()[0],"done")
+        self.assertEqual(backend.verify_archive(self.base,self.db),1)
 
     def test_ambiguous_commit_fallback_reconciles_exactly_once(self):
         job,result=self.claim()

@@ -34,6 +34,11 @@ def cli():
     storage.add_argument("--destination",type=Path,help="cold-relocate only: existing private durable archive directory")
     storage.add_argument("--without-status-projection",action="store_true",
                          help="indexes only: deactivate rebuildable native status counters while drained")
+    receipt_options=storage.add_mutually_exclusive_group()
+    receipt_options.add_argument("--receipt-queue",dest="receipt_queue",action="store_true",default=None,
+                         help="indexes only: activate rebuildable native receipt worklist while drained")
+    receipt_options.add_argument("--without-receipt-queue",dest="receipt_queue",action="store_false",
+                         help="indexes only: deactivate rebuildable native receipt worklist while drained")
     storage.add_argument("--start",action="store_true",help="launch after successful managed setup, receipt or index activation")
     site = subs.add_parser("pages", help="inspect the GitHub Pages publisher")
     subs.add_parser("updates", help="inspect managed software updates")
@@ -98,6 +103,8 @@ def cli():
     args=p.parse_args()
     if args.command=="storage" and (args.destination is not None)!=(args.action=="cold-relocate"):
         p.error("--destination is required only for storage cold-relocate")
+    if args.command=="storage" and args.receipt_queue is not None and args.action!="indexes":
+        p.error("receipt queue options require storage indexes")
     if args.command=="storage" and args.without_status_projection and args.action!="indexes":
         p.error("--without-status-projection requires storage indexes")
     if args.command=="storage" and args.sample is not None and args.action!="profile":
@@ -108,6 +115,8 @@ def cli():
 
 
 def dashboard(base, args, shutdown):
+    from .operations_status import Operations
+    operations=Operations()
     threads = []
     ready = threading.Event()
     scheduler = None
@@ -120,9 +129,11 @@ def dashboard(base, args, shutdown):
             started = time.monotonic()
             try:
                 director.run(base, continuous=True, start=False, shutdown=shutdown, ready=ready,
-                             session=scheduler.session if scheduler else None, dashboard_owned=True)
+                             session=scheduler.session if scheduler else None, dashboard_owned=True, operations=operations)
                 return
             except Exception as exc:
+                ready.clear()
+                operations.mark("Director recovery retry", "starting")
                 resilience.incident(base, "Director", exc)
                 if time.monotonic() - started >= 60:
                     delay = 1
@@ -143,6 +154,8 @@ def dashboard(base, args, shutdown):
         try:
             supervise()
         finally:
+            ready.clear()
+            operations.mark("Director stopped", "idle")
             with launch_lock:
                 if scheduler:
                     try:
@@ -163,6 +176,7 @@ def dashboard(base, args, shutdown):
                     except OSError as exc:
                         resilience.incident(base, "Updater scheduling", exc)
                 ready.clear()
+                operations.mark("Starting director")
                 thread = threading.Thread(target=background)
                 threads[:] = [thread]
                 thread.start()
@@ -182,7 +196,7 @@ def dashboard(base, args, shutdown):
             if args.managed and (base / "shutdown").exists():
                 return
             with launch_lock:
-                if scheduler and not shutdown.is_set() and (any(t.is_alive() for t in threads) or not workspace.active(base)):
+                if scheduler and ready.is_set() and not shutdown.is_set() and (any(t.is_alive() for t in threads) or not workspace.active(base)):
                     try:
                         for service_stage, tick in (("updater", scheduler.tick),
                                                     ("engineering", scheduler.engineering_tick),
@@ -196,7 +210,7 @@ def dashboard(base, args, shutdown):
                         resilience.incident(base,"Engineering scheduling",exc)
 
     service_thread=None
-    with web.server(base, args.port, launch, lan=args.lan, study_scheduler=study_scheduler) as httpd:
+    with web.server(base, args.port, launch, lan=args.lan, study_scheduler=study_scheduler, operations=operations) as httpd:
         try:
             if args.handover and workspace.active(base):
                 raise RuntimeError("A separate director owns this ledger")
@@ -207,18 +221,13 @@ def dashboard(base, args, shutdown):
             warm = (args.start and not library.is_symlink() and
                     all((library / name).is_file() and not (library / name).is_symlink()
                         for name in ("index.html", "register.json")))
-            if not warm and not workspace.active(base):
+            if not args.start and not warm and not workspace.active(base):
                 director.department(base, "Documentation", director.render, base)
             if args.start:
                 with closing(ledger.connect(base)) as db:
                     ledger.control(db, {"mode": "running"})
                 if not workspace.active(base):
                     launch()
-                if args.handover:
-                    deadline = time.monotonic() + 30
-                    while not ready.wait(.1):
-                        if shutdown.is_set() or not any(t.is_alive() for t in threads) or time.monotonic() >= deadline:
-                            raise RuntimeError("Director did not start")
             address = web.url(httpd)
             with tempfile.TemporaryDirectory(dir=base) as tmp:
                 record = Path(tmp) / "url"
@@ -226,11 +235,21 @@ def dashboard(base, args, shutdown):
                 record.replace(endpoint)
             if args.lan:
                 print("LAN dashboard · Full control without sign-in on this private network.", flush=True)
-            print(address, flush=True)
+            if not args.handover:
+                print(address, flush=True)
             httpd.timeout = 0.5
             service_thread=threading.Thread(target=supervise_services,name="athena-services")
             service_thread.start()
+            handover_pending = args.handover
+            deadline = time.monotonic() + 120
             while not shutdown.is_set():
+                if handover_pending:
+                    if ready.is_set():
+                        handover_pending = False
+                        # Legacy supervisors treat this line as director readiness.
+                        print(address, flush=True)
+                    elif not any(t.is_alive() for t in threads) or time.monotonic() >= deadline:
+                        raise RuntimeError("Director did not start")
                 if args.managed and (base / "shutdown").exists():
                     break
                 httpd.handle_request()
@@ -350,6 +369,7 @@ def main():
                             state["performance_indexes"]=db.performance_indexes
                             state["merit_projection"]=db.merit_projection
                             state["status_projection"]=db.status_projection
+                            state["receipt_queue"]=db.receipt_queue
                             state["throughput_indexes"]=db.throughput_indexes
                     except (ValueError,RuntimeError,sqlite3.Error,OSError):
                         pass
@@ -376,7 +396,8 @@ def main():
             if args.action=="receipts":
                 show(operational_storage.activate_receipts(base))
             elif args.action=="indexes":
-                show(operational_storage.activate_indexes(base,status_projection=not args.without_status_projection))
+                show(operational_storage.activate_indexes(base,status_projection=not args.without_status_projection,
+                                                         receipt_queue=args.receipt_queue))
             else:
                 show(managed_storage.setup(base,os.environ.get("ATHENA_POSTGRES_DSN")))
             if cfg.get("phase","active")!="active":

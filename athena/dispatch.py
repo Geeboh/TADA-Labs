@@ -148,12 +148,14 @@ class Research(ExitStack):
         now = time.monotonic()
         sample = None
         if now >= self.next_sample:
-            cfg = db.execute("SELECT mode,slots FROM director").fetchone()
             finished=[(f,j) for f,j in running.items() if f.done()]
             done_set={f for f,_ in finished}
             executing=[j for f,j in running.items() if f not in done_set]
             observed_at=time.time()
             roster=flow_events.execution_sample(self.base,executing,self.display_steps)
+            if getattr(self,"operations",None) is not None:
+                self.operations.publish({"execution":roster})
+            cfg = db.execute("SELECT mode,slots FROM director").fetchone()
             used=sum(j["cost"] for j in executing)
             nontechnical=sum(j["cost"] for j in executing if "kind" not in j)
             phase_eligible = queue.eligible_phase(db,self.pins)

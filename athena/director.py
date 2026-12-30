@@ -358,15 +358,22 @@ def _report_drain(base, running, window, parallel, serial):
 
 
 def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=None, session=None,
-        *, dashboard_owned=False):
+        *, dashboard_owned=False, operations=None):
+    def startup(stage):
+        if operations is not None:
+            operations.mark(stage)
+
+    startup("Opening ledger authority")
     with (w.admitted_owner(base, "director", inherited=dashboard_owned),
           closing(l.initialize(base)) as db, flow_events.recording(base)):
         if hasattr(db,"own_director"): db.own_director()
         if getattr(db,"cold_payloads",False):
+            startup("Verifying archived evidence")
             from . import cold_storage, operation_telemetry
             with (closing(cold_storage.Reader(base,db)) as reader,
                   operation_telemetry.observe(base,db,"startup archive") as operation):
                 reader.check_inventory(full=True,operation=operation)
+        startup("Checking pinned engines")
         db.execute("PRAGMA busy_timeout=150")
         db.admission_seconds=.15
         engine = l.settings(db)["engine"]
@@ -374,17 +381,22 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             raise ValueError("engine changed. Keep earlier evidence and run with its pinned revision")
         frontier.check_runtime(db)
         exchange.check_runtime(db)
+        startup("Reconciling durable receipts")
         journal = result_journal.open_existing(base)
         if journal is not None:
             result_journal.replay(journal, db, engine)
         else:
             result_journal.require_analysis_drained(db)
         journal_writes = journal is not None and os.environ.get(result_journal.FLAG,"on") == "on"
+        startup("Recovering interrupted claims")
         l.recover(db)
         trial_review.recover(db)
+        startup("Recovering managed studies")
         comparisons = dispatch.Research(base,session if continuous else None)
+        comparisons.operations = operations
         comparisons.journal = journal if journal_writes else None
         comparisons.recover(db)
+        startup("Checking scientific extraction and session")
         if continuous:
             extraction.check_engine(db)
         if start:
@@ -681,6 +693,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 window.split_budget=True
                 comparisons.maintenance_pool=reservoir
                 comparisons.native_projector=parallel
+            if operations is not None:
+                operations.mark("Scheduler ready", "ready")
             if ready is not None:
                 ready.set()
             while True:

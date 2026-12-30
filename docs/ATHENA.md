@@ -338,3 +338,11 @@ For migration to the compressed historical tier, follow the guarded
 [direct Parquet preparation and physical reclamation procedure](ATHENA-STORAGE-TRANSITION.md#direct-parquet-evidence-tier-next-phase).
 The first command is resumable and retains PostgreSQL originals; only the
 separate backup-confirmed reclaim command changes their physical representation.
+
+### Operational responsiveness
+
+The dashboard can report startup stages independently of scientific readiness.
+A full archive verification/recovery still precedes scientific admission.
+`athena storage indexes --receipt-queue` is an opt-in acceleration of native
+receipt lookup (drain first); ordinary activation retains the current choice.
+See [STD-ORS-01](STD-ORS-01.md) for tradeoffs and qualification.

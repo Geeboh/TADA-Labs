@@ -154,7 +154,7 @@ def catalog_hash(db,schema,*,expected_manifest=None,auxiliary=None):
                     raise ValueError("Incomplete native status projection verification")
                 aux_rows.append(cursor.fetchall())
             if sha256(json.dumps(aux_rows,sort_keys=True).encode()).hexdigest()!=aux_digest:
-                raise ValueError("Native "+("status projection catalog" if aux_schema.endswith("_perf") else "Parquet evidence catalog")+" differs from activation")
+                raise ValueError("Native "+("status projection catalog" if aux_schema.endswith("_perf") else "receipt obligations catalog" if aux_schema.endswith("_obligations") else "Parquet evidence catalog")+" differs from activation")
         if cursor.nextset():
             raise ValueError("Unexpected native catalog verification result")
     return sha256(json.dumps(rows,sort_keys=True).encode()).hexdigest()
@@ -467,6 +467,10 @@ class Session:
                 digest=pg_counts.fingerprint(self.raw,schema)
                 self.status_projection=bool(digest)
                 self.status_projection_catalog=(pg_counts.projection_schema(schema),digest) if digest else None
+                from . import pg_receipt_queue
+                digest=pg_receipt_queue.fingerprint(self.raw,schema)
+                self.receipt_queue=bool(digest)
+                self.receipt_queue_catalog=(pg_receipt_queue.projection_schema(schema),digest) if digest else None
             except BaseException:
                 self.close()
                 raise
@@ -557,6 +561,7 @@ class Session:
         if actual!=expected:
             raise ValueError("Native ledger table inventory differs from contract")
         auxiliaries=[a for a in (getattr(self,"status_projection_catalog",None),
+                         getattr(self,"receipt_queue_catalog",None),
                          getattr(self,"parquet_catalog",None) if expected_manifest is not None else None) if a]
         if self.catalog_sha256!=catalog_hash(self.raw,self.schema,expected_manifest=expected_manifest,
                 auxiliary=auxiliaries or None):

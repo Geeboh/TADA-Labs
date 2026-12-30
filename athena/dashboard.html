@@ -280,6 +280,7 @@ footer{color:var(--soft);font-size:14px}
 <!-- NETWORK -->
 <noscript>Enable JavaScript to use live controls. The discovery library is still available.</noscript>
 <p id="stale" class="warning" role="alert"></p>
+<p id="operational" role="status" class="muted">Connecting to operational telemetry…</p>
 <section class="play" aria-label="Director controls">
 <div class="row">
 <div id="status"><i class="dot"></i><span id="state">Connecting</span></div>
@@ -505,6 +506,7 @@ const labRows = new Map();
 const clock = new Intl.DateTimeFormat(undefined, {hour:"2-digit",minute:"2-digit",second:"2-digit",hour12:false});
 const reviewLabels = {pending:"Awaiting review",accepted:"Accepted",rejected:"Rejected in review"};
 let data, saving = false, polling = false, offline = true, generation = 0;
+let ops, opsReceived=0, operationsPolling=false;
 const put = (element, text) => {
   if (element.textContent !== String(text)) element.textContent = text;
 };
@@ -514,13 +516,77 @@ function node(tag, text = "", cls = "") {
   item.textContent = text;
   return item;
 }
+function operationalConfig() {
+  return ops?.control_available && Number.isFinite(ops.settings?.snapshot_age_seconds) &&
+    1000*ops.settings.snapshot_age_seconds+performance.now()-opsReceived<5000 ? ops.settings : null;
+}
 function controls() {
-  const locked = saving || offline || !data;
+  const locked = saving || offline || !data || !operationalConfig() || ops?.lifecycle?.state==="starting";
   document.querySelectorAll("button").forEach(button => { if (!button.closest("#cycle")) button.disabled = locked; });
-  if (!locked) {
-    $("start").disabled = data.active && data.mode === "running";
-    $("pause").disabled = !data.active || data.mode !== "running";
-    $("stop").disabled = !data.active && data.mode === "stopped";
+  // Detail-dependent controls keep the original freshness safeguards. Mode
+  // and limits depend only on a current, independent authoritative read.
+  const cfg=operationalConfig();
+  const basicLocked=saving || !cfg;
+  $("start").disabled=basicLocked || (cfg.active && cfg.mode==="running");
+  $("pause").disabled=basicLocked || cfg.mode!=="running";
+  $("stop").disabled=basicLocked || (!cfg.active && cfg.mode==="stopped");
+  $("limits").querySelector("button").disabled=basicLocked;
+}
+function renderOperations() {
+  if (!ops || performance.now()-opsReceived>=5000) return;
+  const life=ops.lifecycle, cfg=operationalConfig();
+  const starting=life.state==="starting";
+  put($("operational"),starting ? life.stage+" · "+life.stage_seconds+"s · Startup "+life.startup_seconds+"s · Evidence safeguards active"+(ops.settings_current && !ops.settings?.installation_clear ? " · Installation owns controls" : "") :
+    life.stage+(life.execution ? " · Worker sample "+life.execution.age_seconds+"s old" : "")+(cfg ? " · Controls available" : ops.settings_current && !ops.settings?.installation_clear ? " · Installation owns controls" : " · Awaiting a current settings sample"));
+  if (starting) {
+    put($("state"),life.stage);
+    $("status").classList.remove("running");
+  } else if (offline && cfg) {
+    put($("state"),cfg.mode==="running" ? (life.execution ? "Running" : "Awaiting execution sample") : cfg.mode==="paused" ? "Paused" : "Stopped");
+    $("status").classList.toggle("running",cfg.mode==="running" && Boolean(life.execution));
+  }
+  if (cfg) {
+    put($("start"),cfg.mode==="paused"?"Resume":"Start");
+    syncForm($("limits"),{slots:cfg.slots,seconds:cfg.seconds});
+    // The sample represents real current workers, never durable claims.
+    if (starting || offline || life.execution) {
+      const live=life.execution;
+      put($("slotsUsed"),live ? live.slots+" / "+cfg.slots : "— / "+cfg.slots);
+      put($("workers"),live ? live.workers : "—");
+      $("meter").replaceChildren(...Array.from({length:cfg.slots},(_,i)=>node("i","",live && i<live.slots?"used":"")));
+    }
+  }
+  if (offline) {
+    $("sync").className="sync online";
+    put($("refresh"),"Operations online · "+clock.format(new Date()));
+    put($("stale"),"Scientific detail is "+(data?"stale":"awaiting its first snapshot")+". "+(cfg?"Mode and limits remain available.":"Controls await current settings."));
+  }
+}
+async function pollOperations() {
+  if (operationsPolling || saving) return;
+  operationsPolling=true;
+  const started=generation, requestedAt=performance.now();
+  try {
+    const response=await fetch("/api/operations",{cache:"no-store",signal:AbortSignal.timeout(2000)});
+    if (!response.ok) throw new Error();
+    const next=await response.json();
+    if (started!==generation) return;
+    if (next.instance !== "__INSTANCE__") { window.location.reload(); return; }
+    ops=next;
+    opsReceived=requestedAt;
+    renderOperations();
+  } catch {
+    if (started!==generation) return;
+    ops=null;
+    put($("operational"),"Operational status unavailable · retrying");
+    if (offline) {
+      $("sync").className="sync offline";
+      put($("refresh"),"Disconnected");
+      put($("stale"),"Operational and scientific status unavailable. Displayed values may be stale.");
+    }
+  } finally {
+    operationsPolling=false;
+    controls();
   }
 }
 function bind(form, values, label) {
@@ -1205,6 +1271,7 @@ async function poll() {
       put($("refresh"),"Refreshing");
       put($("stale"),"Last status snapshot is "+Math.round(next.snapshot_age_seconds)+"s old. Controls are locked until a fresh snapshot arrives.");
     } else put($("stale"),"");
+    renderOperations();
   } catch {
     if (started !== generation) return;
     offline = true;
@@ -1213,7 +1280,8 @@ async function poll() {
     put($("flowState"),"Disconnected · last snapshot");
     $("sync").className = "sync offline";
     put($("refresh"),"Disconnected");
-    put($("stale"),"Cannot reach ATHENA. Controls are locked while reconnecting. Displayed values may be stale.");
+    put($("stale"),"Scientific status unavailable. Displayed values may be stale.");
+    renderOperations();
   } finally {
     polling = false;
     controls();
@@ -1221,8 +1289,11 @@ async function poll() {
   }
 }
 async function send(payload, form) {
-  if (saving || offline) return;
+  const keys=Object.keys(payload);
+  const basic=(keys.length===1 && keys[0]==="mode") || (keys.length===2 && "slots" in payload && "seconds" in payload);
+  if (saving || !operationalConfig() || (!basic && (offline || !data || ops?.lifecycle?.state==="starting"))) return;
   generation++;
+  ops=null;
   saving = true;
   researchCycle.freeze("Applying director settings · Awaiting fresh status");
   controls();
@@ -1247,7 +1318,9 @@ async function send(payload, form) {
     put(feedback,error.name === "Error" ? error.message : "Could not confirm the change. Check the current status.");
   } finally {
     saving = false;
-    await poll();
+    // Until a new settings read completes, neither old poll can unlock controls.
+    offline=true;
+    await Promise.all([poll(),pollOperations()]);
   }
 }
 let archive;
@@ -1406,7 +1479,7 @@ function showHistory() {
 }
 let historyPolling = false;
 async function pollHistory() {
-  if (historyPolling || document.hidden) return;
+  if (historyPolling || document.hidden || ops?.lifecycle.state==="starting") return;
   historyPolling = true;
   try {
     const response = await fetch("/api/history",{cache:"no-store",signal:AbortSignal.timeout(8500)});
@@ -1438,6 +1511,8 @@ bind($("interest"), e=>({topic:e.topic.value.trim(),level:Number(e.level.value)}
 $("start").onclick = ()=>send({mode:"running"});
 $("pause").onclick = ()=>send({mode:"paused"});
 $("stop").onclick = ()=>send({mode:"stopped"});
+pollOperations();
+setInterval(pollOperations,1000);
 poll();
 setInterval(poll,2000);
 </script>
