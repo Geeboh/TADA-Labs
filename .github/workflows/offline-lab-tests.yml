@@ -123,3 +123,31 @@ jobs:
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_doctor_verify.py -v
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_analytics.py -v
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_evidence_profile.py -v
+
+  parquet-scale:
+    name: Production-cardinality Parquet qualification gate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: athena-fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install native fixture dependencies
+        run: |
+          python3 -m venv "$RUNNER_TEMP/athena-scale"
+          "$RUNNER_TEMP/athena-scale/bin/python" -m pip install -r requirements-storage.txt
+      - name: Gate full-cardinality authenticated reference scan and query plans
+        env:
+          ATHENA_TEST_POSTGRES_DSN: postgresql://postgres:athena-fixture-only@127.0.0.1:5432/postgres
+          ATHENA_SCALE_FIXTURE: '1'
+        run: "$RUNNER_TEMP/athena-scale/bin/python" -B scripts/qualify-parquet-scale.py

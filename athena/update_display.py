@@ -178,6 +178,11 @@ class Action:
         if now-self.last>STALE:
             return None,"awaiting progress"
         remaining=self.total-self.count
+        # A single record (or a handful during first-page setup) is not a
+        # representative evidence rate. Keep the ETA unknown until sampled.
+        if (self.label.startswith("Parquet qualification") or
+                self.label in ("Trial evidence","Direct receipts")) and self.count<min(64,self.total):
+            return None,"collecting rate sample"
         # Prior corpus size bounds the *estimated* reusable cohort. It is not
         # proof of unchanged data. After fresh work starts, don't assume the
         # remaining work is all cached. Current and historical pure samples
