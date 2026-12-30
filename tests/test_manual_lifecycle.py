@@ -408,6 +408,161 @@ def materialize(root, versions, ref):
         self.assertFalse(self.link.is_symlink())
         self.assertTrue(receipt.exists())
 
+    def test_drain_waits_for_socket_owner_after_url_withdrawal(self):
+        """Missing/stale URL is not a license to bind before the old owner exits."""
+        for endpoint in ("", f"http://127.0.0.1:{self.port}/"):
+            with self.subTest(endpoint=endpoint), socket.socket() as listener:
+                listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                listener.bind(("127.0.0.2", self.port))
+                listener.listen()
+                record = self.base / "dashboard.url"
+                if endpoint:
+                    record.write_text(endpoint)
+                else:
+                    record.unlink(missing_ok=True)
+                (self.base / "dashboard.session").write_text("a"*32)
+                requested = threading.Event()
+                errors = []
+                original = self.scope["request_shutdown"]
+                def signal_request(state):
+                    nonce = original(state)
+                    requested.set()
+                    return nonce
+                def run():
+                    try:
+                        self.app["drain"](self.base, "127.0.0.2")
+                    except BaseException as exc:
+                        errors.append(exc)
+                lock = (self.base / "dashboard.lock").open("a")
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                with patch.dict(self.scope, {"request_shutdown": signal_request,
+                                             "MANAGED_DRAIN_TIMEOUT": 3}):
+                    thread = threading.Thread(target=run)
+                    thread.start()
+                    try:
+                        self.assertTrue(requested.wait(2), errors)
+                        self.assertTrue(thread.is_alive())
+                    finally:
+                        listener.close()
+                        lock.close()
+                        thread.join(5)
+                    self.assertFalse(thread.is_alive())
+                    self.assertEqual(errors, [])
+                # The actual replacement server may now bind, not before.
+                with socket.socket() as replacement:
+                    replacement.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                    replacement.bind(("127.0.0.2", self.port))
+
+    def test_shutdown_waits_for_dashboard_ownership_even_without_url(self):
+        requested = threading.Event()
+        lock = (self.base / "dashboard.lock").open("a")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        original = self.scope["request_shutdown"]
+        errors = []
+        def request(state):
+            nonce = original(state)
+            requested.set()
+            return nonce
+        def run():
+            try:
+                self.app["main"](["shutdown"])
+            except BaseException as exc:
+                errors.append(exc)
+        with patch.dict(self.scope, {"request_shutdown": request, "FOREGROUND_DRAIN_TIMEOUT": 3}):
+            thread = threading.Thread(target=run)
+            thread.start()
+            try:
+                self.assertTrue(requested.wait(2), errors)
+                self.assertTrue(thread.is_alive())
+                self.assertTrue((self.base/"shutdown").exists())
+                from athena import workspace
+                with self.assertRaisesRegex(RuntimeError, "installation already active"):
+                    with workspace.exclusive(self.base, "installation"):
+                        self.fail("shutdown released installation ownership early")
+            finally:
+                lock.close()
+                thread.join(5)
+        self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
+        self.assertTrue((self.base/"shutdown").exists())
+        self.assertIn("Dashboard stopped safely", self.stdout.getvalue())
+
+    def test_foreground_dashboard_admission_serializes_with_installer(self):
+        from athena import workspace
+        with workspace.exclusive(self.base, "installation"):
+            with self.assertRaisesRegex(RuntimeError, "installation already active"):
+                with workspace.dashboard_owner(self.base):
+                    self.fail("foreground started during installation")
+            from athena import director
+            with self.assertRaisesRegex(RuntimeError, "installation already active"):
+                director.run(self.base, limit=0)
+            self.assertFalse((self.base/"director.db").exists())
+            # Managed child is launched by the parent holding installation.
+            with workspace.dashboard_owner(self.base, managed=True):
+                with self.assertRaisesRegex(RuntimeError, "dashboard already active"):
+                    with workspace.exclusive(self.base, "dashboard"):
+                        self.fail("dashboard ownership was not exclusive")
+        with workspace.dashboard_owner(self.base):
+            with workspace.exclusive(self.base, "installation"):
+                with self.assertRaisesRegex(RuntimeError, "Dashboard still active"):
+                    self.app["guarded_switch"](self.base, self.link,
+                                               self.versions/NEW/"athena-install")
+        self.assertFalse(self.link.is_symlink())
+
+    def test_suspended_installed_invocation_cannot_admit_after_pin_changes(self):
+        from athena import workspace
+        former = self.base/"versions"/OLD
+        current = self.base/"versions"/NEW
+        launcher = self.root/".local/bin/athena"
+        launcher.parent.mkdir(parents=True)
+        launcher.symlink_to(current/"athena-install")
+        with patch.object(workspace, "ROOT", former), patch.object(Path, "home", return_value=self.root):
+            with self.assertRaisesRegex(RuntimeError, "no longer selected"):
+                with workspace.dashboard_owner(self.base):
+                    self.fail("stale runtime won dashboard admission")
+            with self.assertRaisesRegex(RuntimeError, "no longer selected"):
+                with workspace.admitted_owner(self.base, "director"):
+                    self.fail("stale runtime won director admission")
+        with patch.object(workspace, "ROOT", current), patch.object(Path, "home", return_value=self.root):
+            with workspace.dashboard_owner(self.base):
+                pass
+
+    def test_drain_already_requested_uses_long_bound_after_session_withdrawal(self):
+        from types import SimpleNamespace
+        self.app["request_shutdown"](self.base)
+        lock = (self.base/"dashboard.lock").open("a")
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        clock = [0.]
+        sleeps = []
+        def sleep(_):
+            sleeps.append(clock[0])
+            # Retain ownership beyond the foreground deadline, then release.
+            if len(sleeps)==1:
+                clock[0] = 100.
+            elif len(sleeps)==2:
+                lock.close()
+        try:
+            with patch.dict(self.scope, {"time": SimpleNamespace(monotonic=lambda:clock[0], sleep=sleep),
+                                         "drain_stages":lambda *args:"", "drain_status":lambda *args:"waiting"}):
+                self.app["drain"](self.base,"127.0.0.1")
+            self.assertEqual(sleeps,[0.,100.])
+        finally:
+            lock.close()
+
+    def test_advisory_state_reads_fail_closed_without_check_then_open(self):
+        from athena import maintenance
+        for read in (self.app["read_record"], maintenance.read):
+            path = self.base / "advisory"
+            self.assertEqual(read(self.base, "advisory"), "")
+            path.write_text("ready")
+            self.assertEqual(read(self.base, "advisory"), "ready")
+            path.unlink()
+            self.assertEqual(read(self.base, "advisory"), "")
+            path.symlink_to("absent")
+            with self.assertRaises(ValueError):
+                read(self.base, "advisory")
+            path.unlink()
+
     def test_failed_preflight_does_not_drain_or_activate(self):
         self.successful("install", OLD)
         self.ref = NEW

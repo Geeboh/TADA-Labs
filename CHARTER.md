@@ -55,3 +55,12 @@ improvement cycle for all projects under ATHENA-META. Iteratively profile,
 remove demonstrable costs, independently qualify and reprofile; retain
 negative results and disclose measurement gaps. Preserve all existing
 evidence, resource, governance and release boundaries.
+
+## STD-CSE-01 — Concurrency Safety Engineering
+
+The owner-approved [STD-CSE-01](docs/STD-CSE-01.md) governs all projects and
+future designs: authoritative atomic transitions, explicit ownership and lock
+order, adversarial concurrency qualification, independent exact-head review
+and retrospective risk-based audits. Preserve all evidence and governance;
+transfer verified lessons under STD-KTR-01 without expanding deployment
+authority. A material unresolved concurrency defect blocks admission.

@@ -120,7 +120,7 @@ def dashboard(base, args, shutdown):
             started = time.monotonic()
             try:
                 director.run(base, continuous=True, start=False, shutdown=shutdown, ready=ready,
-                             session=scheduler.session if scheduler else None)
+                             session=scheduler.session if scheduler else None, dashboard_owned=True)
                 return
             except Exception as exc:
                 resilience.incident(base, "Director", exc)
@@ -402,15 +402,36 @@ def main():
             with workspace.exclusive(base, "dashboard"):
                 raise ValueError("Dashboard is not running")
         except RuntimeError:
-            record = base / "dashboard.url"
-            if not record.is_file() or record.is_symlink():
-                raise ValueError("Dashboard is starting or has no recorded URL")
-            print(record.read_text().strip())
+            endpoint = maintenance.read(base, "dashboard.url")
+            if not endpoint:
+                raise ValueError("Dashboard is starting or draining; no recorded URL")
+            print(endpoint)
             return
     shutdown = threading.Event()
     if cmd in ("dashboard", "start", "resume"):
         for sig in (signal.SIGINT, signal.SIGTERM):
             signal.signal(sig, lambda *_: shutdown.set())
+    if cmd == "dashboard":
+        # Win admission before touching the ledger or publishing an endpoint.
+        with workspace.dashboard_owner(base, args.managed), drain.session(base):
+            with closing(ledger.initialize(base)) as db:
+                ledger.settings(db)
+                dashboard(base, args, shutdown)
+        return
+    if cmd == "start" or (cmd == "resume" and not workspace.active(base)):
+        limit = getattr(args, "limit", None)
+        if limit is not None and limit <= 0:
+            raise ValueError("limit must be positive")
+        continuous = cmd == "resume" or args.continuous
+        count = director.run(base, None if continuous else limit or 48, continuous, shutdown=shutdown)
+        with closing(ledger.connect(base, read_only=True)) as db:
+            state = ledger.status(db, base)
+        show({"assignments": count, "library": str(base / "library/index.html"),
+              "labs": [{k: x[k] for k in ("lab", "done", "queued", "failed", "blocked")}
+                       for x in state["labs"] if x["mode"] == "active"]})
+        if any(x["failed"] or x["blocked"] for x in state["labs"]):
+            return 2
+        return
     if cmd == "intelligence":
         from . import intelligence
         show(intelligence.dashboard(base))
@@ -432,22 +453,7 @@ def main():
         if getattr(args, "lab", None) and not db.execute(
                 "SELECT 1 FROM labs WHERE lab=?", (args.lab,)).fetchone():
             raise ValueError("unknown lab")
-        if cmd == "dashboard":
-            with workspace.exclusive(base, "dashboard"), drain.session(base):
-                dashboard(base, args, shutdown)
-        elif cmd == "start" or (cmd == "resume" and not workspace.active(base)):
-            limit = getattr(args, "limit", None)
-            if limit is not None and limit <= 0:
-                raise ValueError("limit must be positive")
-            continuous = cmd == "resume" or args.continuous
-            count = director.run(base, None if continuous else limit or 48, continuous, shutdown=shutdown)
-            state = ledger.status(db, base)
-            show({"assignments": count, "library": str(base / "library/index.html"),
-                  "labs": [{k: x[k] for k in ("lab", "done", "queued", "failed", "blocked")}
-                           for x in state["labs"] if x["mode"] == "active"]})
-            if any(x["failed"] or x["blocked"] for x in state["labs"]):
-                return 2
-        elif cmd in ("pause", "resume", "stop"):
+        if cmd in ("pause", "resume", "stop"):
             ledger.control(db, {"mode": {"pause": "paused", "resume": "running", "stop": "stopped"}[cmd]})
         elif cmd == "status":
             show(ledger.status(db, base))

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Install from an existing Geeboh/TADA-Labs checkout. No checkout or system Python changes."""
 import argparse
+import errno
 import fcntl
 import http.client
 import hashlib
@@ -11,7 +12,6 @@ import re
 import runpy
 import selectors
 import signal
-import socket
 import sqlite3
 import stat
 import secrets
@@ -458,24 +458,41 @@ def drain_status(state):
         return "ledger status unavailable; still waiting for dashboard lock"
 
 
-def drain(state, address, *, managed=False):
-    """Stop taking new work and wait for all of the dashboard's workers."""
+def read_record(state, name):
+    """Read one advisory record from an opened inode; withdrawal is normal."""
+    try:
+        fd = os.open(state / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except FileNotFoundError:
+        return ""
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise ValueError(f"Linked {name} record") from exc
+        raise
+    with os.fdopen(fd, "r", encoding="ascii") as stream:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(f"Non-regular {name} record")
+        return stream.read().strip()
+
+
+def drain(state, address, *, managed=False, stop=False):
+    """Wait for dashboard ownership to end, not an advisory URL or port probe.
+
+    Retain address in the candidate installer contract for older launchers.
+    The new server's actual bind, under its ownership lock, is authoritative.
+    """
     with (state / "dashboard.lock").open("a") as running:
         try:
             fcntl.flock(running, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if stop:
+                request_shutdown(state)
             return
         except BlockingIOError:
             pass
-        # Older managed installations always listen on loopback.
-        endpoint = state / "dashboard.url"
-        previous = endpoint.read_text().strip() if endpoint.is_file() else f"http://127.0.0.1:{DASHBOARD_PORT}/"
-        if previous != f"http://{address}:{DASHBOARD_PORT}/":
-            with socket.socket() as probe:
-                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                probe.bind((address, DASHBOARD_PORT))
-        session = state / "dashboard.session"
-        managed_session = managed or (session.is_file() and not session.is_symlink()
-                                      and bool(re.fullmatch(r"[0-9a-f]{32}", session.read_text().strip())))
+        # The URL/session can be withdrawn while the old server is joining its
+        # director and still owns the socket. Never try to bind ahead of drain.
+        managed_session = (managed or bool(re.fullmatch(
+            r"[0-9a-f]{32}", read_record(state, "dashboard.session")))
+            or (state / "shutdown").exists())
         print("ATHENA · Draining dashboard safely. Foreground sessions require Ctrl+C.",
               flush=True)
         # Older runtimes only test marker existence. The nonce binds new
@@ -648,14 +665,19 @@ except Exception as error:
 
 
 def guarded_switch(state, link, target, *, authority_version=None):
-    """Exclude other director ownership from receipt check through selection."""
-    with (state/"director.lock").open("a") as lock:
+    """Hold dashboard then director ownership through receipt check and selection."""
+    with (state/"dashboard.lock").open("a") as dashboard:
         try:
-            fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            fcntl.flock(dashboard,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError as exc:
-            raise RuntimeError("Director still active; drain the pinned runtime before switching releases") from exc
-        require_drained_journal(state,authority_version=authority_version)
-        switch(link,target)
+            raise RuntimeError("Dashboard still active; drain the pinned runtime before switching releases") from exc
+        with (state/"director.lock").open("a") as lock:
+            try:
+                fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                raise RuntimeError("Director still active; drain the pinned runtime before switching releases") from exc
+            require_drained_journal(state,authority_version=authority_version)
+            switch(link,target)
 
 
 def activate(link, previous, current, target, state, options, mode, address,
@@ -778,8 +800,8 @@ def main(args):
         fcntl.flock(lock, fcntl.LOCK_EX)
         marker = state / "shutdown"
         if cmd == "shutdown":
-            request_shutdown(state)
-            print("Draining the managed dashboard and its director")
+            drain(state, None, stop=True)
+            print("ATHENA · Dashboard stopped safely", flush=True)
             return
         with (state / "dashboard.lock").open("a") as running:
             try:
@@ -857,9 +879,8 @@ def main(args):
             # The old running service may use a different network preference
             # from this request. Preserve the actual endpoint across a rollback.
             if current and running_dashboard(state) and not marker.exists():
-                endpoint = state / "dashboard.url"
                 match = re.fullmatch(rf"http://([0-9.]+):{DASHBOARD_PORT}/",
-                                     endpoint.read_text().strip() if endpoint.is_file() else "")
+                                     read_record(state, "dashboard.url"))
                 if match:
                     restart_address = match[1]
                 else:

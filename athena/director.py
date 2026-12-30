@@ -357,8 +357,10 @@ def _report_drain(base, running, window, parallel, serial):
         drain.clear(base,"projection")
 
 
-def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=None, session=None):
-    with w.exclusive(base), closing(l.initialize(base)) as db, flow_events.recording(base):
+def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=None, session=None,
+        *, dashboard_owned=False):
+    with (w.admitted_owner(base, "director", inherited=dashboard_owned),
+          closing(l.initialize(base)) as db, flow_events.recording(base)):
         if hasattr(db,"own_director"): db.own_director()
         if getattr(db,"cold_payloads",False):
             from . import cold_storage, operation_telemetry

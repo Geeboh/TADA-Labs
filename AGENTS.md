@@ -41,3 +41,14 @@ Read README.md, CHARTER.md, docs/PROJECT-REGISTRY.md, the active project's chart
   qualify, reprofile and repeat. Record measured and unmeasured paths,
   negative findings and the stopping reason. Transfer lessons across projects
   under STD-KTR-01 without cross-repository deployment or authority changes.
+
+## Concurrency safety (STD-CSE-01)
+
+- Apply [STD-CSE-01](docs/STD-CSE-01.md) **before** designing or changing shared
+  state, concurrent work, resource ownership, lifecycle or recovery.
+- Declare the invariant, atomic authority and lock order; do not use
+  check-then-act, timing, advisory metadata or probes as ownership.
+- Test adversarial interleavings at the actual boundary, including failure
+  and recovery; independently review the exact head and block admission on
+  material defects. Record unverified/legacy participants and transfer lessons
+  under STD-KTR-01. Do not claim universal race freedom from tests alone.

@@ -2,7 +2,7 @@
 import fcntl
 import json
 import os
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 import re
 import secrets
@@ -86,6 +86,34 @@ def exclusive(base, name="director", wait=False):
         except BlockingIOError as exc:
             raise RuntimeError(f"{name} already active") from exc
         yield lock
+
+
+@contextmanager
+def admitted_owner(base, name, *, inherited=False):
+    """Serialize independent runtime admission with installer transitions.
+
+    Managed children inherit admission from the launcher or dashboard that
+    already owns its outer lock. Never acquire installation while holding an
+    inner lock; it could be waiting for that inner owner's graceful exit.
+    """
+    with ExitStack() as stack:
+        if inherited:
+            lock = stack.enter_context(exclusive(base, name))
+        else:
+            with exclusive(base, "installation"):
+                # An installed CLI may have been resolved before a concurrent
+                # upgrade and suspended until afterwards. Validate its epoch
+                # while holding the lock preventing a new selection.
+                if ROOT.parent == base / "versions" and re.fullmatch(r"[0-9a-f]{40}", ROOT.name):
+                    selected = Path.home() / ".local" / "bin" / "athena"
+                    if not selected.is_symlink() or selected.resolve() != ROOT / "athena-install":
+                        raise RuntimeError("Installed runtime is no longer selected; retry with athena")
+                lock = stack.enter_context(exclusive(base, name))
+        yield lock
+
+
+def dashboard_owner(base, managed=False):
+    return admitted_owner(base, "dashboard", inherited=managed)
 
 
 def active(base):
