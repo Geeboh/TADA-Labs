@@ -200,3 +200,13 @@ validation as the largest remaining CPU-side cost; repeated deduplicated
 reconstruction was eliminated without changing validation. Actual disk,
 receipt sizes, reuse patterns and pressure differ on the research host,
 and reclamation, restore and full audits require additional time.
+
+## Permanent performance cycle
+
+[STD-POC-01](STD-POC-01.md) requires repeated whole-system profiling and
+matched qualification across projects. The META telemetry response and
+diagnostic export expose advisory performance_cycle observations of the
+dominant measured stage per operation. These are not proof of a root
+cause or approval to alter production. Use repeated exact-output workload
+comparisons and the existing independent Engineering/CI gates before
+adopting changes.

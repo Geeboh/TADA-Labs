@@ -161,9 +161,10 @@ def enqueue(db, lab, case, parent, reason, priority, hypothesis, test, weight):
         VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(lab,number) DO NOTHING""",
         (identity, lab, case, parent, reason, hypothesis, test, weight, priority))
     if inserted.rowcount:
-        row = db.execute("SELECT * FROM trials WHERE id=?", (identity,)).fetchone()
+        row = dict(id=identity,lab=lab,parent=parent,hypothesis=hypothesis,reason=reason)
         bonus = interests.score(interests.flags(db), row)
-        db.execute("UPDATE trials SET bonus=? WHERE id=?", (bonus, identity))
+        if bonus:
+            db.execute("UPDATE trials SET bonus=? WHERE id=?", (bonus, identity))
         return identity
 
 

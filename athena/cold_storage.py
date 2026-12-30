@@ -36,6 +36,7 @@ CACHE_BYTES = 32 << 20
 POINTER_BYTES = 32 << 10
 _CACHE = OrderedDict()
 _CACHE_LOCK = threading.RLock()
+_CACHE_MISS_LOCK = threading.Lock()
 _CACHE_SIZE = 0
 HEX = re.compile(r"[0-9a-f]{64}")
 
@@ -145,8 +146,7 @@ def decode_pointer(key,authority,text):
     return fields
 
 
-def projection(raw):
-    doc=json.loads(raw)
+def projection(doc):
     if not isinstance(doc,dict):
         raise ValueError("Invalid trial result object")
     values={k:doc[k] for k in FIELDS if k in doc}
@@ -162,15 +162,15 @@ def make_record(kind,identity,meta,raw):
     header=""
     body=original
     if kind=="trials":
-        v.verify_trial(identity,*meta[:2],raw,meta[2])
-        values,lengths=projection(raw)
+        doc=v.verify_trial(identity,*meta[:2],raw,meta[2])
+        values,lengths=projection(doc)
     else:
-        v.verify_receipt(identity,meta[0],raw)
-        envelope=json.loads(raw)
+        envelope,original=v.verify_receipt(identity,meta[0],raw)
         if "result" in envelope["body"]:
-            body=journal.encode(envelope["body"].pop("result"))
+            result=envelope["body"].pop("result")
+            body=journal.encode(result)
             header=journal.encode(envelope).decode("ascii")
-            envelope["body"]["result"]=json.loads(body)
+            envelope["body"]["result"]=result
             if journal.encode(envelope)!=original:
                 raise ValueError("Receipt factoring is not byte exact")
     compact=True
@@ -180,7 +180,8 @@ def make_record(kind,identity,meta,raw):
         values,lengths,compact={}, {},False
     if len(header)>POINTER_BYTES//4:
         body,header=original,""
-    fields=dict(kind=kind,id=identity,meta=meta,object=digest(body),sha=digest(original),compact=compact,
+    checksum=digest(original)
+    fields=dict(kind=kind,id=identity,meta=meta,object=checksum if body is original else digest(body),sha=checksum,compact=compact,
                 bytes=len(original),chars=len(raw),projection=values,lengths=lengths,header=header)
     return fields,body
 
@@ -271,38 +272,50 @@ class Reader:
                 or st.st_mode&0o077 or st.st_size!=info[0]):
             raise ValueError("Unsafe or changed Parquet segment")
         identity=(str(path),st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
-        # All ledger sessions in one process share the same bounded cache.
-        # Serialize cache misses, avoiding a DuckDB connection per scheduler lane.
+        def unchanged():
+            current=path.lstat()
+            if (str(path),current.st_dev,current.st_ino,current.st_size,
+                    current.st_mtime_ns,current.st_ctime_ns)!=identity:
+                raise ValueError("Parquet segment changed during read")
+        def object_from(values):
+            obj=values.get(f["object"])
+            if obj is None:
+                raise ValueError("Missing Parquet evidence object")
+            return obj
+        # Keep one bounded miss decoder per process, but never make a warm
+        # cache hit wait for an unrelated file hash or DuckDB read.
         with _CACHE_LOCK:
-            if identity not in _CACHE:
-                self.check_file(file,hash_file=True)
-                if not (0<info[2]<=MAX_BYTES+CHUNK_BYTES and 0<info[1]<=BATCH and info[0]>0):
-                    raise ValueError("Oversized Parquet segment")
-                if self.offline:
-                    rows=self.conn().execute("SELECT digest,payload FROM read_parquet(?)",[str(path)]).fetchall()
-                else:
-                    with closing(duck(self.base)) as conn:
-                        rows=conn.execute("SELECT digest,payload FROM read_parquet(?)",[str(path)]).fetchall()
-                values=dict(rows)
-                actual=sum(len(b) for b in values.values())
-                if len(rows)!=len(values) or len(values)!=info[1] or actual!=info[2]:
-                    raise ValueError("Parquet segment inventory differs")
-                for key,payload in values.items():
-                    if digest(payload)!=key:
-                        raise ValueError("Parquet segment object differs")
+            if identity in _CACHE:
+                _CACHE.move_to_end(identity)
+                return object_from(_CACHE[identity][0])
+        with _CACHE_MISS_LOCK:
+            unchanged()
+            with _CACHE_LOCK:
+                if identity in _CACHE:
+                    _CACHE.move_to_end(identity)
+                    return object_from(_CACHE[identity][0])
+            self.check_file(file,hash_file=True)
+            if not (0<info[2]<=MAX_BYTES+CHUNK_BYTES and 0<info[1]<=BATCH and info[0]>0):
+                raise ValueError("Oversized Parquet segment")
+            if self.offline:
+                rows=self.conn().execute("SELECT digest,payload FROM read_parquet(?)",[str(path)]).fetchall()
+            else:
+                with closing(duck(self.base)) as conn:
+                    rows=conn.execute("SELECT digest,payload FROM read_parquet(?)",[str(path)]).fetchall()
+            values=dict(rows)
+            actual=sum(len(b) for b in values.values())
+            if len(rows)!=len(values) or len(values)!=info[1] or actual!=info[2]:
+                raise ValueError("Parquet segment inventory differs")
+            for key,payload in values.items():
+                if digest(payload)!=key:
+                    raise ValueError("Parquet segment object differs")
+            unchanged()
+            with _CACHE_LOCK:
                 while _CACHE and _CACHE_SIZE+actual>CACHE_BYTES:
                     _,(_,size)=_CACHE.popitem(last=False); _CACHE_SIZE-=size
                 if actual<=CACHE_BYTES:
                     _CACHE[identity]=(values,actual); _CACHE_SIZE+=actual
-                else:
-                    obj=values.get(f["object"])
-                    if obj is None: raise ValueError("Missing Parquet evidence object")
-                    return obj
-            _CACHE.move_to_end(identity)
-            obj=_CACHE[identity][0].get(f["object"])
-            if obj is None:
-                raise ValueError("Missing Parquet evidence object")
-            return obj
+            return object_from(values)
 
 
 def _write_segment(reader,objects,operation=None,*,pending=None):
@@ -483,7 +496,7 @@ def _ref(reader,kind,row):
         f=decode_pointer(reader.key,reader.db.authority_id,pointer)
         if f["kind"]!=kind or f["id"]!=identity or f["meta"]!=fields or f["file"] not in reader.manifests():
             raise ValueError("Cold evidence identity or inventory differs")
-        return pointer
+        return pointer,f
     if ref is None:
         return None
     packed=v.packed(fields).decode("ascii")
@@ -493,7 +506,7 @@ def _ref(reader,kind,row):
     f=decode_pointer(reader.key,reader.db.authority_id,ref)
     if f["kind"]!=kind or f["id"]!=identity or f["meta"]!=fields or f["bytes"]!=size or f["file"] not in reader.manifests():
         raise ValueError("Prepared Parquet reference differs")
-    return ref
+    return ref,f
 
 
 def _copy_payloads(db,kind,rows):
@@ -517,9 +530,9 @@ def _prepare_window(db,reader,kind,rows,last,controller,pending,operation):
     for row in rows:
         ref=_ref(reader,kind,row)
         if ref is not None:
-            f=decode_pointer(reader.key,db.authority_id,ref)
+            ref,f=ref
             if f["validator"]!=reader.validator:
-                make_record(kind,f["id"],f["meta"],reader.read(ref))
+                make_record(kind,f["id"],f["meta"],reconstruct(f,reader._object(f)))
             advance+=1; last=row[0]
             continue
         n=row[6]
@@ -541,9 +554,11 @@ def _prepare_window(db,reader,kind,rows,last,controller,pending,operation):
         checked=time.monotonic()
         row=by_id.pop(pos)
         identity,fields,stamp,size,*_=_metadata(kind,row)
-        if not isinstance(raw,str) or len(raw.encode("utf8"))!=size:
+        if not isinstance(raw,str):
             raise ValueError("COPY source inventory differs")
         f,body=make_record(kind,identity,fields,raw)
+        if f["bytes"]!=size:
+            raise ValueError("COPY source inventory differs")
         objects.setdefault(f["object"],body)
         staged.append((f,stamp))
         validation+=time.monotonic()-checked
@@ -580,7 +595,7 @@ def _prepare_window(db,reader,kind,rows,last,controller,pending,operation):
             # bytes to the authenticated archived object, rather
             # than decode and reconstruct the same raw receipt
             # again. Missing mappings still fail closed.
-            if reader._object(decode_pointer(reader.key,db.authority_id,pointer))!=objects[fields["object"]]:
+            if reader._object(fields)!=objects[fields["object"]]:
                 raise ValueError("Parquet deduplicated object bytes differ")
         meta=v.packed(fields["meta"]).decode("ascii")
         args=(fields["kind"],fields["id"],stamp,meta,pointer,fields["bytes"])
@@ -738,9 +753,9 @@ def verify(base,db,*,full=False):
                 for row in rows:
                     ref=_ref(reader,kind,row)
                     if ref is not None:
-                        f=decode_pointer(reader.key,db.authority_id,ref)
+                        ref,f=ref
                         if f["validator"]!=reader.validator:
-                            make_record(kind,f["id"],f["meta"],reader.read(ref))
+                            make_record(kind,f["id"],f["meta"],reconstruct(f,reader._object(f)))
                         progress.advance(reused=int(f["validator"]==reader.validator))
                     else:
                         n=row[6]
@@ -755,9 +770,9 @@ def verify(base,db,*,full=False):
                     by_id={row[0]:row for row in missing}
                     for pos,raw in _copy_payloads(db,kind,missing):
                         identity,fields,stamp,size,*_=_metadata(kind,by_id.pop(pos))
-                        if len(raw.encode("utf8"))!=size:
+                        f,_=make_record(kind,identity,fields,raw)
+                        if f["bytes"]!=size:
                             raise ValueError("Hot evidence length changed")
-                        make_record(kind,identity,fields,raw)
                         progress.advance(payload_bytes=size)
                     if by_id:
                         raise ValueError("Hot evidence inventory changed")
@@ -851,7 +866,7 @@ def reclaim(base,*,backup_confirmed=False,restore=False):
                             ref=_ref(reader,kind,row)
                             if ref is None:
                                 raise ValueError("Missing qualified Parquet reference")
-                            f=decode_pointer(reader.key,db.authority_id,ref)
+                            ref,f=ref
                             references.append((f["file"],row,ref,f))
                         references.sort(key=lambda item:item[0])
                         for _,row,ref,f in references:
@@ -859,13 +874,13 @@ def reclaim(base,*,backup_confirmed=False,restore=False):
                                 if row[7] is not None:
                                     # Reverse transfer uses the same bounded
                                     # batches, not one COPY handshake per row.
-                                    raw=reader.read(ref)
+                                    raw=reconstruct(f,reader._object(f))
                                     if staged and staged_bytes+f["bytes"]>controller.byte_limit:
                                         flush()
                                     staged.append((kind,f["id"],raw))
                                     staged_bytes+=f["bytes"]
                             elif row[7] is None and f["compact"] and len(ref.encode("utf8"))+128<row[12] and None not in f["lengths"].values():
-                                raw=reader.read(ref)
+                                raw=reconstruct(f,reader._object(f))
                                 make_record(kind,f["id"],f["meta"],raw)
                                 staged.append((kind,f["id"],ref))
                         flush()

@@ -422,7 +422,8 @@ def series(base, seconds=30):
                         **_metrics({"age_seconds":max(0,time.time()-saved["generated"])},("age_seconds",))}
     if base:
         with suppress(Exception):
-            from . import adaptive, operation_telemetry
+            from . import adaptive, operation_telemetry, performance_cycle
             result["recent"] = adaptive.history(base)
             result["operations"] = operation_telemetry.history(base)
+            result["performance_cycle"] = performance_cycle.observations(result["operations"])
     return result
