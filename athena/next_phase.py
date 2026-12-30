@@ -14,7 +14,7 @@ import zlib
 
 from . import maintenance, memory_research, qualification_study as q, workspace as w
 from .deep_dive import _save_json
-from . import phase_database, phase_resources, phase_math, phase_storage, phase_knowledge, phase_atlas, phase_geometry
+from . import phase_database, phase_resources, phase_math, phase_storage, phase_knowledge, phase_atlas, phase_geometry, phase_reconstruction
 
 TOPICS = {
     "exact-reuse": ("CE", "Eliminate repeated exact computation", "compute", "STD-KTR-01: ATHENA, TADA"),
@@ -28,7 +28,7 @@ TOPICS = {
     "local-recovery": ("ER", "Eliminate unrelated recovery work", "touched", "SISYPHUS, PHOENIX"),
 }
 LEGACY_TOPICS = dict(TOPICS)
-EXTENSIONS = (phase_database, phase_math, phase_storage, phase_resources, phase_atlas, phase_geometry)
+EXTENSIONS = (phase_database, phase_math, phase_storage, phase_resources, phase_atlas, phase_geometry, phase_reconstruction)
 for module in EXTENSIONS:
     TOPICS.update(module.TOPICS)
 
@@ -182,11 +182,16 @@ def probe(topic, arm):
     return dict(protocol=PROTOCOL,arm=arm,source=source,output=digest(result),checks=checks,cost=cost,work=work)
 
 
-def compare(topic, arms):
+def compare(topic, arms, *, params=None):
     rejected=lambda reason:dict(supported=False,reason=reason)
     try:
         if topic not in TOPICS or [a["arm"] for a in arms]!=list("ABBA"):
             return rejected("Incomplete matched comparison")
+        reconstruction = topic in phase_reconstruction.TOPICS
+        if reconstruction and not phase_reconstruction.consistent(topic, arms, params):
+            return rejected("Constraint contract or deterministic observation changed")
+        if not reconstruction and (params is not None or any(a.get("profile")==phase_reconstruction.PROFILE for a in arms)):
+            return rejected("Mismatched constraint comparison")
         geometry = topic in phase_geometry.TOPICS
         if geometry and not phase_geometry.consistent(topic, arms):
             return rejected("Geometry contract or deterministic observation changed")
@@ -221,7 +226,7 @@ def compare(topic, arms):
         known=[k for k in COSTS if all(a["cost"][k] is not None for a in arms)]
         worse=[k for k in known if any((arms[j]["cost"][k]<arms[i]["cost"][k] if k=="R" else
                   arms[j]["cost"][k]>arms[i]["cost"][k]) for i,j in ((0,1),(3,2)))]
-        if geometry:
+        if geometry or reconstruction:
             worse += [k for k in work_keys if all(a["work"][k] is not None for a in arms)
                       and any(arms[j]["work"][k]>arms[i]["work"][k] for i,j in ((0,1),(3,2)))]
         return dict(supported=min(gains)>0,gain=min(gains),metric=metric,

@@ -1,0 +1,4092 @@
+{
+  "order": "ABBA",
+  "profile": "pcgr-amps-v1",
+  "scope": "Development-only offline structural replay; timing and RSS intentionally omitted from portable receipt; no managed/independent receiving qualification.",
+  "software": {
+    "athena/investigations.py": "9c0e968a34f63d92d6b732f5ea88009e680f9dc646e1fee6ff5aa1f9e9833972",
+    "athena/next_phase.py": "17c21b16b2b03a7d8bbb22b21f299b092c96e6ec94bec3611e0f9550b35ecd32",
+    "athena/phase_reconstruction.py": "9176e92cef257b93a9eef409992691ceb7ccdd037b7f1af84806aefd9e27686d"
+  },
+  "studies": {
+    "AMPS-01": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-01",
+            "limits": "Fixed synthetic byte corpus, exact count/sum/min/max/sum of squares/XOR; logical item visits, not elapsed-time advantage.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "records": 8
+          },
+          "observation": "3cedb6c9ca67ea1a54d1dbdc6728a801a59f7674ddc46ffecf05ac1eb1c4a8eb",
+          "output": "e4d32706191d234847537bb409779fead7507a93059051cbe9f71f65da1e915d",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "AMPS-01",
+          "work": {
+            "compute": 0,
+            "touched": 320
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-01",
+            "limits": "Fixed synthetic byte corpus, exact count/sum/min/max/sum of squares/XOR; logical item visits, not elapsed-time advantage.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "records": 8
+          },
+          "observation": "033ebf7d57056b8432a1fb7d1a2e2e3adc797c3f5c845b6110c088fa11aa2705",
+          "output": "e4d32706191d234847537bb409779fead7507a93059051cbe9f71f65da1e915d",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "AMPS-01",
+          "work": {
+            "compute": 0,
+            "touched": 64
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-01",
+            "limits": "Fixed synthetic byte corpus, exact count/sum/min/max/sum of squares/XOR; logical item visits, not elapsed-time advantage.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "records": 8
+          },
+          "observation": "033ebf7d57056b8432a1fb7d1a2e2e3adc797c3f5c845b6110c088fa11aa2705",
+          "output": "e4d32706191d234847537bb409779fead7507a93059051cbe9f71f65da1e915d",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "AMPS-01",
+          "work": {
+            "compute": 0,
+            "touched": 64
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-01",
+            "limits": "Fixed synthetic byte corpus, exact count/sum/min/max/sum of squares/XOR; logical item visits, not elapsed-time advantage.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "records": 8
+          },
+          "observation": "3cedb6c9ca67ea1a54d1dbdc6728a801a59f7674ddc46ffecf05ac1eb1c4a8eb",
+          "output": "e4d32706191d234847537bb409779fead7507a93059051cbe9f71f65da1e915d",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "AMPS-01",
+          "work": {
+            "compute": 0,
+            "touched": 320
+          }
+        }
+      ],
+      "gain": 0.8,
+      "metric": "touched",
+      "supported": true
+    },
+    "AMPS-02": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-02",
+            "limits": "Fixed 16-byte records; encode exact sum, sum of squares, min and max with paid version byte and round-trip decoder; no original recovery claim.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 136,
+            "R": null
+          },
+          "details": {
+            "records": 8
+          },
+          "observation": "03daa3809fe386b24acf639281571af0bd90f5e9631bcf9b1726d41f9a15c6cf",
+          "output": "4047ba1a85f49d347e54d8732daf28ce92e9291471516821286ea9728f66b7ae",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "AMPS-02",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-02",
+            "limits": "Fixed 16-byte records; encode exact sum, sum of squares, min and max with paid version byte and round-trip decoder; no original recovery claim.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 72,
+            "R": null
+          },
+          "details": {
+            "records": 8
+          },
+          "observation": "6028670e57f18b1778726770e3a4ad03fb806aa27c09dac4ca1cfcdc1fac0f0c",
+          "output": "4047ba1a85f49d347e54d8732daf28ce92e9291471516821286ea9728f66b7ae",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "AMPS-02",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-02",
+            "limits": "Fixed 16-byte records; encode exact sum, sum of squares, min and max with paid version byte and round-trip decoder; no original recovery claim.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 72,
+            "R": null
+          },
+          "details": {
+            "records": 8
+          },
+          "observation": "6028670e57f18b1778726770e3a4ad03fb806aa27c09dac4ca1cfcdc1fac0f0c",
+          "output": "4047ba1a85f49d347e54d8732daf28ce92e9291471516821286ea9728f66b7ae",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "AMPS-02",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-02",
+            "limits": "Fixed 16-byte records; encode exact sum, sum of squares, min and max with paid version byte and round-trip decoder; no original recovery claim.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 136,
+            "R": null
+          },
+          "details": {
+            "records": 8
+          },
+          "observation": "03daa3809fe386b24acf639281571af0bd90f5e9631bcf9b1726d41f9a15c6cf",
+          "output": "4047ba1a85f49d347e54d8732daf28ce92e9291471516821286ea9728f66b7ae",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "AMPS-02",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        }
+      ],
+      "gain": 0.47058823529411764,
+      "metric": "Bs",
+      "supported": true
+    },
+    "AMPS-03": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-03",
+            "limits": "Uniform ordered pairs of nibbles; census of exact signature partitions. Candidate counts and conditional information are not serialized bits or independent entropy claims.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "census": [
+              {
+                "mask": 1,
+                "total": 2736,
+                "unique": 2,
+                "worst": 16
+              },
+              {
+                "mask": 2,
+                "total": 1664,
+                "unique": 11,
+                "worst": 31
+              },
+              {
+                "mask": 3,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 4,
+                "total": 5456,
+                "unique": 1,
+                "worst": 31
+              },
+              {
+                "mask": 5,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 6,
+                "total": 1396,
+                "unique": 15,
+                "worst": 31
+              },
+              {
+                "mask": 7,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 8,
+                "total": 5456,
+                "unique": 1,
+                "worst": 31
+              },
+              {
+                "mask": 9,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 10,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 11,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 12,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 13,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 14,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 15,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 16,
+                "total": 1712,
+                "unique": 4,
+                "worst": 8
+              },
+              {
+                "mask": 17,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 18,
+                "total": 312,
+                "unique": 200,
+                "worst": 2
+              },
+              {
+                "mask": 19,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 20,
+                "total": 368,
+                "unique": 144,
+                "worst": 2
+              },
+              {
+                "mask": 21,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 22,
+                "total": 270,
+                "unique": 242,
+                "worst": 2
+              },
+              {
+                "mask": 23,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 24,
+                "total": 368,
+                "unique": 144,
+                "worst": 2
+              },
+              {
+                "mask": 25,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 26,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 27,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 28,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 29,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 30,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 31,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 32,
+                "total": 616,
+                "unique": 14,
+                "worst": 4
+              },
+              {
+                "mask": 33,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 34,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 35,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 36,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 37,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 38,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 39,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 40,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 41,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 42,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 43,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 44,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 45,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 46,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 47,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 48,
+                "total": 276,
+                "unique": 236,
+                "worst": 2
+              },
+              {
+                "mask": 49,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 50,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 51,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 52,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 53,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 54,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 55,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 56,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 57,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 58,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 59,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 60,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 61,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 62,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 63,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              }
+            ]
+          },
+          "observation": "cd8ea0753ac4139509fbb664412842e9144f5dcabcd906276201069ea588d5f1",
+          "output": "712d50cf9e3ad327d67f22885624abca5ce934f9e4f49c4546216d152b2f59e2",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "e4e89b67e45b0197618e23216f425822a64582cccdec005dc319883016c4b6dd",
+          "topic": "AMPS-03",
+          "work": {
+            "compute": 0,
+            "touched": 4128768
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-03",
+            "limits": "Uniform ordered pairs of nibbles; census of exact signature partitions. Candidate counts and conditional information are not serialized bits or independent entropy claims.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "census": [
+              {
+                "mask": 1,
+                "total": 2736,
+                "unique": 2,
+                "worst": 16
+              },
+              {
+                "mask": 2,
+                "total": 1664,
+                "unique": 11,
+                "worst": 31
+              },
+              {
+                "mask": 3,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 4,
+                "total": 5456,
+                "unique": 1,
+                "worst": 31
+              },
+              {
+                "mask": 5,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 6,
+                "total": 1396,
+                "unique": 15,
+                "worst": 31
+              },
+              {
+                "mask": 7,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 8,
+                "total": 5456,
+                "unique": 1,
+                "worst": 31
+              },
+              {
+                "mask": 9,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 10,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 11,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 12,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 13,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 14,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 15,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 16,
+                "total": 1712,
+                "unique": 4,
+                "worst": 8
+              },
+              {
+                "mask": 17,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 18,
+                "total": 312,
+                "unique": 200,
+                "worst": 2
+              },
+              {
+                "mask": 19,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 20,
+                "total": 368,
+                "unique": 144,
+                "worst": 2
+              },
+              {
+                "mask": 21,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 22,
+                "total": 270,
+                "unique": 242,
+                "worst": 2
+              },
+              {
+                "mask": 23,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 24,
+                "total": 368,
+                "unique": 144,
+                "worst": 2
+              },
+              {
+                "mask": 25,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 26,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 27,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 28,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 29,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 30,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 31,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 32,
+                "total": 616,
+                "unique": 14,
+                "worst": 4
+              },
+              {
+                "mask": 33,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 34,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 35,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 36,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 37,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 38,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 39,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 40,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 41,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 42,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 43,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 44,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 45,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 46,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 47,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 48,
+                "total": 276,
+                "unique": 236,
+                "worst": 2
+              },
+              {
+                "mask": 49,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 50,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 51,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 52,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 53,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 54,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 55,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 56,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 57,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 58,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 59,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 60,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 61,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 62,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 63,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              }
+            ]
+          },
+          "observation": "ed2e67a1c304187d1c88b6d2754d78630c750a6db6edb8fd258878f44c53a029",
+          "output": "712d50cf9e3ad327d67f22885624abca5ce934f9e4f49c4546216d152b2f59e2",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "e4e89b67e45b0197618e23216f425822a64582cccdec005dc319883016c4b6dd",
+          "topic": "AMPS-03",
+          "work": {
+            "compute": 0,
+            "touched": 32256
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-03",
+            "limits": "Uniform ordered pairs of nibbles; census of exact signature partitions. Candidate counts and conditional information are not serialized bits or independent entropy claims.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "census": [
+              {
+                "mask": 1,
+                "total": 2736,
+                "unique": 2,
+                "worst": 16
+              },
+              {
+                "mask": 2,
+                "total": 1664,
+                "unique": 11,
+                "worst": 31
+              },
+              {
+                "mask": 3,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 4,
+                "total": 5456,
+                "unique": 1,
+                "worst": 31
+              },
+              {
+                "mask": 5,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 6,
+                "total": 1396,
+                "unique": 15,
+                "worst": 31
+              },
+              {
+                "mask": 7,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 8,
+                "total": 5456,
+                "unique": 1,
+                "worst": 31
+              },
+              {
+                "mask": 9,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 10,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 11,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 12,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 13,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 14,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 15,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 16,
+                "total": 1712,
+                "unique": 4,
+                "worst": 8
+              },
+              {
+                "mask": 17,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 18,
+                "total": 312,
+                "unique": 200,
+                "worst": 2
+              },
+              {
+                "mask": 19,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 20,
+                "total": 368,
+                "unique": 144,
+                "worst": 2
+              },
+              {
+                "mask": 21,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 22,
+                "total": 270,
+                "unique": 242,
+                "worst": 2
+              },
+              {
+                "mask": 23,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 24,
+                "total": 368,
+                "unique": 144,
+                "worst": 2
+              },
+              {
+                "mask": 25,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 26,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 27,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 28,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 29,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 30,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 31,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 32,
+                "total": 616,
+                "unique": 14,
+                "worst": 4
+              },
+              {
+                "mask": 33,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 34,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 35,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 36,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 37,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 38,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 39,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 40,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 41,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 42,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 43,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 44,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 45,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 46,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 47,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 48,
+                "total": 276,
+                "unique": 236,
+                "worst": 2
+              },
+              {
+                "mask": 49,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 50,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 51,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 52,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 53,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 54,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 55,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 56,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 57,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 58,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 59,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 60,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 61,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 62,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 63,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              }
+            ]
+          },
+          "observation": "ed2e67a1c304187d1c88b6d2754d78630c750a6db6edb8fd258878f44c53a029",
+          "output": "712d50cf9e3ad327d67f22885624abca5ce934f9e4f49c4546216d152b2f59e2",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "e4e89b67e45b0197618e23216f425822a64582cccdec005dc319883016c4b6dd",
+          "topic": "AMPS-03",
+          "work": {
+            "compute": 0,
+            "touched": 32256
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-03",
+            "limits": "Uniform ordered pairs of nibbles; census of exact signature partitions. Candidate counts and conditional information are not serialized bits or independent entropy claims.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "census": [
+              {
+                "mask": 1,
+                "total": 2736,
+                "unique": 2,
+                "worst": 16
+              },
+              {
+                "mask": 2,
+                "total": 1664,
+                "unique": 11,
+                "worst": 31
+              },
+              {
+                "mask": 3,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 4,
+                "total": 5456,
+                "unique": 1,
+                "worst": 31
+              },
+              {
+                "mask": 5,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 6,
+                "total": 1396,
+                "unique": 15,
+                "worst": 31
+              },
+              {
+                "mask": 7,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 8,
+                "total": 5456,
+                "unique": 1,
+                "worst": 31
+              },
+              {
+                "mask": 9,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 10,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 11,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 12,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 13,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 14,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 15,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 16,
+                "total": 1712,
+                "unique": 4,
+                "worst": 8
+              },
+              {
+                "mask": 17,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 18,
+                "total": 312,
+                "unique": 200,
+                "worst": 2
+              },
+              {
+                "mask": 19,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 20,
+                "total": 368,
+                "unique": 144,
+                "worst": 2
+              },
+              {
+                "mask": 21,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 22,
+                "total": 270,
+                "unique": 242,
+                "worst": 2
+              },
+              {
+                "mask": 23,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 24,
+                "total": 368,
+                "unique": 144,
+                "worst": 2
+              },
+              {
+                "mask": 25,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 26,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 27,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 28,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 29,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 30,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 31,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 32,
+                "total": 616,
+                "unique": 14,
+                "worst": 4
+              },
+              {
+                "mask": 33,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 34,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 35,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 36,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 37,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 38,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 39,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 40,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 41,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 42,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 43,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 44,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 45,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 46,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 47,
+                "total": 496,
+                "unique": 16,
+                "worst": 2
+              },
+              {
+                "mask": 48,
+                "total": 276,
+                "unique": 236,
+                "worst": 2
+              },
+              {
+                "mask": 49,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 50,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 51,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 52,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 53,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 54,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 55,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 56,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 57,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 58,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 59,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 60,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 61,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 62,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              },
+              {
+                "mask": 63,
+                "total": 256,
+                "unique": 256,
+                "worst": 1
+              }
+            ]
+          },
+          "observation": "cd8ea0753ac4139509fbb664412842e9144f5dcabcd906276201069ea588d5f1",
+          "output": "712d50cf9e3ad327d67f22885624abca5ce934f9e4f49c4546216d152b2f59e2",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "e4e89b67e45b0197618e23216f425822a64582cccdec005dc319883016c4b6dd",
+          "topic": "AMPS-03",
+          "work": {
+            "compute": 0,
+            "touched": 4128768
+          }
+        }
+      ],
+      "gain": 0.9921875,
+      "metric": "touched",
+      "supported": true
+    },
+    "AMPS-04": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-04",
+            "limits": "Two declared synthetic classes: repeated nibble and all ordered nibble pairs. Pay class selector; reject invalid class descriptions. A classifier is not valid for unknown data.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 1088,
+            "R": null
+          },
+          "details": {
+            "records": 272
+          },
+          "observation": "aac634f6cb58b0c1dad8b68c258e7dcd13b69af1761bc447c1c1bada4a01effe",
+          "output": "8dd9d5a9bd2c1059545d327a5d207515fc4f1a1ee0ddf26f3b67873c396d1ffc",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "96fe2c2123a9eff0f5c480a0a5f507681626525af71c58fca98e3ac4453c9243",
+          "topic": "AMPS-04",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-04",
+            "limits": "Two declared synthetic classes: repeated nibble and all ordered nibble pairs. Pay class selector; reject invalid class descriptions. A classifier is not valid for unknown data.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 1072,
+            "R": null
+          },
+          "details": {
+            "records": 272
+          },
+          "observation": "ea20cae02e11ab07b5a4461ae9351882fcc99261c236c065cdfb3a40fd6a359e",
+          "output": "8dd9d5a9bd2c1059545d327a5d207515fc4f1a1ee0ddf26f3b67873c396d1ffc",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "96fe2c2123a9eff0f5c480a0a5f507681626525af71c58fca98e3ac4453c9243",
+          "topic": "AMPS-04",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-04",
+            "limits": "Two declared synthetic classes: repeated nibble and all ordered nibble pairs. Pay class selector; reject invalid class descriptions. A classifier is not valid for unknown data.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 1072,
+            "R": null
+          },
+          "details": {
+            "records": 272
+          },
+          "observation": "ea20cae02e11ab07b5a4461ae9351882fcc99261c236c065cdfb3a40fd6a359e",
+          "output": "8dd9d5a9bd2c1059545d327a5d207515fc4f1a1ee0ddf26f3b67873c396d1ffc",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "96fe2c2123a9eff0f5c480a0a5f507681626525af71c58fca98e3ac4453c9243",
+          "topic": "AMPS-04",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-04",
+            "limits": "Two declared synthetic classes: repeated nibble and all ordered nibble pairs. Pay class selector; reject invalid class descriptions. A classifier is not valid for unknown data.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 1088,
+            "R": null
+          },
+          "details": {
+            "records": 272
+          },
+          "observation": "aac634f6cb58b0c1dad8b68c258e7dcd13b69af1761bc447c1c1bada4a01effe",
+          "output": "8dd9d5a9bd2c1059545d327a5d207515fc4f1a1ee0ddf26f3b67873c396d1ffc",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "96fe2c2123a9eff0f5c480a0a5f507681626525af71c58fca98e3ac4453c9243",
+          "topic": "AMPS-04",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        }
+      ],
+      "gain": 0.014705882352941124,
+      "metric": "Bs",
+      "supported": true
+    },
+    "AMPS-05": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-05",
+            "limits": "Exact integer pairs of nibbles; derive sum of squares from sum and product. No floating-point or overflow equivalence claim.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 1280,
+            "R": null
+          },
+          "details": {
+            "records": 256
+          },
+          "observation": "4da1683c55b20ca3573a805e140552056cb987d23a8d70cc01d740c9573b9dff",
+          "output": "25bcaf42a1d8faa706c512f578656d8dd4cdd0b3b423404d469e8c6519c5dd78",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "6447dd15908fb4b13f17e560f94c37acb74af4b35066aa4f2c127fddb3419162",
+          "topic": "AMPS-05",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-05",
+            "limits": "Exact integer pairs of nibbles; derive sum of squares from sum and product. No floating-point or overflow equivalence claim.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 768,
+            "R": null
+          },
+          "details": {
+            "records": 256
+          },
+          "observation": "a082b2f166faadc38aeebc1a0a65240e9a96a5f38f71d3c35ad8be4695c56781",
+          "output": "25bcaf42a1d8faa706c512f578656d8dd4cdd0b3b423404d469e8c6519c5dd78",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "6447dd15908fb4b13f17e560f94c37acb74af4b35066aa4f2c127fddb3419162",
+          "topic": "AMPS-05",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-05",
+            "limits": "Exact integer pairs of nibbles; derive sum of squares from sum and product. No floating-point or overflow equivalence claim.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 768,
+            "R": null
+          },
+          "details": {
+            "records": 256
+          },
+          "observation": "a082b2f166faadc38aeebc1a0a65240e9a96a5f38f71d3c35ad8be4695c56781",
+          "output": "25bcaf42a1d8faa706c512f578656d8dd4cdd0b3b423404d469e8c6519c5dd78",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "6447dd15908fb4b13f17e560f94c37acb74af4b35066aa4f2c127fddb3419162",
+          "topic": "AMPS-05",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-05",
+            "limits": "Exact integer pairs of nibbles; derive sum of squares from sum and product. No floating-point or overflow equivalence claim.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 1280,
+            "R": null
+          },
+          "details": {
+            "records": 256
+          },
+          "observation": "4da1683c55b20ca3573a805e140552056cb987d23a8d70cc01d740c9573b9dff",
+          "output": "25bcaf42a1d8faa706c512f578656d8dd4cdd0b3b423404d469e8c6519c5dd78",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "6447dd15908fb4b13f17e560f94c37acb74af4b35066aa4f2c127fddb3419162",
+          "topic": "AMPS-05",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        }
+      ],
+      "gain": 0.4,
+      "metric": "Bs",
+      "supported": true
+    },
+    "AMPS-06": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-06",
+            "limits": "Exhaustive finite subsets of six exact pair properties; charge selector and byte-widths. Require a directly retained exact sum field and unique repair; retain the entire Pareto set, not a universal weighted objective.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "feasible_count": 16,
+            "frontier": [
+              [
+                17,
+                3,
+                2
+              ]
+            ]
+          },
+          "observation": "92feaf89f1d6c69c5c619598cddee30b786c91ba443c3181090859dc1e51b020",
+          "output": "0654ea03c3ec2f002be676411dfeeae8c4e90cf2a221f2dc85b59d505ab7a3f0",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "e4e89b67e45b0197618e23216f425822a64582cccdec005dc319883016c4b6dd",
+          "topic": "AMPS-06",
+          "work": {
+            "compute": 0,
+            "touched": 16128
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-06",
+            "limits": "Exhaustive finite subsets of six exact pair properties; charge selector and byte-widths. Require a directly retained exact sum field and unique repair; retain the entire Pareto set, not a universal weighted objective.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "feasible_count": 16,
+            "frontier": [
+              [
+                17,
+                3,
+                2
+              ]
+            ]
+          },
+          "observation": "92e38cc48325b0ef4baa1b8d789f8690b5089df8e7ef57100f22950fbbe4ba15",
+          "output": "0654ea03c3ec2f002be676411dfeeae8c4e90cf2a221f2dc85b59d505ab7a3f0",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "e4e89b67e45b0197618e23216f425822a64582cccdec005dc319883016c4b6dd",
+          "topic": "AMPS-06",
+          "work": {
+            "compute": 0,
+            "touched": 8192
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-06",
+            "limits": "Exhaustive finite subsets of six exact pair properties; charge selector and byte-widths. Require a directly retained exact sum field and unique repair; retain the entire Pareto set, not a universal weighted objective.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "feasible_count": 16,
+            "frontier": [
+              [
+                17,
+                3,
+                2
+              ]
+            ]
+          },
+          "observation": "92e38cc48325b0ef4baa1b8d789f8690b5089df8e7ef57100f22950fbbe4ba15",
+          "output": "0654ea03c3ec2f002be676411dfeeae8c4e90cf2a221f2dc85b59d505ab7a3f0",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "e4e89b67e45b0197618e23216f425822a64582cccdec005dc319883016c4b6dd",
+          "topic": "AMPS-06",
+          "work": {
+            "compute": 0,
+            "touched": 8192
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: AMPS-06",
+            "limits": "Exhaustive finite subsets of six exact pair properties; charge selector and byte-widths. Require a directly retained exact sum field and unique repair; retain the entire Pareto set, not a universal weighted objective.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "feasible_count": 16,
+            "frontier": [
+              [
+                17,
+                3,
+                2
+              ]
+            ]
+          },
+          "observation": "92feaf89f1d6c69c5c619598cddee30b786c91ba443c3181090859dc1e51b020",
+          "output": "0654ea03c3ec2f002be676411dfeeae8c4e90cf2a221f2dc85b59d505ab7a3f0",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "e4e89b67e45b0197618e23216f425822a64582cccdec005dc319883016c4b6dd",
+          "topic": "AMPS-06",
+          "work": {
+            "compute": 0,
+            "touched": 16128
+          }
+        }
+      ],
+      "gain": 0.4920634920634921,
+      "metric": "touched",
+      "supported": true
+    },
+    "PCGR-01": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-01",
+            "limits": "Known contiguous 12 missing bits in four bytes; sample full 32-bit erasures separately. Intact CRC; rank deficiency or inconsistent systems do not certify repair. CRC is not authentication.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cases": 4,
+            "full32_sampled": 4,
+            "ranks": []
+          },
+          "observation": "4368d5397cf5984870f43441414981bf2532c76b62887642d40353c9c1faa332",
+          "output": "10a9add9ae9a92175fa63735a6b4ec1be830991ea61feb290c3b18f5b46c99d7",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "96d70611af7d90d9110b49f807ea19082930ebd96ff64cfbb617dc125d6d0be6",
+          "topic": "PCGR-01",
+          "work": {
+            "compute": 0,
+            "touched": 16384
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-01",
+            "limits": "Known contiguous 12 missing bits in four bytes; sample full 32-bit erasures separately. Intact CRC; rank deficiency or inconsistent systems do not certify repair. CRC is not authentication.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cases": 4,
+            "full32_sampled": 4,
+            "ranks": [
+              12,
+              12,
+              12,
+              12
+            ]
+          },
+          "observation": "fa355a84c4b0fc64de68d1c332f66eac0a256af3f8202f2014aa2a89921654fe",
+          "output": "10a9add9ae9a92175fa63735a6b4ec1be830991ea61feb290c3b18f5b46c99d7",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "96d70611af7d90d9110b49f807ea19082930ebd96ff64cfbb617dc125d6d0be6",
+          "topic": "PCGR-01",
+          "work": {
+            "compute": 0,
+            "touched": 56
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-01",
+            "limits": "Known contiguous 12 missing bits in four bytes; sample full 32-bit erasures separately. Intact CRC; rank deficiency or inconsistent systems do not certify repair. CRC is not authentication.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cases": 4,
+            "full32_sampled": 4,
+            "ranks": [
+              12,
+              12,
+              12,
+              12
+            ]
+          },
+          "observation": "fa355a84c4b0fc64de68d1c332f66eac0a256af3f8202f2014aa2a89921654fe",
+          "output": "10a9add9ae9a92175fa63735a6b4ec1be830991ea61feb290c3b18f5b46c99d7",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "96d70611af7d90d9110b49f807ea19082930ebd96ff64cfbb617dc125d6d0be6",
+          "topic": "PCGR-01",
+          "work": {
+            "compute": 0,
+            "touched": 56
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-01",
+            "limits": "Known contiguous 12 missing bits in four bytes; sample full 32-bit erasures separately. Intact CRC; rank deficiency or inconsistent systems do not certify repair. CRC is not authentication.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cases": 4,
+            "full32_sampled": 4,
+            "ranks": []
+          },
+          "observation": "4368d5397cf5984870f43441414981bf2532c76b62887642d40353c9c1faa332",
+          "output": "10a9add9ae9a92175fa63735a6b4ec1be830991ea61feb290c3b18f5b46c99d7",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "96d70611af7d90d9110b49f807ea19082930ebd96ff64cfbb617dc125d6d0be6",
+          "topic": "PCGR-01",
+          "work": {
+            "compute": 0,
+            "touched": 16384
+          }
+        }
+      ],
+      "gain": 0.99658203125,
+      "metric": "touched",
+      "supported": true
+    },
+    "PCGR-02": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-02",
+            "limits": "Eight 8-byte fixed leaves; one known-to-exist changed leaf or intact fixture. Intact SHA-256 tree, no adversarial guarantee; charge extra hashes and count hashed bytes separately.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 320,
+            "R": null
+          },
+          "details": {
+            "cases": 9
+          },
+          "observation": "68f43e42891363409444238d84c13ae82ca018786c8b8a6389d1cb37935110d6",
+          "output": "0bd9e6e142a4b9d44d273fb06aa82d220d58ade9e6d4c289a01bec0994d5ced6",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "PCGR-02",
+          "work": {
+            "compute": 72,
+            "touched": 576
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-02",
+            "limits": "Eight 8-byte fixed leaves; one known-to-exist changed leaf or intact fixture. Intact SHA-256 tree, no adversarial guarantee; charge extra hashes and count hashed bytes separately.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 544,
+            "R": null
+          },
+          "details": {
+            "cases": 9
+          },
+          "observation": "cf38788bf3945719bd800202626e37fd61fc1a74ffd2adbb7d0ed9e188620733",
+          "output": "0bd9e6e142a4b9d44d273fb06aa82d220d58ade9e6d4c289a01bec0994d5ced6",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "PCGR-02",
+          "work": {
+            "compute": 57,
+            "touched": 1472
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-02",
+            "limits": "Eight 8-byte fixed leaves; one known-to-exist changed leaf or intact fixture. Intact SHA-256 tree, no adversarial guarantee; charge extra hashes and count hashed bytes separately.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 544,
+            "R": null
+          },
+          "details": {
+            "cases": 9
+          },
+          "observation": "cf38788bf3945719bd800202626e37fd61fc1a74ffd2adbb7d0ed9e188620733",
+          "output": "0bd9e6e142a4b9d44d273fb06aa82d220d58ade9e6d4c289a01bec0994d5ced6",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "PCGR-02",
+          "work": {
+            "compute": 57,
+            "touched": 1472
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-02",
+            "limits": "Eight 8-byte fixed leaves; one known-to-exist changed leaf or intact fixture. Intact SHA-256 tree, no adversarial guarantee; charge extra hashes and count hashed bytes separately.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 320,
+            "R": null
+          },
+          "details": {
+            "cases": 9
+          },
+          "observation": "68f43e42891363409444238d84c13ae82ca018786c8b8a6389d1cb37935110d6",
+          "output": "0bd9e6e142a4b9d44d273fb06aa82d220d58ade9e6d4c289a01bec0994d5ced6",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "PCGR-02",
+          "work": {
+            "compute": 72,
+            "touched": 576
+          }
+        }
+      ],
+      "gain": 0.20833333333333337,
+      "metric": "compute",
+      "supported": true
+    },
+    "PCGR-03": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-03",
+            "limits": "All four cells in a 2x2 nibble grid unknown; exact row and column sums. Return full solution sets, including ambiguous and inconsistent constraints.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cardinalities": [
+              6,
+              1,
+              3,
+              2,
+              7,
+              0
+            ]
+          },
+          "observation": "54619ee53213975deca6b54ee4ece462211d16295545f38166e2673535da57ce",
+          "output": "44b408fe3f341a3a8fa4fe518f9cd15375883cf37cfcb5285372ee3449e7eec0",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "70da56fbddb2ffa3dc66ec76f7d667182077ac5fea16a13a218de978cf1dd2cd",
+          "topic": "PCGR-03",
+          "work": {
+            "compute": 0,
+            "touched": 393216
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-03",
+            "limits": "All four cells in a 2x2 nibble grid unknown; exact row and column sums. Return full solution sets, including ambiguous and inconsistent constraints.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cardinalities": [
+              6,
+              1,
+              3,
+              2,
+              7,
+              0
+            ]
+          },
+          "observation": "11fdaab7a079c14600b0d66445c3802a83ba31b0e169243e9ed36582422cc6c5",
+          "output": "44b408fe3f341a3a8fa4fe518f9cd15375883cf37cfcb5285372ee3449e7eec0",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "70da56fbddb2ffa3dc66ec76f7d667182077ac5fea16a13a218de978cf1dd2cd",
+          "topic": "PCGR-03",
+          "work": {
+            "compute": 0,
+            "touched": 96
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-03",
+            "limits": "All four cells in a 2x2 nibble grid unknown; exact row and column sums. Return full solution sets, including ambiguous and inconsistent constraints.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cardinalities": [
+              6,
+              1,
+              3,
+              2,
+              7,
+              0
+            ]
+          },
+          "observation": "11fdaab7a079c14600b0d66445c3802a83ba31b0e169243e9ed36582422cc6c5",
+          "output": "44b408fe3f341a3a8fa4fe518f9cd15375883cf37cfcb5285372ee3449e7eec0",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "70da56fbddb2ffa3dc66ec76f7d667182077ac5fea16a13a218de978cf1dd2cd",
+          "topic": "PCGR-03",
+          "work": {
+            "compute": 0,
+            "touched": 96
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-03",
+            "limits": "All four cells in a 2x2 nibble grid unknown; exact row and column sums. Return full solution sets, including ambiguous and inconsistent constraints.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cardinalities": [
+              6,
+              1,
+              3,
+              2,
+              7,
+              0
+            ]
+          },
+          "observation": "54619ee53213975deca6b54ee4ece462211d16295545f38166e2673535da57ce",
+          "output": "44b408fe3f341a3a8fa4fe518f9cd15375883cf37cfcb5285372ee3449e7eec0",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "70da56fbddb2ffa3dc66ec76f7d667182077ac5fea16a13a218de978cf1dd2cd",
+          "topic": "PCGR-03",
+          "work": {
+            "compute": 0,
+            "touched": 393216
+          }
+        }
+      ],
+      "gain": 0.999755859375,
+      "metric": "touched",
+      "supported": true
+    },
+    "PCGR-04": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-04",
+            "limits": "Four ordered nibbles, exact min/max/sum/product and sum of squares. Statistical equality does not imply order or identity.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cardinalities": [
+              24,
+              1,
+              12,
+              24,
+              6,
+              0
+            ]
+          },
+          "observation": "6191974e29e6316864d1eeb6a6668aaacbe1698ba368571505cc6c679aa566f5",
+          "output": "9638e366dd6d5e9ed0b5882cc78f3b23fa8184d87a1751bdc3587b7fe8113218",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "5fea323e2a671ad53a8ca208935980c8bcdbb15d6479434acbe5c341312b771a",
+          "topic": "PCGR-04",
+          "work": {
+            "compute": 0,
+            "touched": 393216
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-04",
+            "limits": "Four ordered nibbles, exact min/max/sum/product and sum of squares. Statistical equality does not imply order or identity.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cardinalities": [
+              24,
+              1,
+              12,
+              24,
+              6,
+              0
+            ]
+          },
+          "observation": "c08972156491c5583108c7d4c2404be9c0fbfd72f42cf3ca386c82faaf03c2ed",
+          "output": "9638e366dd6d5e9ed0b5882cc78f3b23fa8184d87a1751bdc3587b7fe8113218",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "5fea323e2a671ad53a8ca208935980c8bcdbb15d6479434acbe5c341312b771a",
+          "topic": "PCGR-04",
+          "work": {
+            "compute": 0,
+            "touched": 1872
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-04",
+            "limits": "Four ordered nibbles, exact min/max/sum/product and sum of squares. Statistical equality does not imply order or identity.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cardinalities": [
+              24,
+              1,
+              12,
+              24,
+              6,
+              0
+            ]
+          },
+          "observation": "c08972156491c5583108c7d4c2404be9c0fbfd72f42cf3ca386c82faaf03c2ed",
+          "output": "9638e366dd6d5e9ed0b5882cc78f3b23fa8184d87a1751bdc3587b7fe8113218",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "5fea323e2a671ad53a8ca208935980c8bcdbb15d6479434acbe5c341312b771a",
+          "topic": "PCGR-04",
+          "work": {
+            "compute": 0,
+            "touched": 1872
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-04",
+            "limits": "Four ordered nibbles, exact min/max/sum/product and sum of squares. Statistical equality does not imply order or identity.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cardinalities": [
+              24,
+              1,
+              12,
+              24,
+              6,
+              0
+            ]
+          },
+          "observation": "6191974e29e6316864d1eeb6a6668aaacbe1698ba368571505cc6c679aa566f5",
+          "output": "9638e366dd6d5e9ed0b5882cc78f3b23fa8184d87a1751bdc3587b7fe8113218",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "5fea323e2a671ad53a8ca208935980c8bcdbb15d6479434acbe5c341312b771a",
+          "topic": "PCGR-04",
+          "work": {
+            "compute": 0,
+            "touched": 393216
+          }
+        }
+      ],
+      "gain": 0.9952392578125,
+      "metric": "touched",
+      "supported": true
+    },
+    "PCGR-05": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-05",
+            "limits": "Four nibbles, successive independently retained exact properties. Full candidate sets at every stage; no probabilistic constraint may discard a valid candidate.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "stage_counts": [
+              2675,
+              546,
+              114,
+              24,
+              24,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              455,
+              130,
+              24,
+              12,
+              12,
+              1,
+              84,
+              34,
+              30,
+              24,
+              24,
+              1,
+              1631,
+              130,
+              42,
+              6,
+              6,
+              1
+            ],
+            "stages_per_case": 6
+          },
+          "observation": "1b0897110415b339b4f7edcf060ace03365458f5395ea486994d8ae5647032d9",
+          "output": "e658d97044f3ea68adf9f1f0d625e6ebce5ca232c9aa5ba110f0020c289f052b",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "1d3026378ec4c29feb7a669418f3782c1b1e8bdada1679d35de9fa6e9b327606",
+          "topic": "PCGR-05",
+          "work": {
+            "compute": 0,
+            "touched": 1966080
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-05",
+            "limits": "Four nibbles, successive independently retained exact properties. Full candidate sets at every stage; no probabilistic constraint may discard a valid candidate.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "stage_counts": [
+              2675,
+              546,
+              114,
+              24,
+              24,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              455,
+              130,
+              24,
+              12,
+              12,
+              1,
+              84,
+              34,
+              30,
+              24,
+              24,
+              1,
+              1631,
+              130,
+              42,
+              6,
+              6,
+              1
+            ],
+            "stages_per_case": 6
+          },
+          "observation": "df5f43f6767c276ef991f9f22bb462810a44c5e54be294bdb01e78f6c7dc2716",
+          "output": "e658d97044f3ea68adf9f1f0d625e6ebce5ca232c9aa5ba110f0020c289f052b",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "1d3026378ec4c29feb7a669418f3782c1b1e8bdada1679d35de9fa6e9b327606",
+          "topic": "PCGR-05",
+          "work": {
+            "compute": 0,
+            "touched": 333712
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-05",
+            "limits": "Four nibbles, successive independently retained exact properties. Full candidate sets at every stage; no probabilistic constraint may discard a valid candidate.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "stage_counts": [
+              2675,
+              546,
+              114,
+              24,
+              24,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              455,
+              130,
+              24,
+              12,
+              12,
+              1,
+              84,
+              34,
+              30,
+              24,
+              24,
+              1,
+              1631,
+              130,
+              42,
+              6,
+              6,
+              1
+            ],
+            "stages_per_case": 6
+          },
+          "observation": "df5f43f6767c276ef991f9f22bb462810a44c5e54be294bdb01e78f6c7dc2716",
+          "output": "e658d97044f3ea68adf9f1f0d625e6ebce5ca232c9aa5ba110f0020c289f052b",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "1d3026378ec4c29feb7a669418f3782c1b1e8bdada1679d35de9fa6e9b327606",
+          "topic": "PCGR-05",
+          "work": {
+            "compute": 0,
+            "touched": 333712
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-05",
+            "limits": "Four nibbles, successive independently retained exact properties. Full candidate sets at every stage; no probabilistic constraint may discard a valid candidate.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "stage_counts": [
+              2675,
+              546,
+              114,
+              24,
+              24,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              1,
+              455,
+              130,
+              24,
+              12,
+              12,
+              1,
+              84,
+              34,
+              30,
+              24,
+              24,
+              1,
+              1631,
+              130,
+              42,
+              6,
+              6,
+              1
+            ],
+            "stages_per_case": 6
+          },
+          "observation": "1b0897110415b339b4f7edcf060ace03365458f5395ea486994d8ae5647032d9",
+          "output": "e658d97044f3ea68adf9f1f0d625e6ebce5ca232c9aa5ba110f0020c289f052b",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "1d3026378ec4c29feb7a669418f3782c1b1e8bdada1679d35de9fa6e9b327606",
+          "topic": "PCGR-05",
+          "work": {
+            "compute": 0,
+            "touched": 1966080
+          }
+        }
+      ],
+      "gain": 0.8302652994791666,
+      "metric": "touched",
+      "supported": true
+    },
+    "PCGR-06": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-06",
+            "limits": "One erased byte with intact interval, modulo residue and SHA-256 witness. Budget exhaustion is incomplete, not unique; test incorrect witnesses and ambiguous weak checks.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "statuses": [
+              "unique",
+              "unique",
+              "unique",
+              "unique",
+              "contradictory"
+            ]
+          },
+          "observation": "a6702d8126526e11b8f6371112a3ddd97c3be0ac2c860f5cf1fe1c04ba843e61",
+          "output": "f2b3f8153dc595176071af2cf32073a51bf6883bedfce1ae807a9f0723a5b8b1",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "a00fd021894cbfb6b990472d494c4e891718acae746e81dcaffb10f7afb5de60",
+          "topic": "PCGR-06",
+          "work": {
+            "compute": 0,
+            "touched": 1280
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-06",
+            "limits": "One erased byte with intact interval, modulo residue and SHA-256 witness. Budget exhaustion is incomplete, not unique; test incorrect witnesses and ambiguous weak checks.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "statuses": [
+              "unique",
+              "unique",
+              "unique",
+              "unique",
+              "contradictory"
+            ]
+          },
+          "observation": "fc9eb35e3b4491a6f101fdc1a1eed2e20427144e6ace4b913da1750f3c0bfaf3",
+          "output": "f2b3f8153dc595176071af2cf32073a51bf6883bedfce1ae807a9f0723a5b8b1",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "a00fd021894cbfb6b990472d494c4e891718acae746e81dcaffb10f7afb5de60",
+          "topic": "PCGR-06",
+          "work": {
+            "compute": 0,
+            "touched": 24
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-06",
+            "limits": "One erased byte with intact interval, modulo residue and SHA-256 witness. Budget exhaustion is incomplete, not unique; test incorrect witnesses and ambiguous weak checks.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "statuses": [
+              "unique",
+              "unique",
+              "unique",
+              "unique",
+              "contradictory"
+            ]
+          },
+          "observation": "fc9eb35e3b4491a6f101fdc1a1eed2e20427144e6ace4b913da1750f3c0bfaf3",
+          "output": "f2b3f8153dc595176071af2cf32073a51bf6883bedfce1ae807a9f0723a5b8b1",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "a00fd021894cbfb6b990472d494c4e891718acae746e81dcaffb10f7afb5de60",
+          "topic": "PCGR-06",
+          "work": {
+            "compute": 0,
+            "touched": 24
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-06",
+            "limits": "One erased byte with intact interval, modulo residue and SHA-256 witness. Budget exhaustion is incomplete, not unique; test incorrect witnesses and ambiguous weak checks.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "statuses": [
+              "unique",
+              "unique",
+              "unique",
+              "unique",
+              "contradictory"
+            ]
+          },
+          "observation": "a6702d8126526e11b8f6371112a3ddd97c3be0ac2c860f5cf1fe1c04ba843e61",
+          "output": "f2b3f8153dc595176071af2cf32073a51bf6883bedfce1ae807a9f0723a5b8b1",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "a00fd021894cbfb6b990472d494c4e891718acae746e81dcaffb10f7afb5de60",
+          "topic": "PCGR-06",
+          "work": {
+            "compute": 0,
+            "touched": 1280
+          }
+        }
+      ],
+      "gain": 0.98125,
+      "metric": "touched",
+      "supported": true
+    },
+    "PCGR-07": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-07",
+            "limits": "Paired synthetic byte blocks with declared exact modular offsets, one erased byte and independently retained digest. Drift or a wrong relation must fail; no extrapolation to real correlated data.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "statuses": [
+              "unique",
+              "unique",
+              "unique",
+              "unique",
+              "contradictory"
+            ]
+          },
+          "observation": "a6702d8126526e11b8f6371112a3ddd97c3be0ac2c860f5cf1fe1c04ba843e61",
+          "output": "1dbe9f8f208c1a6c1629ab2fd8b409351dc3ea4164b373c64f7ac80669ceab63",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "6f5f036848dd387d72de0cb04e9e24596461fb82d2714039a2d83c618ef82e41",
+          "topic": "PCGR-07",
+          "work": {
+            "compute": 0,
+            "touched": 1280
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-07",
+            "limits": "Paired synthetic byte blocks with declared exact modular offsets, one erased byte and independently retained digest. Drift or a wrong relation must fail; no extrapolation to real correlated data.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "statuses": [
+              "unique",
+              "unique",
+              "unique",
+              "unique",
+              "contradictory"
+            ]
+          },
+          "observation": "6b93a5bc7304a9cf24ff4aac55ca61d416178b4f6cc4ce74a339df59e6e03e1b",
+          "output": "1dbe9f8f208c1a6c1629ab2fd8b409351dc3ea4164b373c64f7ac80669ceab63",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "6f5f036848dd387d72de0cb04e9e24596461fb82d2714039a2d83c618ef82e41",
+          "topic": "PCGR-07",
+          "work": {
+            "compute": 0,
+            "touched": 5
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-07",
+            "limits": "Paired synthetic byte blocks with declared exact modular offsets, one erased byte and independently retained digest. Drift or a wrong relation must fail; no extrapolation to real correlated data.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "statuses": [
+              "unique",
+              "unique",
+              "unique",
+              "unique",
+              "contradictory"
+            ]
+          },
+          "observation": "6b93a5bc7304a9cf24ff4aac55ca61d416178b4f6cc4ce74a339df59e6e03e1b",
+          "output": "1dbe9f8f208c1a6c1629ab2fd8b409351dc3ea4164b373c64f7ac80669ceab63",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "6f5f036848dd387d72de0cb04e9e24596461fb82d2714039a2d83c618ef82e41",
+          "topic": "PCGR-07",
+          "work": {
+            "compute": 0,
+            "touched": 5
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-07",
+            "limits": "Paired synthetic byte blocks with declared exact modular offsets, one erased byte and independently retained digest. Drift or a wrong relation must fail; no extrapolation to real correlated data.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "statuses": [
+              "unique",
+              "unique",
+              "unique",
+              "unique",
+              "contradictory"
+            ]
+          },
+          "observation": "a6702d8126526e11b8f6371112a3ddd97c3be0ac2c860f5cf1fe1c04ba843e61",
+          "output": "1dbe9f8f208c1a6c1629ab2fd8b409351dc3ea4164b373c64f7ac80669ceab63",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "6f5f036848dd387d72de0cb04e9e24596461fb82d2714039a2d83c618ef82e41",
+          "topic": "PCGR-07",
+          "work": {
+            "compute": 0,
+            "touched": 1280
+          }
+        }
+      ],
+      "gain": 0.99609375,
+      "metric": "touched",
+      "supported": true
+    },
+    "PCGR-08": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-08",
+            "limits": "Archived byte pair with one survivor and unchanged digest; newly applicable exact equality for a declared duplicated-value class. Unsupported class or wrong relation does not grant repair.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "statuses": [
+              "unique",
+              "unique",
+              "unique",
+              "unique",
+              "contradictory",
+              "unique"
+            ]
+          },
+          "observation": "ec4338ff579b5091052d66df6c0f56d8d3e31752260bf4a03df684ca0d25d52b",
+          "output": "5852b5e3b4ace7b907cc980bfb603079c736ef164804d40e1e6b7a0e7e3d4f4e",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "164430aaad4b4f76f6daf23f682316154d13e451a0495d253f7815d81e2a547c",
+          "topic": "PCGR-08",
+          "work": {
+            "compute": 0,
+            "touched": 1536
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-08",
+            "limits": "Archived byte pair with one survivor and unchanged digest; newly applicable exact equality for a declared duplicated-value class. Unsupported class or wrong relation does not grant repair.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "statuses": [
+              "unique",
+              "unique",
+              "unique",
+              "unique",
+              "contradictory",
+              "unique"
+            ]
+          },
+          "observation": "f3e171ff822a78fad505e8812ed4b2e1713e66320a7cdd905b2c70d696d6e103",
+          "output": "5852b5e3b4ace7b907cc980bfb603079c736ef164804d40e1e6b7a0e7e3d4f4e",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "164430aaad4b4f76f6daf23f682316154d13e451a0495d253f7815d81e2a547c",
+          "topic": "PCGR-08",
+          "work": {
+            "compute": 0,
+            "touched": 261
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-08",
+            "limits": "Archived byte pair with one survivor and unchanged digest; newly applicable exact equality for a declared duplicated-value class. Unsupported class or wrong relation does not grant repair.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "statuses": [
+              "unique",
+              "unique",
+              "unique",
+              "unique",
+              "contradictory",
+              "unique"
+            ]
+          },
+          "observation": "f3e171ff822a78fad505e8812ed4b2e1713e66320a7cdd905b2c70d696d6e103",
+          "output": "5852b5e3b4ace7b907cc980bfb603079c736ef164804d40e1e6b7a0e7e3d4f4e",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "164430aaad4b4f76f6daf23f682316154d13e451a0495d253f7815d81e2a547c",
+          "topic": "PCGR-08",
+          "work": {
+            "compute": 0,
+            "touched": 261
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-08",
+            "limits": "Archived byte pair with one survivor and unchanged digest; newly applicable exact equality for a declared duplicated-value class. Unsupported class or wrong relation does not grant repair.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "statuses": [
+              "unique",
+              "unique",
+              "unique",
+              "unique",
+              "contradictory",
+              "unique"
+            ]
+          },
+          "observation": "ec4338ff579b5091052d66df6c0f56d8d3e31752260bf4a03df684ca0d25d52b",
+          "output": "5852b5e3b4ace7b907cc980bfb603079c736ef164804d40e1e6b7a0e7e3d4f4e",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "164430aaad4b4f76f6daf23f682316154d13e451a0495d253f7815d81e2a547c",
+          "topic": "PCGR-08",
+          "work": {
+            "compute": 0,
+            "touched": 1536
+          }
+        }
+      ],
+      "gain": 0.830078125,
+      "metric": "touched",
+      "supported": true
+    },
+    "PCGR-09": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-09",
+            "limits": "All ordered pairs of nibbles; fixed field layouts with paid selector byte. Find least stored bytes among the enumerated globally injective property subsets, not a universal optimum.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 768,
+            "R": null
+          },
+          "details": {
+            "bytes_per_frame": 3,
+            "injective_subsets": 26,
+            "mask": 17
+          },
+          "observation": "f0aa81be19f563f282b78e686d5532e62629e98903ce295374d74665954636a6",
+          "output": "2c4c0fcdf5917f35cf6b8f5f0637e8f73298f6f218918b1c3e2e1e4a25e0351b",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "6447dd15908fb4b13f17e560f94c37acb74af4b35066aa4f2c127fddb3419162",
+          "topic": "PCGR-09",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-09",
+            "limits": "All ordered pairs of nibbles; fixed field layouts with paid selector byte. Find least stored bytes among the enumerated globally injective property subsets, not a universal optimum.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 768,
+            "R": null
+          },
+          "details": {
+            "bytes_per_frame": 3,
+            "injective_subsets": 26,
+            "mask": 17
+          },
+          "observation": "f0aa81be19f563f282b78e686d5532e62629e98903ce295374d74665954636a6",
+          "output": "2c4c0fcdf5917f35cf6b8f5f0637e8f73298f6f218918b1c3e2e1e4a25e0351b",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "6447dd15908fb4b13f17e560f94c37acb74af4b35066aa4f2c127fddb3419162",
+          "topic": "PCGR-09",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-09",
+            "limits": "All ordered pairs of nibbles; fixed field layouts with paid selector byte. Find least stored bytes among the enumerated globally injective property subsets, not a universal optimum.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 768,
+            "R": null
+          },
+          "details": {
+            "bytes_per_frame": 3,
+            "injective_subsets": 26,
+            "mask": 17
+          },
+          "observation": "f0aa81be19f563f282b78e686d5532e62629e98903ce295374d74665954636a6",
+          "output": "2c4c0fcdf5917f35cf6b8f5f0637e8f73298f6f218918b1c3e2e1e4a25e0351b",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "6447dd15908fb4b13f17e560f94c37acb74af4b35066aa4f2c127fddb3419162",
+          "topic": "PCGR-09",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-09",
+            "limits": "All ordered pairs of nibbles; fixed field layouts with paid selector byte. Find least stored bytes among the enumerated globally injective property subsets, not a universal optimum.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 768,
+            "R": null
+          },
+          "details": {
+            "bytes_per_frame": 3,
+            "injective_subsets": 26,
+            "mask": 17
+          },
+          "observation": "f0aa81be19f563f282b78e686d5532e62629e98903ce295374d74665954636a6",
+          "output": "2c4c0fcdf5917f35cf6b8f5f0637e8f73298f6f218918b1c3e2e1e4a25e0351b",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "6447dd15908fb4b13f17e560f94c37acb74af4b35066aa4f2c127fddb3419162",
+          "topic": "PCGR-09",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        }
+      ],
+      "gain": 0.0,
+      "metric": "Bs",
+      "supported": false
+    },
+    "PCGR-10": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-10",
+            "limits": "Reversible modular byte differences, one known erased residual and intact sum modulo 256 plus digest; malformed/mismatching witness rejected. No multiple-erasure guarantee.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 328,
+            "R": 1
+          },
+          "details": {
+            "recovered": 64
+          },
+          "observation": "685ad961164474f8d02518c134241f689ffada790bf3865bfeacaeb4e5eccd5a",
+          "output": "3e0d259ce41f9d3a8c909aafe9ac602915b4a6f5f0f1a2c453a2861f6682c9a9",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "PCGR-10",
+          "work": {
+            "compute": 0,
+            "touched": 16384
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-10",
+            "limits": "Reversible modular byte differences, one known erased residual and intact sum modulo 256 plus digest; malformed/mismatching witness rejected. No multiple-erasure guarantee.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 328,
+            "R": 1
+          },
+          "details": {
+            "recovered": 64
+          },
+          "observation": "562f5df05869065de2d2fe9b9ecdf79be9b84f80e3e26662dab1f56a46505a4a",
+          "output": "3e0d259ce41f9d3a8c909aafe9ac602915b4a6f5f0f1a2c453a2861f6682c9a9",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "PCGR-10",
+          "work": {
+            "compute": 0,
+            "touched": 64
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-10",
+            "limits": "Reversible modular byte differences, one known erased residual and intact sum modulo 256 plus digest; malformed/mismatching witness rejected. No multiple-erasure guarantee.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 328,
+            "R": 1
+          },
+          "details": {
+            "recovered": 64
+          },
+          "observation": "562f5df05869065de2d2fe9b9ecdf79be9b84f80e3e26662dab1f56a46505a4a",
+          "output": "3e0d259ce41f9d3a8c909aafe9ac602915b4a6f5f0f1a2c453a2861f6682c9a9",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "PCGR-10",
+          "work": {
+            "compute": 0,
+            "touched": 64
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-10",
+            "limits": "Reversible modular byte differences, one known erased residual and intact sum modulo 256 plus digest; malformed/mismatching witness rejected. No multiple-erasure guarantee.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 328,
+            "R": 1
+          },
+          "details": {
+            "recovered": 64
+          },
+          "observation": "685ad961164474f8d02518c134241f689ffada790bf3865bfeacaeb4e5eccd5a",
+          "output": "3e0d259ce41f9d3a8c909aafe9ac602915b4a6f5f0f1a2c453a2861f6682c9a9",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "PCGR-10",
+          "work": {
+            "compute": 0,
+            "touched": 16384
+          }
+        }
+      ],
+      "gain": 0.99609375,
+      "metric": "touched",
+      "supported": true
+    },
+    "PCGR-11": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-11",
+            "limits": "Two nibbles, exact sum, possible multiple matches; duplicate constraints add no information. Even exhaustive search cannot distinguish identical witnesses.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cardinalities": [
+              1,
+              2,
+              9,
+              16,
+              11,
+              1,
+              0
+            ],
+            "duplicate_witness": true
+          },
+          "observation": "3682b730f0a2fbec23f39897f17a57064d75c21f04889b4c209af81e41148926",
+          "output": "91231a7538c5f5f016e9ac4680d2e901a8b819308b772e6c9ba935a4add9cdea",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "f503a2b2f41de9e24f70462e7fcc0d0578c0c88292880996327367265edc9685",
+          "topic": "PCGR-11",
+          "work": {
+            "compute": 0,
+            "touched": 1792
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-11",
+            "limits": "Two nibbles, exact sum, possible multiple matches; duplicate constraints add no information. Even exhaustive search cannot distinguish identical witnesses.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cardinalities": [
+              1,
+              2,
+              9,
+              16,
+              11,
+              1,
+              0
+            ],
+            "duplicate_witness": true
+          },
+          "observation": "3682b730f0a2fbec23f39897f17a57064d75c21f04889b4c209af81e41148926",
+          "output": "91231a7538c5f5f016e9ac4680d2e901a8b819308b772e6c9ba935a4add9cdea",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "f503a2b2f41de9e24f70462e7fcc0d0578c0c88292880996327367265edc9685",
+          "topic": "PCGR-11",
+          "work": {
+            "compute": 0,
+            "touched": 1792
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-11",
+            "limits": "Two nibbles, exact sum, possible multiple matches; duplicate constraints add no information. Even exhaustive search cannot distinguish identical witnesses.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cardinalities": [
+              1,
+              2,
+              9,
+              16,
+              11,
+              1,
+              0
+            ],
+            "duplicate_witness": true
+          },
+          "observation": "3682b730f0a2fbec23f39897f17a57064d75c21f04889b4c209af81e41148926",
+          "output": "91231a7538c5f5f016e9ac4680d2e901a8b819308b772e6c9ba935a4add9cdea",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "f503a2b2f41de9e24f70462e7fcc0d0578c0c88292880996327367265edc9685",
+          "topic": "PCGR-11",
+          "work": {
+            "compute": 0,
+            "touched": 1792
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-11",
+            "limits": "Two nibbles, exact sum, possible multiple matches; duplicate constraints add no information. Even exhaustive search cannot distinguish identical witnesses.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": null,
+            "R": null
+          },
+          "details": {
+            "cardinalities": [
+              1,
+              2,
+              9,
+              16,
+              11,
+              1,
+              0
+            ],
+            "duplicate_witness": true
+          },
+          "observation": "3682b730f0a2fbec23f39897f17a57064d75c21f04889b4c209af81e41148926",
+          "output": "91231a7538c5f5f016e9ac4680d2e901a8b819308b772e6c9ba935a4add9cdea",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "f503a2b2f41de9e24f70462e7fcc0d0578c0c88292880996327367265edc9685",
+          "topic": "PCGR-11",
+          "work": {
+            "compute": 0,
+            "touched": 1792
+          }
+        }
+      ],
+      "gain": 0.0,
+      "metric": "touched",
+      "supported": false
+    },
+    "PCGR-12": {
+      "arms": [
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-12",
+            "limits": "Eight rows of eight synthetic bytes; each known single erasure, same exact row-sum query and SHA-256. Charge all data, metadata and independent verification bytes; no multiple-erasure guarantee.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 400,
+            "R": 1
+          },
+          "details": {
+            "recovered": 64
+          },
+          "observation": "5bd9f8887d86e2a09ea5be6ab6684da89478e9df7b5c9140527dd680907e8027",
+          "output": "10705bb4657a96431ac46a27404f45468fc17a7b889347552f24b8e755e57efe",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "PCGR-12",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-12",
+            "limits": "Eight rows of eight synthetic bytes; each known single erasure, same exact row-sum query and SHA-256. Charge all data, metadata and independent verification bytes; no multiple-erasure guarantee.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 336,
+            "R": 1
+          },
+          "details": {
+            "recovered": 64
+          },
+          "observation": "7f1c8841da48e48800155cb830855aaf17025b9f12698b063e04b91c6c6596fa",
+          "output": "10705bb4657a96431ac46a27404f45468fc17a7b889347552f24b8e755e57efe",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "PCGR-12",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        },
+        {
+          "arm": "B",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-12",
+            "limits": "Eight rows of eight synthetic bytes; each known single erasure, same exact row-sum query and SHA-256. Charge all data, metadata and independent verification bytes; no multiple-erasure guarantee.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 336,
+            "R": 1
+          },
+          "details": {
+            "recovered": 64
+          },
+          "observation": "7f1c8841da48e48800155cb830855aaf17025b9f12698b063e04b91c6c6596fa",
+          "output": "10705bb4657a96431ac46a27404f45468fc17a7b889347552f24b8e755e57efe",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "PCGR-12",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        },
+        {
+          "arm": "A",
+          "checks": true,
+          "contract": {
+            "domain": "Bounded deterministic offline integer fixtures: PCGR-12",
+            "limits": "Eight rows of eight synthetic bytes; each known single erasure, same exact row-sum query and SHA-256. Charge all data, metadata and independent verification bytes; no multiple-erasure guarantee.",
+            "semantics": "Exact declared output or complete candidate census; synthetic only",
+            "stored_bytes": "Logical encoded data/witness bytes for the stated frame only",
+            "work_units": "Candidate visits, logical item visits or explicitly counted digest evaluations"
+          },
+          "cost": {
+            "Bs": 400,
+            "R": 1
+          },
+          "details": {
+            "recovered": 64
+          },
+          "observation": "5bd9f8887d86e2a09ea5be6ab6684da89478e9df7b5c9140527dd680907e8027",
+          "output": "10705bb4657a96431ac46a27404f45468fc17a7b889347552f24b8e755e57efe",
+          "params": null,
+          "profile": "pcgr-amps-v1",
+          "protocol": "next-phase-1",
+          "source": "92371f7c37197bad1ff332e070ca2a866107bea99663796f60fb489eade6e31e",
+          "topic": "PCGR-12",
+          "work": {
+            "compute": 0,
+            "touched": 0
+          }
+        }
+      ],
+      "gain": 0.16000000000000003,
+      "metric": "Bs",
+      "supported": true
+    }
+  }
+}

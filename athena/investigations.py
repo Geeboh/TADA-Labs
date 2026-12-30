@@ -83,6 +83,8 @@ def _values(topic, params):
 def describe(topic, params):
     if params == {}:
         return phase.TOPICS[topic][1]
+    if topic in phase.phase_reconstruction.FOLLOWUPS:
+        return phase.phase_reconstruction.describe(topic,params)
     c, v = _values(topic, params)
     a, _, b, _, title = _PLAN[topic]
     return f"{title} · {a.replace('_', ' ')} {c} · {b.replace('_', ' ')} {v}"
@@ -90,6 +92,8 @@ def describe(topic, params):
 
 def children(topic, params, decision, arms):
     """Only a verified comparison may branch, including adverse outcomes."""
+    if topic in phase.phase_reconstruction.FOLLOWUPS:
+        return phase.phase_reconstruction.children(topic,params,decision,arms,compare)
     if topic not in _PLAN:
         return []
     checked = compare(topic, params, arms)
@@ -355,6 +359,8 @@ def _contract(topic, params):
 def probe(topic, params, arm):
     if params == {}:
         return phase.probe(topic, arm)
+    if topic in phase.phase_reconstruction.FOLLOWUPS:
+        return phase.phase_reconstruction.probe(topic,arm,params)
     if arm not in ("A", "B"):
         raise ValueError("Unknown arm")
     start, cpu = time.perf_counter(), time.process_time()
@@ -381,6 +387,8 @@ def compare(topic, params, arms):
     """Never relabel a new experiment as a frozen v1 comparison."""
     if params == {}:
         return phase.compare(topic, arms)
+    if topic in phase.phase_reconstruction.FOLLOWUPS:
+        return phase.compare(topic,arms,params=params)
     try:
         contract = _contract(topic, params)
         metric = atlas.TOPICS[topic][2]
