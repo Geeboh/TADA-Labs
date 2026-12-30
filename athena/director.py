@@ -735,15 +735,18 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                         if continuous:
                             previous_selection=edition.result()
                     edition = None
-                generation = db.execute("SELECT generation FROM editorial").fetchone()[0]
-                if (continuous or rendered != generation) and not edition and time.monotonic() >= next_edition:
+                if not edition and time.monotonic() >= next_edition:
+                    generation = db.execute("SELECT generation FROM editorial").fetchone()[0]
                     if continuous:
                         edition=editor.submit(refresh_edition,base,previous_selection)
                     elif generation!=previous_selection:
                         edition=editor.submit(render,base)
                         previous_selection=generation
+                    changed = rendered != generation
                     rendered = generation
-                    next_edition = time.monotonic() + (15 if continuous else max(3, generation / 100))
+                    # No editorial generation reads while an edition is busy
+                    # or before its next eligible refresh.
+                    next_edition = time.monotonic() + (15 if continuous else max(3, generation / 100) if changed else 3)
                 # Public documentation is a separate service. Its cadence must
                 # not depend on a free research slot, provisioning, an improvement
                 # study, or successful receipt projection. Preserve the existing
