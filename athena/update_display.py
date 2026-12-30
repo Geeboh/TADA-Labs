@@ -246,6 +246,7 @@ class Model:
         self.complete=False
         self.history_valid=True
         self.last_message=""
+        self.last_forecast=None
         # Keep a bounded failure tail independently of the optional file sink.
         # Test identifiers survive even when a long traceback fills the tail.
         self.diagnostic_tail=deque(maxlen=24)
@@ -306,6 +307,8 @@ class Model:
         now=self.clock()
         match=PROGRESS.fullmatch(line)
         if match and match[1] in ALLOWED_ACTIONS:
+            if self.last_message.startswith("ATHENA · Waiting for evidence progress"):
+                self.last_message=""
             label,count,total,detail=match.groups()
             count,total=number(count),number(total)
             p,b,r=PROOFS.search(detail),VOLUME.search(detail),RECENT.search(detail)
@@ -344,6 +347,10 @@ class Model:
             self.install_message=line[:500]
         if line.startswith("ATHENA dashboard http"):
             self.dashboard_url=line[:250]
+        # Child heartbeat notices remain in the log but must not overwrite
+        # a fresh estimate or supply a second, contradictory elapsed clock.
+        if line.startswith("ATHENA · Waiting for evidence progress"):
+            return
         if line.strip():
             self.last_message=line[:500]
 
@@ -390,6 +397,18 @@ class Model:
         now=self.clock()
         weighted,eta,action_eta,source=self.estimates(now)
         action=self.action
+        stale=False
+        # Freeze (do not count down) a like-for-like estimate between sparse
+        # evidence page reports. Never reuse another action or corpus estimate.
+        identity=(action,action.count,action.total)
+        evidence=action.label.startswith("Parquet") or action.label in ("Trial evidence","Direct receipts")
+        if evidence and action_eta is not None and action_eta>0:
+            self.last_forecast=(identity,weighted,eta,action_eta)
+        elif (evidence and source=="awaiting progress" and now-action.last>STALE
+              and self.last_forecast and self.last_forecast[0]==identity):
+            _,weighted,eta,action_eta=self.last_forecast
+            stale=True
+            source=f"last estimate · {now-action.last:.0f}s since progress"
         progress=(action.count/action.total if action.total else
                   1. if action.total==0 else None)
         if action.estimated and progress==1:
@@ -406,9 +425,9 @@ class Model:
         count=f"{action.count:,}"+ (f"/{'~' if action.estimated else ''}{action.total:,}" if action.total is not None else "")
         lines=[f"ATHENA · {label}",
                f"Action: {action_label}",
-               f"Action {bar(progress,w)}  {count}  ETA {duration(action_eta)}",
+               f"Action {bar(progress,w)}  {count}  ETA {duration(action_eta)}"+(" (stale)" if stale else ""),
                f"Total  {bar(weighted,w)}  estimated time-weighted",
-               f"Total ETA: {'~' if eta and not self.complete else ''}{duration(eta)}",
+               f"Total ETA: {'~' if eta and not self.complete else ''}{duration(eta)}"+(" (stale)" if stale and eta is not None else ""),
                f"{self.total if self.complete else max(0,self.index-1)}/{self.total or '?'} stages confirmed",
                f"Elapsed {duration(now-self.started)} · {source}"]
         if action.total is not None and (action.reused or action.mib):
@@ -421,16 +440,18 @@ class Model:
             lines.append(self.qualification)
         if self.coverage:
             lines.append(self.coverage)
+        if evidence and now-action.last>STALE and not self.complete and progress!=1:
+            lines.append(f"Waiting for evidence progress · {now-action.last:.0f}s since last confirmed count")
         if self.last_message:
             lines.append(self.last_message)
         lines.append(f"Log: {log}"+(f" · {dropped:,} log bytes omitted" if dropped else ""))
         if rows<9:
-            short=[f"ATHENA · {label}",f"{count} · ETA {duration(action_eta)}",
-                   f"Total ETA {duration(eta)}",f"{self.total if self.complete else max(0,self.index-1)}/{self.total or chr(63)} stages confirmed"]
+            short=[f"ATHENA · {label}",f"{count} · ETA {duration(action_eta)}"+(" (stale)" if stale else ""),
+                   f"Total ETA {duration(eta)}"+(" (stale)" if stale and eta is not None else ""),f"{self.total if self.complete else max(0,self.index-1)}/{self.total or chr(63)} stages confirmed"]
             return [safe_text(s,columns-1) for s in short[:max(1,rows-1)]]
         if columns<75:
             # Preserve counts/ETA rather than truncating them on narrow terms.
-            lines[2:3]=[f"Action {bar(progress,w)}",f"{count} · ETA {duration(action_eta)}"]
+            lines[2:3]=[f"Action {bar(progress,w)}",f"{count} · ETA {duration(action_eta)}"+(" (stale)" if stale else "")]
         return [safe_text(s,columns-1) for s in lines[:max(1,rows-1)]]
 
 

@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -53,8 +54,19 @@ class EnvironmentLifecycle(unittest.TestCase):
             self.assertEqual(environment.read_ready(base,False),env)
 
     def test_inherited_acl_cannot_make_managed_generation_group_writable(self):
+        self.qualification_phases={}
+        phases=self.qualification_phases
+        fsync=os.fsync
+        def measured_sync(fd):
+            start=time.monotonic()
+            try:
+                return fsync(fd)
+            finally:
+                phases["fsync"]=phases.get("fsync",0)+time.monotonic()-start
+                phases["fsync_calls"]=phases.get("fsync_calls",0)+1
         with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
             base=Path(tmp)
+            started=time.monotonic()
             if not install_inherited_acl(base): self.skipTest("Filesystem does not support POSIX ACLs")
             original=os.getxattr(base,"system.posix_acl_default")
             old=os.umask(0o077)
@@ -62,7 +74,12 @@ class EnvironmentLifecycle(unittest.TestCase):
                 probe=base/"inherited-probe"
                 probe.mkdir()
                 self.assertEqual(stat.S_IMODE(probe.stat().st_mode),0o775)
-                env=environment.ensure(base)
+                phases["acl_probe"]=time.monotonic()-started
+                started=time.monotonic()
+                # Observe every real fsync; no durability or ACL call is replaced.
+                with patch.object(environment.os,"fsync",measured_sync):
+                    env=environment.ensure(base)
+                phases["fresh_environment"]=time.monotonic()-started
                 self.assertEqual(os.umask(0o077),0o077)
             finally: os.umask(old)
             self.assertEqual(os.getxattr(base,"system.posix_acl_default"),original)
@@ -71,7 +88,9 @@ class EnvironmentLifecycle(unittest.TestCase):
             self.assertNotIn("system.posix_acl_access",os.listxattr(env.parent))
             site=environment.site_packages(env)
             self.assertEqual(site.stat().st_mode&0o077,0)
+            started=time.monotonic()
             self.assertEqual(environment.ensure(base),env)
+            phases["reuse_environment"]=time.monotonic()-started
 
     def test_legacy_group_writable_environment_is_retained_but_never_selected(self):
         with tempfile.TemporaryDirectory() as tmp:
