@@ -264,14 +264,14 @@ DOCTOR_STALL_TIMEOUT = 180
 DOCTOR_PREFIX = "ATHENA · Doctor · ".encode("utf8")
 
 
-def run_doctor(command, root, *, stall_timeout=None):
+def run_doctor(command, root, *, stall_timeout=None, progress_protocol=False):
     """Allow arbitrarily large *progressing* audits, stop stalled children.
 
     The child emits deliberately bounded stage/progress lines on stderr.
     Its JSON result remains on stdout; an error/timeout never becomes a
     successful qualification. Legacy candidates retain the fixed deadline.
     """
-    if not (Path(root)/"athena"/"doctor_verify.py").is_file():
+    if not progress_protocol and not (Path(root)/"athena"/"doctor_verify.py").is_file():
         subprocess.run(command,cwd=root,check=True,timeout=600)
         return
     timeout=DOCTOR_STALL_TIMEOUT if stall_timeout is None else stall_timeout
@@ -605,20 +605,46 @@ def require_drained_journal(state, *, authority_version=None):
         # dashboard drain or an uncertain commit. No full archive scan here.
         check="""from contextlib import closing
 from pathlib import Path
-import sys
-from athena import ledger,storage_transition
-with closing(ledger.connect(Path(sys.argv[1]),read_only=True,timeout=.2,statement_timeout=3)) as db:
-    db.execute("BEGIN")
-    storage_transition.assert_receipts_drained(db)
+import re, sys, time
+started=time.monotonic()
+phase="connecting"
+def progress(message):
+    print(f"ATHENA · Doctor · Drain · {message} · {time.monotonic()-started:.1f}s",file=sys.stderr,flush=True)
+try:
+    progress("Opening pinned authority")
+    from athena import ledger,storage_transition
+    with closing(ledger.connect(Path(sys.argv[1]),read_only=True,timeout=.2,statement_timeout=120)) as db:
+        db.execute("BEGIN")
+        phase="receipt obligations"
+        progress("Checking receipt obligations")
+        paged=getattr(storage_transition,"assert_receipts_drained_progress",None)
+        if paged is None:
+            storage_transition.assert_receipts_drained(db)
+        else:
+            paged(db,progress)
+    progress("Verified drained authority")
+except Exception as error:
+    # No DSN, payload, private path or raw SQL in diagnostics. Preserve the
+    # explicit integrity failure; otherwise report the underlying error class
+    # and SQLSTATE (including query cancellation) rather than suppressing it.
+    reason=str(error)
+    if reason not in ("Outstanding durable analysis; recover and drain before staging",
+                      "Outstanding or conflicting native receipts; recover and drain before staging"):
+        cause=error.__cause__ or error
+        state=getattr(cause,"sqlstate",None)
+        reason=type(cause).__name__+(" SQLSTATE "+state if isinstance(state,str) and re.fullmatch(r"[0-9A-Z]{5}",state) else "")
+    print(f"ATHENA · Drain check failed ({phase}): {reason} · {time.monotonic()-started:.1f}s",file=sys.stderr,flush=True)
+    sys.exit(1)
 """
-        # A fresh bootstrap can run from stdin, a stale checkout or /tmp.
-        # Always use the pinned installed authority runtime when supplied.
+        # Select the installed authority's interpreter and code, not the
+        # candidate's database contract. Legacy authority checks retain their
+        # exact predicate; the bounded timeout allows a real corpus scan.
         version = HERE if authority_version is None else authority_version
         try:
-            subprocess.run([runtime_python(state,version),"-B","-S","-c",check,str(state)],
-                           cwd=version,check=True,timeout=20,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
-        except (OSError,subprocess.SubprocessError) as exc:
-            raise RuntimeError("Native receipt drain could not be verified; restart the pinned current runtime before switching.") from exc
+            run_doctor([runtime_python(state,version),"-B","-S","-c",check,str(state)],
+                       version,progress_protocol=True)
+        except (OSError,RuntimeError,subprocess.SubprocessError) as exc:
+            raise RuntimeError("Native receipt drain could not be verified; see drain diagnostics before retrying. Restart the pinned current runtime if obligations remain.") from exc
 
 
 def guarded_switch(state, link, target, *, authority_version=None):
