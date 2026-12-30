@@ -83,6 +83,11 @@ def _grammar_batch(db,recipes):
     for p in recipes:
         if p is not None and d.semantic(p["a"])!=d.semantic(p["b"]):
             candidates.setdefault(signature(p),p)
+    return _insert_grammar(db,candidates)
+
+
+def _insert_grammar(db,candidates):
+    from . import work_queue as q
     if not candidates:
         return 0
     known={row[0] for row in db.execute("""SELECT signature FROM discovery_questions
@@ -96,6 +101,76 @@ def _grammar_batch(db,recipes):
     db.execute("INSERT INTO discovery_questions VALUES "+",".join(["(?,?,?,?,?,?,?)"]*len(rows)),
                [v for row in rows for v in row])
     return len(rows)
+
+
+def prepare_grammar(db, limit):
+    """Speculate on the durable cursor without reserving or consuming it.
+
+    Only contiguous prefix candidates may be used, and only after matching
+    the cursor in the writer transaction. A lost/racing preparation is free
+    to discard. Never persist a cursor beyond examined candidates.
+    """
+    row=db.execute("SELECT position FROM discovery_cursor WHERE profile=?",(PROFILE,)).fetchone()
+    position=int(row[0]) if row else 0
+    items=[]
+    for i in range(max(0,min(1024,limit))):
+        p,exhausted=systematic(position+i)
+        if exhausted:
+            break
+        key=signature(p) if p is not None and d.semantic(p["a"])!=d.semantic(p["b"]) else None
+        items.append((key,p))
+    return position,items
+
+
+def _prepared_batch(db, items):
+    candidates={}
+    for key,p in items:
+        if key is not None:
+            candidates.setdefault(key,p)
+    return _insert_grammar(db,candidates)
+
+
+def _parents(db, rows):
+    ids=list(dict.fromkeys(r["parent"] for r in rows if r["parent"]))
+    if not ids:
+        return {}
+    return {r["id"]:dict(r) for r in db.execute(
+        "SELECT id,depth FROM research_jobs WHERE id IN ("+",".join("?" for _ in ids)+")",
+        ids)}
+
+
+@instrument.measured("Discovery lead batch")
+def _consume_leads(db, leads):
+    """Consume a chosen ordered page in the same serializable transaction.
+
+    The lead selection remains authoritative inside this transaction. Batch
+    recheck canonical signatures; delete exactly the selected signatures even
+    for known or semantically identical proposals (same as scalar _add).
+    """
+    from . import work_queue as q
+    added=0
+    for offset in range(0,len(leads),64):
+        page=leads[offset:offset+64]
+        parents=_parents(db,page)
+        candidates={}
+        for lead in page:
+            p=json.loads(lead["recipe"])
+            if p is not None and d.semantic(p["a"])!=d.semantic(p["b"]):
+                candidates.setdefault(signature(p),(p,lead))
+        if candidates:
+            known={r[0] for r in db.execute("SELECT signature FROM discovery_questions WHERE signature IN ("+",".join("?" for _ in candidates)+")",
+                                           list(candidates))}
+            fresh=[(key,p,lead) for key,(p,lead) in candidates.items() if key not in known]
+            if fresh:
+                ids=q.add_discoveries(db,[(p,parents[lead["parent"]] if lead["parent"] else None) for _,p,lead in fresh])
+                rows=[(key,PROFILE,json.dumps(p,sort_keys=True),job,lead["motive"],
+                       json.dumps(json.loads(lead["sources"])),time.time()) for (key,p,lead),job in zip(fresh,ids)]
+                db.execute("INSERT INTO discovery_questions VALUES "+",".join(["(?,?,?,?,?,?,?)"]*len(rows)),
+                           [v for row in rows for v in row])
+                added+=len(rows)
+        db.execute("DELETE FROM discovery_leads WHERE signature IN ("+",".join("?" for _ in page)+")",
+                   [r["signature"] for r in page])
+    return added
 
 
 def _lead(db,p,motive,sources,parent):
@@ -273,8 +348,26 @@ def backfill_merit(db):
     # The first pass also picks up the latest observations immediately.
     recent=db.execute(sql+" ORDER BY m.rowid DESC LIMIT 128").fetchall() if pos==0 else []
     from . import work_queue as q
-    for row in recent+rows:
-        record_merit(db,q.unpack(row),json.loads(row["control"]),json.loads(row["candidate"]))
+    observations=[(q.unpack(row),json.loads(row["control"]),json.loads(row["candidate"]))
+                  for row in recent+rows]
+    if getattr(db,"concurrent",False):
+        # Recent-first and keyset passes can overlap at startup. Keep the
+        # first occurrence; the canonical source uniqueness already made
+        # subsequent occurrences no-ops in the scalar path.
+        seen=set()
+        distinct=[]
+        for observation in observations:
+            key=observation[0]["id"]
+            if key not in seen:
+                seen.add(key)
+                distinct.append(observation)
+        for offset in range(0,len(distinct),16):
+            part=distinct[offset:offset+16]
+            proposals=_record_merit_many(db,part)
+            _leads(db,[proposal for job,_,_ in part for proposal in proposals.get(job["id"],())])
+    else:
+        for observation in observations:
+            record_merit(db,*observation)
     if rows:
         db.execute("UPDATE discovery_merit_cursor SET pos=? WHERE id=1",(rows[-1]["seq"],))
 
@@ -638,7 +731,7 @@ def mine_context(db):
 
 
 @resilience.transaction
-def refill(db,slots,pins,*,history=True,watermark=None,chunk=None,target_hint=None,recover=True,recovery_state=None):
+def refill(db,slots,pins,*,history=True,watermark=None,chunk=None,target_hint=None,recover=True,recovery_state=None,prepared=None):
     from . import work_queue as q
     if recovery_state is not None:
         recovery_state["pending"]=recover
@@ -680,11 +773,24 @@ def refill(db,slots,pins,*,history=True,watermark=None,chunk=None,target_hint=No
                            ORDER BY d.created,d.rowid LIMIT ?""",(PROFILE,w.ROOT.name,target-queued)).fetchall()
         if recovery_state is not None and recover:
             recovery_state["pending"]=len(old)>=target-queued
-        for item in old:
-            parent=dict(db.execute("SELECT * FROM research_jobs WHERE id=?",(item["parent"],)).fetchone()) if item["parent"] else None
-            new=q.add(db,d.TOPIC,json.loads(item["recipe"]),parent)
-            db.execute("UPDATE discovery_questions SET job=? WHERE signature=?",(new,item["signature"]))
-            queued+=1
+        if getattr(db,"concurrent",False):
+            for offset in range(0,len(old),64):
+                page=old[offset:offset+64]
+                parents=_parents(db,page)
+                jobs=q.add_discoveries(db,[(json.loads(item["recipe"]),parents[item["parent"]] if item["parent"] else None)
+                                           for item in page])
+                changed=db.execute("UPDATE discovery_questions d SET job=v.job FROM (VALUES "+
+                    ",".join(["(?::text,?::text)"]*len(page))+") v(signature,job) WHERE d.signature=v.signature",
+                    [v for item,job in zip(page,jobs) for v in (item["signature"],job)])
+                if changed.rowcount!=len(page):
+                    raise ValueError("Native recovery batch changed before reservation")
+                queued+=len(page)
+        else:
+            for item in old:
+                parent=dict(db.execute("SELECT * FROM research_jobs WHERE id=?",(item["parent"],)).fetchone()) if item["parent"] else None
+                new=q.add(db,d.TOPIC,json.loads(item["recipe"]),parent)
+                db.execute("UPDATE discovery_questions SET job=? WHERE signature=?",(new,item["signature"]))
+                queued+=1
         if history:
             mine_context(db)
             backfill_merit(db)
@@ -701,15 +807,28 @@ def refill(db,slots,pins,*,history=True,watermark=None,chunk=None,target_hint=No
         leads+=db.execute("""SELECT signature,recipe,motive,sources,parent FROM discovery_leads WHERE signature NOT IN
                       (SELECT value FROM json_each(?)) ORDER BY rowid LIMIT ?""",
                       (json.dumps(ids),budget-len(leads))).fetchall()
-        for lead in leads:
-            parent=dict(db.execute("SELECT * FROM research_jobs WHERE id=?",(lead["parent"],)).fetchone()) if lead["parent"] else None
-            queued+=_add(db,json.loads(lead["recipe"]),lead["motive"],json.loads(lead["sources"]),parent)
-            db.execute("DELETE FROM discovery_leads WHERE signature=?",(lead["signature"],))
+        if getattr(db,"concurrent",False):
+            queued+=_consume_leads(db,leads)
+        else:
+            for lead in leads:
+                parent=dict(db.execute("SELECT * FROM research_jobs WHERE id=?",(lead["parent"],)).fetchone()) if lead["parent"] else None
+                queued+=_add(db,json.loads(lead["recipe"]),lead["motive"],json.loads(lead["sources"]),parent)
+                db.execute("DELETE FROM discovery_leads WHERE signature=?",(lead["signature"],))
         added=0
         exhausted=False
         # Bound each writer transaction; next loop resumes the durable cursor.
         attempts=0
+        prepared_items=prepared[1] if prepared is not None and prepared[0]==position else ()
         while queued<target and attempts<16*slots and not exhausted:
+            size=min(64,target-queued,16*slots-attempts)
+            items=prepared_items[attempts:attempts+size]
+            if items:
+                position+=len(items)
+                attempts+=len(items)
+                fresh=_prepared_batch(db,items)
+                queued+=fresh
+                added+=fresh
+                continue
             recipes=[]
             # Never advance past the number of hypotheses still needed.
             # Duplicates are consumed, just as in the scalar loop.

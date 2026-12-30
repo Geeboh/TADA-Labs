@@ -453,32 +453,37 @@ def packet_cost(state, requested, telemetry, rows, seconds):
 
 
 @instrument.measured("Historical learning")
-def step(base, limit):
+def step(base, limit, *, census_only=False):
     start=time.monotonic()
     state=load(base)
+    telemetry={"load_seconds":time.monotonic()-start}
     current=state["scan"]
     # Recompute from the census at each step; persisted state never supplies
     # an ordering cutoff.
     current.pop("rank_cutoff",None)
     with ExitStack() as stack:
         cache=None
+        connection_start=time.monotonic()
         with closing(ledger.connect(base,read_only=True,timeout=.15,statement_timeout=2)) as db:
+            telemetry["connect_seconds"]=time.monotonic()-connection_start
             if db.execute("SELECT mode FROM director").fetchone()[0]!="running":
                 return
             forecast_due=(limit>16 or (state["previous"] is not None and
                           time.time()-state.get("forecast_at",0)>=30))
             if SOURCES[current["source"]]=="research_jobs" or (forecast_due and state["previous"] is not None):
                 from . import learning_proofs
+                cache_start=time.monotonic()
                 try:
                     cache=stack.enter_context(learning_proofs.open_cache(base,db,verified))
                 except (OSError,ValueError,sqlite3.Error):
                     pass
+                finally:
+                    telemetry["proof_open_seconds"]=time.monotonic()-cache_start
             source=SOURCES[current["source"]]
             requested=False
             if source=="trials" and limit>16 and getattr(db,"concurrent",False):
                 from . import analytics
                 requested=packet_path(state,(base/analytics.NAME/"packets.duckdb").is_file())
-            telemetry={}
             scan_start=time.monotonic()
             n=scan_step(db,state,limit,base=base if requested else None,cache=cache,telemetry=telemetry)
             telemetry["scan_seconds"]=time.monotonic()-scan_start
@@ -486,18 +491,31 @@ def step(base, limit):
                 packet_cost(state,requested,telemetry,n,time.monotonic()-scan_start)
         # Forecast scoring is outside the census transaction. Every use
         # still checks current inputs against the authenticated proof.
-        if forecast_due:
+        if forecast_due and (state["previous"] is not None or state["forecasts"]):
             forecast_start=time.monotonic()
             with closing(ledger.connect(base,read_only=True,timeout=.15,statement_timeout=2)) as db:
                 forecasts(db,state,cache)
             state["forecast_at"]=time.time()
             telemetry["forecast_seconds"]=time.monotonic()-forecast_start
-        if limit>16:
+        if limit>16 and not census_only:
+            challenge_start=time.monotonic()
             challenge(base,state,cache)
+            telemetry["challenge_seconds"]=time.monotonic()-challenge_start
+        close_start=time.monotonic()
+    telemetry["proof_close_seconds"]=time.monotonic()-close_start
     current.pop("rank_cutoff",None)
     current["elapsed"]+=time.monotonic()-start
     state["last_step"]=dict(at=time.time(),rows=n,budget=limit,seconds=time.monotonic()-start,**telemetry)
-    maintenance.write(base,FILE,json.dumps(state,sort_keys=False,allow_nan=False,separators=(",",":")))
+    # Persist timing of this publication through the bounded process observer
+    # instead of rewriting the state file a second time to record its own cost.
+    save_start=time.monotonic()
+    payload=json.dumps(state,sort_keys=False,allow_nan=False,separators=(",",":"))
+    instrument.emit_stage("Learning state serialization",time.monotonic()-save_start)
+    write_start=time.monotonic()
+    try:
+        maintenance.write(base,FILE,payload)
+    finally:
+        instrument.emit_stage("Learning state publication",time.monotonic()-write_start)
 
 
 def dashboard(base):

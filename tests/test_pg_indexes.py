@@ -179,6 +179,93 @@ class QualifiedIndexes(unittest.TestCase):
                 self.assertEqual(snapshot(),expected)
             print("64 merit contributions scalar/batched ms:",round(elapsed_scalar*1000,3),round(elapsed_batch*1000,3))
 
+    def test_native_lead_batch_parity_rollback_and_prepared_cursor(self):
+        import json
+        from unittest.mock import patch
+        with closing(ledger.connect(self.base)) as db:
+            with db:
+                parent=q.add(db,discovery.TOPIC,discovery.recipe("multichannel",512,7,"Bs",[64,[]],[64,["reverse","xor"]]))
+                recipes={}
+                i=0
+                while len(recipes)<66:
+                    recipe,_=f.systematic(i)
+                    i+=1
+                    if recipe is not None:
+                        recipes.setdefault(f.signature(recipe),recipe)
+                recipes=list(recipes.values())
+                # Include an already asked signature and parent lineage.
+                f._add(db,recipes[0],"existing",[])
+                for i,p in enumerate(recipes[1:]):
+                    f._lead(db,p,"fixture "+str(i),[{"fixture":i}],parent)
+                db.execute("INSERT INTO discovery_leads VALUES(?,?,?,?,?)",
+                           ("duplicate-fixture",json.dumps(recipes[1]),"duplicate","[]",parent))
+                db.execute("INSERT INTO discovery_leads VALUES(?,?,?,?,?)",
+                           ("existing-fixture",json.dumps(recipes[0]),"existing","[]",parent))
+            leads=db.execute("SELECT signature,recipe,motive,sources,parent FROM discovery_leads ORDER BY rowid").fetchall()
+            def state():
+                return (sorted(tuple(row) for row in db.execute("SELECT id,parent,depth,recipe FROM research_jobs")),
+                         sorted(tuple(row) for row in db.execute("SELECT signature,job,motive,sources FROM discovery_questions")),
+                         sorted(tuple(row) for row in db.execute("SELECT signature FROM discovery_leads")))
+            expected=None
+            timings=[]
+            for fast in (False,True,True,False):
+                with self.assertRaisesRegex(RuntimeError,"rollback fixture"):
+                    with db:
+                        db.execute("BEGIN IMMEDIATE")
+                        start=time.perf_counter()
+                        if fast:
+                            f._consume_leads(db,leads)
+                        else:
+                            for lead in leads:
+                                parent_row=dict(db.execute("SELECT * FROM research_jobs WHERE id=?",(lead["parent"],)).fetchone())
+                                f._add(db,json.loads(lead["recipe"]),lead["motive"],json.loads(lead["sources"]),parent_row)
+                                db.execute("DELETE FROM discovery_leads WHERE signature=?",(lead["signature"],))
+                        timings.append(round((time.perf_counter()-start)*1000,3))
+                        snapshot=state()
+                        if expected is None:
+                            expected=snapshot
+                        self.assertEqual(snapshot,expected)
+                        raise RuntimeError("rollback fixture")
+            self.assertEqual(len(state()[2]),len(leads))
+            print("Native lead consumption ABBA (ms):",timings)
+            ledger.control(db,{"mode":"running"})
+            with closing(ledger.connect(self.base,read_only=True)) as reader:
+                prepared=f.prepare_grammar(reader,64)
+            with db:
+                db.execute("INSERT OR IGNORE INTO discovery_cursor(profile) VALUES(?)",(f.PROFILE,))
+                db.execute("UPDATE discovery_cursor SET position=? WHERE profile=?",("1000",f.PROFILE))
+            with patch.object(f,"_prepared_batch",side_effect=AssertionError("stale preparation used")):
+                f.refill(db,64,{},history=False,target_hint=256,recover=False,prepared=prepared)
+            self.assertGreater(int(db.execute("SELECT position FROM discovery_cursor WHERE profile=?",(f.PROFILE,)).fetchone()[0]),1000)
+
+    def test_native_recovery_preserves_old_jobs_and_questions(self):
+        from unittest.mock import patch
+        with closing(ledger.connect(self.base)) as db:
+            ledger.control(db,{"mode":"running"})
+            recipes=[discovery.recipe("multichannel",512,i,"Bs",[64,[]],[64,["xor"]]) for i in range(8)]
+            with db,patch.object(workspace,"ROOT",Path("/fixture/old-build")):
+                for recipe in recipes:
+                    self.assertTrue(f._add(db,recipe,"recovery fixture",[]))
+            original={row["signature"]:row["job"] for row in db.execute("SELECT signature,job FROM discovery_questions")}
+            with db:
+                db.execute("UPDATE research_jobs SET state='done',report='retained' WHERE id=?",(original[f.signature(recipes[0])],))
+                db.execute("UPDATE research_jobs SET state='failed' WHERE id=?",(original[f.signature(recipes[1])],))
+            state={"pending":True}
+            f.refill(db,64,{},history=False,target_hint=256,recover=True,recovery_state=state)
+            self.assertFalse(state["pending"])
+            for i,recipe in enumerate(recipes):
+                key=f.signature(recipe)
+                row=db.execute("SELECT job,motive FROM discovery_questions WHERE signature=?",(key,)).fetchone()
+                self.assertEqual(row["motive"],"recovery fixture")
+                old=db.execute("SELECT revision,state,report FROM research_jobs WHERE id=?",(original[key],)).fetchone()
+                self.assertEqual(old["revision"],"old-build")
+                if i==0:
+                    self.assertEqual(row["job"],original[key])
+                    self.assertEqual((old["state"],old["report"]),("done","retained"))
+                else:
+                    self.assertNotEqual(row["job"],original[key])
+                    self.assertEqual(db.execute("SELECT revision FROM research_jobs WHERE id=?",(row["job"],)).fetchone()[0],workspace.ROOT.name)
+
     def test_score_index_preserves_native_numeric_expression_and_order(self):
         with closing(ledger.connect(self.base)) as db:
             with db.raw.transaction():

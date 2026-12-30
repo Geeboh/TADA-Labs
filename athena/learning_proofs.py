@@ -111,12 +111,19 @@ class Replay:
             return
         # Reclaim only old derived proofs. Keep work bounded in every step.
         try:
+            # Prune and authenticate new proofs in ONE SQLite transaction
+            # with the original FULL durability. No second commit/fsync group.
+            now=int(time.time())
             with self.proof.db:
                 self.proof.db.execute("""DELETE FROM proofs WHERE (authority,kind,identity) IN
                     (SELECT authority,kind,identity FROM proofs WHERE checked<? ORDER BY checked LIMIT 512)""",
-                    (int(time.time())-proofs.MAX_AGE,))
+                    (now-proofs.MAX_AGE,))
+                self.proof.db.executemany("""INSERT INTO proofs VALUES(?,?,?,?,?,?)
+                    ON CONFLICT(authority,kind,identity) DO UPDATE SET
+                    fingerprint=excluded.fingerprint,checked=excluded.checked,mac=excluded.mac""",
+                    [(self.proof.authority,"replay",key,fp,now,self.proof.mac("replay",key,fp,now))
+                     for key,fp in self.pending])
         except sqlite3.Error:
             self.proof.disable()
             return
-        self.proof.save("replay",self.pending)
         self.pending.clear()

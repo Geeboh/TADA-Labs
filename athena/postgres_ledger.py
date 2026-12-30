@@ -662,6 +662,23 @@ class Session:
             self._write=True
 
     def execute(self,sql,args=()):
+        import sys
+        from . import instrument
+        started=time.perf_counter()
+        failed=True
+        try:
+            value=self._execute(sql,args)
+            failed=False
+            return value
+        finally:
+            elapsed=time.perf_counter()-started
+            if elapsed>=.002 or failed:
+                caller=sys._getframe(1)
+                module=caller.f_globals.get("__name__","")
+                if isinstance(module,str) and re.fullmatch(r"athena\.[a-z_]+",module):
+                    instrument.emit_query(module+":"+str(caller.f_lineno),elapsed,error=failed)
+
+    def _execute(self,sql,args=()):
         s=sql.strip()
         try:
             if s=="BEGIN IMMEDIATE": self.begin(True);return Result()

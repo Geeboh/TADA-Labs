@@ -71,6 +71,7 @@ class Research(ExitStack):
         self.reservoir_watermark = 0
         self.history_task = None
         self.history_census = Event()
+        self.history_turns = 0
         self.next_history = 0
         self.publication_active = False
         self.tuning = {}
@@ -304,9 +305,21 @@ class Research(ExitStack):
         with closing(ledger.connect(self.base,timeout=.15)) as db:
             db.admission_seconds=.15
             target=None if watermark is None else min(8*slots,max(4*slots,watermark+slots))
+            native=getattr(db,"concurrent",False)
+            chunk=2*slots
+            prepared=None
+            if native:
+                # Bound preparation and authoritative queue depth separately.
+                # At high observed consumption replenish more than two waves;
+                # smaller turns remain cheap when the frontier is slow.
+                chunk=min(4*slots,max(chunk,int(self.refill_rate/60*(2+self.refill_seconds))))
+                if not self.recovery_pending:
+                    start=time.perf_counter()
+                    prepared=discovery_frontier.prepare_grammar(db,min(chunk,256))
+                    instrument.emit_stage("Reservoir speculative grammar",time.perf_counter()-start)
             added=discovery_frontier.refill(db,slots,pins,history=False,
-                    watermark=watermark,chunk=2*slots,target_hint=target,
-                    recover=self.recovery_pending,recovery_state=state)
+                    watermark=watermark,chunk=chunk,target_hint=target,
+                    recover=self.recovery_pending,recovery_state=state,prepared=prepared)
         return added or 0,time.monotonic()-began,state["pending"]
 
     def collect_refill(self):
@@ -339,7 +352,7 @@ class Research(ExitStack):
         self.refill_rate=max(rate,self.refill_rate*math.exp(-max(0,now-self.refill_rate_at)/30))
         self.refill_rate_at=now
         rate=self.refill_rate
-        predicted=int(rate/60*(10+self.refill_seconds))
+        predicted=int(rate/60*(10+2*self.refill_seconds))
         # Leave room below the throughput-sensitive target for a useful slice.
         target=min(8*slots,max(4*slots,int(rate)+slots))
         return min(target-slots,max(2*slots,slots+predicted))
@@ -382,7 +395,7 @@ class Research(ExitStack):
             self.admitted,self.WAVE,bool(self.reservoir_queued)))
 
     @instrument.measured("Historical learning scheduler")
-    def learn_history(self, learning_budget=16):
+    def learn_history(self, learning_budget=16, *, census_only=False):
         from . import ledger
         with closing(ledger.connect(self.base,timeout=.15)) as db:
             db.admission_seconds=.15
@@ -392,10 +405,13 @@ class Research(ExitStack):
         # transaction closes, and only on census/forecast-only turns.
         # Larger turns may nominate new work, and retain writer exclusion.
         # SQLite keeps its single-writer exclusion on every turn.
-        if native and learning_budget<=16:
+        if native and (learning_budget<=16 or census_only):
             self.history_census.set()
         from . import knowledge_learning
-        knowledge_learning.step(self.base,learning_budget)
+        if census_only:
+            knowledge_learning.step(self.base,learning_budget,census_only=True)
+        else:
+            knowledge_learning.step(self.base,learning_budget)
 
     def history_tick(self,pool,mode,running,slots=64,debt=0):
         self.collect_refill()
@@ -417,7 +433,15 @@ class Research(ExitStack):
         from . import knowledge_learning
         self.refill_turns=0
         self.history_census.clear()
-        self.history_task=pool.submit(self.learn_history,knowledge_learning.budget(slots,sum(j.get("cost",1) for j in running.values()),debt))
+        limit=knowledge_learning.budget(slots,sum(j.get("cost",1) for j in running.values()),debt)
+        # Keep a nomination turn in every four eligible native rounds.
+        # Other turns have no scientific write after frontier maintenance,
+        # so a larger read-only census need not suspend replenishment.
+        if self.native_projector is not None and not debt:
+            self.history_turns+=1
+            self.history_task=pool.submit(self.learn_history,limit,census_only=self.history_turns%4!=0)
+        else:
+            self.history_task=pool.submit(self.learn_history,limit)
 
     @instrument.measured("Research admission")
     def fill(self, db, workers, running, slots, *, share=False):

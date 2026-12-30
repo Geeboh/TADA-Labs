@@ -92,6 +92,7 @@ def _verify_session(db):
 def store(db, batch):
     """One short synchronous transaction. Retry of an exact record is a no-op."""
     from .result_journal import JournalError, decode_record
+    started=time.perf_counter()
     wanted = {}
     for key,checksum,raw in batch:
         record = decode_record(raw,key)
@@ -101,14 +102,21 @@ def store(db, batch):
         if key in wanted and wanted[key] != value:
             raise JournalError("Conflicting direct receipt in batch")
         wanted[key] = value
+    instrument.emit_stage("Receipt decode and validate",time.perf_counter()-started)
     with db:
         db.begin_receipts()
         entries = [(key,*value) for key,value in sorted(wanted.items())]
+        began=time.perf_counter()
         db.execute("INSERT OR IGNORE INTO receipt_objects(key,sha256,record) VALUES "+
                    ",".join(["(?,?,?)"]*len(entries)),
                    [field for entry in entries for field in entry])
+        instrument.emit_stage("Receipt insert",time.perf_counter()-began)
+        began=time.perf_counter()
         if load(db,list(wanted),lock=True) != wanted:
             raise JournalError("Conflicting durable PostgreSQL receipt")
+        instrument.emit_stage("Receipt exact readback",time.perf_counter()-began)
+        began=time.perf_counter()
+    instrument.emit_stage("Receipt durable commit",time.perf_counter()-began)
 
 
 class Pool:

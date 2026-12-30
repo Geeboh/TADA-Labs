@@ -68,7 +68,7 @@ def _private(path, directory=False):
 
 
 @contextmanager
-def _open(base, db, *, reader_only=False):
+def _open(base, db, *, reader_only=False, wait_seconds=.2):
     """Only a private, rebuildable local database; no authority writes."""
     import _duckdb as duckdb
     from .environment import storage_site, VERSIONS
@@ -90,7 +90,7 @@ def _open(base, db, *, reader_only=False):
         # A learning reader drops its lock before fetching misses. Give the
         # isolated full observer a short bounded chance to acquire that lock
         # rather than needlessly fall back to the entire raw corpus.
-        deadline=time.monotonic()+(0 if reader_only else .2)
+        deadline=time.monotonic()+(0 if reader_only else wait_seconds)
         while True:
             try:
                 fcntl.flock(lock, (fcntl.LOCK_SH if reader_only else fcntl.LOCK_EX) | fcntl.LOCK_NB)
@@ -427,5 +427,14 @@ def learning_batch(base, db, cursor, upper, limit):
             fresh[key]=_summary(missing[key],raw)
         if fresh.keys()!=missing.keys():
             raise ValueError("Learning source inventory changed")
+        # Opportunistically warm only the verified identities already read
+        # on this snapshot. No second source scan; never wait behind META.
+        entries=[(key,identities[key],summary) for key,summary in fresh.items() if key in identities][:64]
+        if entries:
+            try:
+                with _open(base,db,wait_seconds=0) as writer:
+                    writer.save(entries)
+            except (OSError,ValueError,RuntimeError,duckdb.Error):
+                pass
     return [(r[0],r[1],r[2],r[3],r[7],r[10],hits.get(r[1]) or fresh.get(r[1]),r[1] in hits)
             for r in batch]

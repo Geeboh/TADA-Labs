@@ -83,14 +83,17 @@ def add(db, topic, params, parent=None, *, kind="phase", spec=None):
     return row[0]
 
 
-def add_grammar(db,recipes):
-    """Identical job identities and ordering, at most 832 bind values."""
+def add_discoveries(db, recipes):
+    """Identical job identities, including lineage, at most 832 bind values."""
     if not 1<=len(recipes)<=64:
-        raise ValueError("Invalid grammar batch")
-    rows=[_job_values(discovery.TOPIC,p) for p in recipes]
+        raise ValueError("Invalid discovery batch")
+    rows=[_job_values(discovery.TOPIC,p,parent) for p,parent in recipes]
     db.execute(_INSERT_JOB+",".join(["(?,?,?,?,?,?,?,?,?,?,?,?,?)"]*len(rows))+_JOB_CONFLICT,
                [v for row in rows for v in row])
     return [row[0] for row in rows]
+
+def add_grammar(db,recipes):
+    return add_discoveries(db, [(p,None) for p in recipes])
 
 
 @resilience.transaction
@@ -192,11 +195,24 @@ def claim(db, capacity, pins, *, kind="phase"):
             job = unpack(row)
             job.update(started=time.time(),stamp=stamp,attempts=row["attempts"]+1,
                        state="running",cost=1,seconds=cfg["seconds"],lab_pin=pins.get(row["owner"]))
-            db.execute("""UPDATE research_jobs SET state='running',attempts=?,stamp=?,started=?,
-                          lab_pin=?,step=0,reason='',finished=NULL WHERE id=?""",
-                       (job["attempts"],stamp,job["started"],json.dumps(job["lab_pin"]),job["id"]))
+            if not getattr(db,"concurrent",False):
+                db.execute("""UPDATE research_jobs SET state='running',attempts=?,stamp=?,started=?,
+                              lab_pin=?,step=0,reason='',finished=NULL WHERE id=?""",
+                           (job["attempts"],stamp,job["started"],json.dumps(job["lab_pin"]),job["id"]))
             jobs.append(job)
             stamp+=1
+        if getattr(db,"concurrent",False):
+            # Canonical claims are still reserved in the serializable
+            # admission transaction. Preserve unique stamps and input order.
+            for offset in range(0,len(jobs),64):
+                batch=jobs[offset:offset+64]
+                result=db.execute("""UPDATE research_jobs j SET state='running',attempts=v.attempts,
+                    stamp=v.stamp,started=v.started,lab_pin=v.lab_pin,step=0,reason='',finished=NULL
+                    FROM (VALUES """+",".join(["(?::text,?::bigint,?::bigint,?::double precision,?::text)"]*len(batch))+""")
+                    v(id,attempts,stamp,started,lab_pin) WHERE j.id=v.id AND j.state='queued'""",
+                    [v for job in batch for v in (job["id"],job["attempts"],job["stamp"],job["started"],json.dumps(job["lab_pin"]))])
+                if result.rowcount!=len(batch):
+                    raise ValueError("Native claim batch changed before reservation")
         record_peak(db,used+len(jobs))
         return jobs
 
