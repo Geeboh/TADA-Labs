@@ -160,6 +160,18 @@ class Proofs:
                 and saved == fingerprint and 0 <= time.time() - checked <= MAX_AGE
                 and hmac.compare_digest(mac, self.mac(kind, identity, saved, checked)))
 
+    def has(self, kind, identity):
+        """Planning hint only: a subsequent authenticated hit is required."""
+        if self.disabled:
+            return False
+        try:
+            return self.db.execute("""SELECT 1 FROM proofs
+                WHERE authority=? AND kind=? AND identity=?""",
+                (self.authority,kind,identity)).fetchone() is not None
+        except sqlite3.Error:
+            self.disable()
+            return False
+
     def count(self, kind):
         if self.disabled:
             return 0

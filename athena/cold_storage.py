@@ -449,7 +449,7 @@ def _refresh(db):
     db.verify_contract()
 
 
-def _queries(db,kind):
+def _queries(db,kind,*,qualification=False):
     target=aux(db.schema); versions=tracking.aux(db.schema)+".versions"
     table,idcol,column=SPECS[kind]
     if kind=="trials":
@@ -473,8 +473,19 @@ def _queries(db,kind):
     join+=f" LEFT JOIN LATERAL (SELECT stamp FROM {versions} WHERE kind='{kind}' AND identity=t.{idcol} OFFSET 0) v ON true"
     join+=f""" LEFT JOIN LATERAL (SELECT metadata,pointer,raw_bytes,mac FROM {target}.refs
         WHERE kind='{kind}' AND identity=t.{idcol} AND stamp=coalesce(v.stamp::text,'pristine') OFFSET 0) r ON true"""
+    extra=""
+    if qualification:
+        # Hash *actual* hot bytes, never a claimed digest. Archive refs retain
+        # the existing mutation-bound proof and file-integrity requirements.
+        limit=MAX_BYTES if kind=="trials" else journal.MAX_RECORD
+        join+=f""" LEFT JOIN LATERAL (
+          SELECT CASE WHEN t.raw_size BETWEEN 1 AND {limit}
+            THEN pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(h.{column},'UTF8')),'hex') END AS fingerprint
+          FROM {table} h WHERE h.rowid=t.rowid AND t.cold_pointer IS NULL AND r.pointer IS NULL OFFSET 0
+          ) qhash ON true"""
+        extra=",qhash.fingerprint"
     sql=(f"WITH source_window AS MATERIALIZED ({source}) SELECT {select},coalesce(v.stamp::text,'pristine'),"
-         "t.raw_size,t.cold_pointer,r.metadata,r.pointer,r.raw_bytes,r.mac,t.stored_size "
+         "t.raw_size,t.cold_pointer,r.metadata,r.pointer,r.raw_bytes,r.mac,t.stored_size"+extra+" "
          "FROM source_window t"+join+" ORDER BY t.rowid")
     return sql
 
@@ -737,8 +748,14 @@ def verify(base,db,*,full=False):
         reader.check_inventory(full=full or db.cold_payloads)
         if full:
             return v._check(db,None,full=True)
-        if not tracking.generation(db):
+        epoch=tracking.generation(db)
+        if not epoch:
             raise ValueError("Missing mutation tracking for Parquet evidence")
+        if getattr(db,"read_only",False) and getattr(db,"_snapshot",False):
+            from . import cold_qualification
+            with v.closing_cache(base,db) as cache:
+                if cache is not None:
+                    return cold_qualification.verify(db,reader,cache,epoch)
         counts=[]; reused=0
         for kind,(table,_,_) in SPECS.items():
             total=db.raw.execute("SELECT count(*) FROM "+table+

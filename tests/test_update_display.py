@@ -16,6 +16,21 @@ class Forecast(unittest.TestCase):
         p.update(new_rows=0,new_seconds=0,new_mib=0)
         self.assertEqual(a.eta(2,p),(None,'missing cohort rate'))
         self.assertIsNone(a.eta(12,p)[0])
+    def test_sustained_fresh_tail_overrides_optimistic_historical_coverage(self):
+        prior=dict(total=1650000,reuse_rows=1000000,reuse_seconds=30,
+                   new_rows=10000,new_seconds=10,new_mib=500)
+        a=ui.Action("Parquet qualification receipts",0)
+        a.sample(1035861,1713321,60,reused=1035861,recent=17000)
+        a.sample(1111807,1713321,312,reused=1035861,mib=4570.4,recent=434)
+        a.sample(1147570,1713321,394,reused=1035861,mib=7511.8,recent=384)
+        eta,source=a.eta(394,prior)
+        self.assertEqual(source,"fresh-tail estimate")
+        self.assertGreaterEqual(eta,1474)
+        # Renewed reuse is evidence that the fresh tail assumption no longer holds.
+        a.sample(1148570,1713321,395,reused=1036861,mib=7511.8,recent=1000)
+        self.assertEqual(a.fresh_streak,0)
+        self.assertEqual(a.eta(395,prior)[1],"proof/volume estimate")
+
     def test_volume_and_bad_counts(self):
         p=dict(total=1000,reuse_rows=800,reuse_seconds=2,new_rows=200,new_seconds=18,new_mib=100)
         values=[]
