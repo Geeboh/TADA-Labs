@@ -1,6 +1,7 @@
 """Additive native receipt storage, exact historical compatibility and cutover."""
-from contextlib import closing
+from contextlib import closing, redirect_stderr
 import json
+import io
 import os
 import runpy
 import subprocess
@@ -24,6 +25,43 @@ def receipt(index=1):
 
 
 class ReceiptStorage(unittest.TestCase):
+    def test_fresh_bootstrap_reports_legacy_pinned_guard_result_without_secrets(self):
+        # A prior pinned runtime has the old predicate but not the new paged
+        # function. Exercise real child/watchdog and bounded legacy fallback,
+        # using a synthetic pinned package instead of a live authority.
+        root=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        base=root/"state"; base.mkdir()
+        (base/"ledger-backend.json").write_text("{}")
+        pinned=root/"pinned"; package=pinned/"athena"; package.mkdir(parents=True)
+        (package/"__init__.py").touch()
+        (package/"ledger.py").write_text("""class DB:
+    def execute(self, sql): assert sql == 'BEGIN'
+    def close(self): pass
+def connect(base, *, read_only, timeout, statement_timeout):
+    assert read_only and statement_timeout == 120 and timeout == .2
+    return DB()
+""")
+        transition=package/"storage_transition.py"
+        transition.write_text("def assert_receipts_drained(db): pass\n")
+        app=runpy.run_path(str(Path(ledger.__file__).parents[1]/"athena-install"))
+        check=app["require_drained_journal"]
+        with patch.dict(check.__globals__,{"runtime_python":lambda *a:sys.executable}):
+            log=io.StringIO()
+            with redirect_stderr(log):
+                check(base,authority_version=pinned)
+            self.assertIn("Verified drained authority",log.getvalue())
+            transition.write_text("""class QueryCanceled(Exception):
+    sqlstate='57014'
+def assert_receipts_drained(db):
+    raise QueryCanceled('private-credential-fixture')
+""")
+            log=io.StringIO()
+            with redirect_stderr(log), self.assertRaisesRegex(RuntimeError,"Native receipt drain could not be verified"):
+                check(base,authority_version=pinned)
+            self.assertIn("QueryCanceled SQLSTATE 57014",log.getvalue())
+            self.assertNotIn("private-credential-fixture",log.getvalue())
+            self.assertNotIn("Verified drained authority",log.getvalue())
+
     def test_legacy_hash_and_sqlite_additive_upgrade(self):
         self.assertEqual(postgres_ledger.contract_hash(legacy=True),
                          "bd30731ded0fc769b8c1d9fe162b37ad6a44f4a842256a7e8c5fd0f032cacdc7")
@@ -224,6 +262,41 @@ class NativeReceiptStorage(unittest.TestCase):
                 db.execute("INSERT INTO projected_receipts VALUES(?,?)",("analysis-pending:"+item[0],item[1]))
             with self.assertRaisesRegex(RuntimeError,"Native receipt drain could not be verified"):
                 check(self.base)
+
+    def test_paged_native_activation_check_matches_legacy_and_rejects_late_conflicts(self):
+        items=sorted(receipt(i) for i in range(7))
+        with closing(ledger.connect(self.base)) as db,db:
+            for item in items:
+                db.execute("INSERT INTO receipt_objects VALUES(?,?,?)",item)
+                db.execute("INSERT INTO projected_receipts VALUES(?,?)",item[:2])
+        def verify():
+            progress=[]
+            with closing(ledger.connect(self.base,read_only=True,statement_timeout=3)) as db:
+                db.execute("BEGIN")
+                with patch.object(storage_transition,"DRAIN_PAGE_ROWS",2):
+                    storage_transition.assert_receipts_drained_progress(db,progress.append)
+                storage_transition.assert_receipts_drained(db)
+            return progress
+        self.assertEqual(verify(),["Analysis obligations checked"]+[
+            f"Receipt acknowledgements {n} checked" for n in (2,4,6,7)])
+        # A mismatch in the final partial page must never be concealed by
+        # progress from earlier pages. Missing acknowledgement is also fatal.
+        with closing(ledger.connect(self.base)) as db,db:
+            db.execute("UPDATE projected_receipts SET sha256=? WHERE key=?",("0"*64,items[-1][0]))
+        with self.assertRaisesRegex(ValueError,"Outstanding or conflicting"):
+            verify()
+        with closing(ledger.connect(self.base)) as db,db:
+            db.execute("DELETE FROM projected_receipts WHERE key=?",(items[-1][0],))
+        with self.assertRaisesRegex(ValueError,"Outstanding or conflicting"):
+            verify()
+        with closing(ledger.connect(self.base)) as db,db:
+            db.execute("INSERT INTO projected_receipts VALUES(?,?)",items[-1][:2])
+            db.execute("INSERT INTO projected_receipts VALUES(?,?)",("analysis-pending:"+items[0][0],items[0][1]))
+        with self.assertRaisesRegex(ValueError,"Outstanding durable analysis"):
+            verify()
+        with closing(ledger.connect(self.base)) as db,db:
+            db.execute("DELETE FROM projected_receipts WHERE key=?",("analysis-pending:"+items[0][0],))
+        self.assertEqual(verify()[-1],"Receipt acknowledgements 7 checked")
 
     def test_legacy_native_checkpoint_has_empty_additive_table(self):
         self.downgrade_fixture_to_legacy()
