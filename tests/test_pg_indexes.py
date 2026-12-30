@@ -75,6 +75,66 @@ class QualifiedIndexes(unittest.TestCase):
             self.assertEqual([tuple(r) for r in db.execute("SELECT id,lab,number FROM trials ORDER BY id")],
                              [tuple(r) for r in before])
 
+    def test_read_amplification_trial_counts_and_recent_order(self):
+        operational_storage.activate_indexes(self.base)
+        with closing(ledger.connect(self.base)) as db:
+            # Large synthetic old history, not accepted research. Verify
+            # actual plans and exact counts against the canonical relations.
+            with db.raw.transaction():
+                db.raw.execute("""INSERT INTO trials(id,lab,number,state,review,finished,started,result)
+                    SELECT 'readamp-'||n,'LAB-001',n+1000000,
+                    CASE WHEN n%1000=0 THEN 'queued' WHEN n%2000=1 THEN 'failed' ELSE 'done' END,
+                    'pending',n,n-1,repeat('x',512)
+                    FROM generate_series(1,100000) n""")
+                db.raw.execute("ANALYZE trials")
+                db.raw.execute("ANALYZE "+pg_counts.table(db))
+            source="SELECT state,count(*) FROM trials GROUP BY state"
+            projected="SELECT dim[2] state,sum(n) total FROM "+pg_counts.table(db)+                      " WHERE relation='trials' AND n>0 GROUP BY 1"
+            self.assertEqual(pg_counts.trial_state_totals(db),dict(db.raw.execute(source)))
+            plans=[]
+            for sql in (source,projected,projected,source):
+                p=db.raw.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+sql).fetchone()[0][0]
+                plan=p["Plan"]
+                plans.append((round(p["Execution Time"],3),plan.get("Shared Hit Blocks",0)+plan.get("Shared Read Blocks",0)))
+            self.assertLess(max(plans[1][1],plans[2][1]),min(plans[0][1],plans[3][1]))
+            print("Trial state census ABBA (ms, buffers):",plans)
+            recent="SELECT id FROM trials WHERE state='done' ORDER BY finished DESC NULLS LAST,id DESC LIMIT 12"
+            plan=db.raw.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+recent).fetchone()[0][0]
+            self.assertIn("athena_perf_trial_recent",str(plan))
+            self.assertEqual(list(db.raw.execute(recent)),[("readamp-"+str(n),) for n in range(99999,99987,-1)])
+            with db.raw.transaction():
+                db.raw.execute("UPDATE trials SET state='done' WHERE id='readamp-1000'")
+                self.assertEqual(pg_counts.trial_state_totals(db),dict(db.raw.execute(source)))
+            db.status_projection=False
+            self.assertEqual(pg_counts.trial_state_totals(db),dict(db.raw.execute(source)))
+
+    def test_native_study_census_bounded_join_and_parity(self):
+        from athena import knowledge_learning as k
+        with closing(ledger.connect(self.base)) as db:
+            with db.raw.transaction():
+                db.raw.execute("""INSERT INTO research_jobs(id,revision,kind,topic,programme,title,metric,question,recipe,depth,atlas,state,finished)
+                    SELECT 'learn-'||n,'history','phase','fixture','p','t','Bs','q','recipe-'||n,0,0,'done',n
+                    FROM generate_series(1,70000) n""")
+                db.raw.execute("""INSERT INTO discovery_measurements
+                    SELECT id,'report','{}','{}' FROM research_jobs WHERE id LIKE 'learn-%'""")
+                db.raw.execute("""INSERT INTO discovery_merit_sources
+                    SELECT id,id,'group' FROM research_jobs WHERE id LIKE 'learn-%'""")
+                for table in ("research_jobs","discovery_measurements","discovery_merit_sources"):
+                    db.raw.execute("ANALYZE "+table)
+            args=(30000,70000,16)
+            suffix=" WHERE j.rowid>? AND j.rowid<=? ORDER BY j.rowid LIMIT ?"
+            expected=db.execute(k.STUDY_SQL+suffix,args).fetchall()
+            actual=db.execute(k.NATIVE_STUDY_SQL+suffix,args).fetchall()
+            self.assertEqual([tuple(r) for r in expected],[tuple(r) for r in actual])
+            plans=[]
+            for sql in (k.STUDY_SQL,k.NATIVE_STUDY_SQL,k.NATIVE_STUDY_SQL,k.STUDY_SQL):
+                p=db.raw.execute("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) "+postgres_ledger.translate(sql+suffix),args).fetchone()[0][0]
+                plan=p["Plan"]
+                plans.append((round(p["Execution Time"],3),plan.get("Shared Hit Blocks",0)+plan.get("Shared Read Blocks",0)))
+                if sql==k.NATIVE_STUDY_SQL:
+                    self.assertNotIn("Seq Scan",str(plan))
+            print("Study census ABBA (ms, buffers):",plans)
+
     def test_batched_merit_exact_order_condition_dedup_and_provenance(self):
         with closing(ledger.connect(self.base)) as db:
             observations=[]

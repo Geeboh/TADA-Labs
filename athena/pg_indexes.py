@@ -27,6 +27,14 @@ INDEXES = (
      "((topic <> 'DISCOVERY'::text) AND (kind = 'phase'::text) AND (state = 'done'::text) AND (report IS NOT NULL))"),
     ("athena_perf_live_trials", "trials", "state, parent",
      "(state = ANY (ARRAY['queued'::text, 'running'::text]))"),
+    ("athena_perf_trial_recent", "trials", "finished DESC NULLS LAST, id DESC", "(state = 'done'::text)"),
+    ("athena_perf_trial_funding", "trials", "lab, finished DESC NULLS LAST, id DESC",
+     "(state = ANY (ARRAY['done'::text, 'failed'::text]))"),
+    ("athena_perf_review_escalated", "meta_trial_reviews", "policy, enqueued NULLS FIRST, trial",
+     "((current = 1) AND (state = 'escalated'::text))"),
+    ("athena_perf_retry_recent", "prior_attempts", "lab, finished DESC NULLS LAST, trial, attempt", None),
+    ("athena_perf_forecast_queue", "research_jobs", "topic, rowid",
+     "((state = 'queued'::text) AND (attempts = 0))"),
 
 )
 

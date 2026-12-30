@@ -125,3 +125,55 @@ Release qualification also uses [corpus-scale evidence verification](ATHENA-DOCT
 
 For the next role-specific storage phase, see
 [Role-specific storage and corpus-scaling qualification](ATHENA-ROLE-SPECIFIC-STORAGE.md).
+
+## Follow-up: read amplification and learning progress
+
+The operator's 120-second interval showed about 54.25 GiB of trial relation
+block reads, 201 trial sequential scans/15.18 million sequential tuple visits,
+114 review sequential scans/4.09 million visits and seven projected-receipt
+scans/3.6 million visits. Database temporary writes were approximately 2.21
+GiB. Buffer reads do not necessarily mean physical device reads. Query
+attribution was unavailable and several qualified index names were absent.
+The census advanced only five studies, with no completed reconciliation pass.
+
+- Improvement planning now uses exact transactional sharded counts rather
+  than separate completed/queued corpus counts on each turn. The uninstalled
+  projection retains an exact source fallback. Existing blocked-replay
+  cooldown is checked before counts.
+- Match native latest-trial, funding, escalation, retry and forecast indexes
+  to the actual predicates and NULL order. Funding limits rows before
+  recipient evidence checks; retry ties have deterministic identity/attempt
+  order. The study-pending lookup can use the existing partial receipt index.
+- Bound study and transfer joins to unique key probes. Native LATERAL is a
+  plan-shape safeguard, not a demonstrated speedup. Adaptive study batches
+  use measured cost, cap at 64 and the scheduler budget, and stop after an
+  indivisible row crosses a two-second replay slice. Resume from the actual
+  cursor; never skip a row. Occasional forecast scoring runs under pressure.
+- The director owns maintenance task scheduling. On native census and
+  forecast-only turns, refill may overlap after the frontier writer
+  transaction closes, signalled by a thread-safe event. SQLite and larger
+  turns that can nominate work retain writer exclusion. A failed frontier
+  transaction never opens the overlap gate. Existing admission/transactions,
+  timing isolation and drain ownership remain intact.
+- Exports expose actual status/receipt/rank/cold feature activation, missing
+  performance indexes, query-counter availability, and census fetch, replay
+  and forecast timing, without exporting SQL or research data.
+
+Local disposable PostgreSQL 16.2, UTF-8, fsync/full_page_writes enabled:
+100,000 synthetic trials, counterbalanced ABBA census milliseconds/buffer
+touches: source 33.758/8334, projection 5.432/3020, projection 4.461/3020,
+source 35.108/8334. Exact counts matched before and after updates; the new
+latest-trial index was used. About 64% fewer buffers and 6–8x lower elapsed.
+For 70,000 synthetic studies the old/new/new/old joins took
+0.051/0.088/0.060/0.047 ms, all 133 buffers. No material LATERAL speedup was
+demonstrated; bounded plan and exact parity were verified.
+
+Remaining STD-POC-01 gaps: query attribution requires accessible
+pg_stat_statements. Review/theme/report scans, receipt reconciliation,
+archive readback, structural replay, write amplification, other consumers
+and real PG18/ZFS cache and I/O need post-activation measurement. These
+fixtures cannot qualify live throughput, useful learning yield, storage
+reclamation or global database settings. Stop at the live measurement
+boundary, not a claim of diminishing returns. No evidence, approval
+authority, storage tier or durability configuration is changed. Run the
+guarded index activation and matched diagnostic commands above.

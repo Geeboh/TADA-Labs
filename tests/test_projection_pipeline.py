@@ -131,6 +131,50 @@ class Pipeline(unittest.TestCase):
         self.assertGreaterEqual(r.reservoir_threshold(64),old-2)
         self.assertLessEqual(r.reservoir_threshold(64),448)
 
+    def test_refill_overlaps_only_after_native_history_writer_closes(self):
+        r=dispatch.Research(self.base,"fixture")
+        r.maintenance_pool=ManualPool()
+        r.reservoir_queued=0
+        r.reservoir_watermark=128
+        r.history_task=Future()
+        r.maybe_refill(64,{})
+        self.assertIsNone(r.refill_task)
+        r.history_census.set()
+        r.maybe_refill(64,{})
+        self.assertIsNotNone(r.refill_task)
+        # New history work may not overtake an unfinished refill.
+        r.history_task.set_result(None)
+        pool=ManualPool()
+        r.history_tick(pool,"running",{})
+        self.assertFalse(pool.tasks)
+
+    def test_history_census_event_follows_actual_writer_close(self):
+        from athena import knowledge_learning
+        r=dispatch.Research(self.base,"fixture")
+        closed=Event()
+        class Connection:
+            concurrent=True
+            def close(self):
+                closed.set()
+        def census(*args):
+            self.assertTrue(closed.is_set())
+            self.assertTrue(r.history_census.is_set())
+        with patch.object(ledger,"connect",side_effect=lambda *a,**kw:Connection()), \
+             patch.object(dispatch.discovery_frontier,"history_step",side_effect=lambda db:self.assertFalse(r.history_census.is_set())), \
+             patch.object(knowledge_learning,"step",side_effect=census):
+            r.learn_history(16)
+        r.history_census.clear()
+        with patch.object(ledger,"connect",return_value=Connection()), \
+             patch.object(dispatch.discovery_frontier,"history_step"), \
+             patch.object(knowledge_learning,"step",side_effect=lambda *a:self.assertFalse(r.history_census.is_set())):
+            r.learn_history(64)
+        self.assertFalse(r.history_census.is_set())
+        with patch.object(ledger,"connect",return_value=Connection()), \
+             patch.object(dispatch.discovery_frontier,"history_step",side_effect=RuntimeError("failed")), \
+             self.assertRaisesRegex(RuntimeError,"failed"):
+            r.learn_history(16)
+        self.assertFalse(r.history_census.is_set())
+
     def test_predictive_refill_and_no_progress_history_turn(self):
         r=dispatch.Research(self.base,"fixture")
         r.tuning={"projection_per_min":1200}

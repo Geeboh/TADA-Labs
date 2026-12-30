@@ -5,11 +5,15 @@ from .science import COUNT
 def award(db, lab):
     # Use a fixed trailing window, even for failed or rejected observations.
     recent = db.execute("""
+      WITH recent AS MATERIALIZED (
+          SELECT id,lab,state,review,number,result,finished FROM trials
+          WHERE lab=? AND state IN ('done','failed')
+          ORDER BY finished DESC,id DESC LIMIT 12)
       SELECT t.state,t.review,t.number,t.result,
              EXISTS(SELECT 1 FROM trials AS child WHERE child.parent=t.id
                AND child.lab!=t.lab AND child.number=t.number AND child.state='done'
                AND child.review!='rejected') AS tested
-      FROM trials AS t WHERE t.lab=? AND t.state IN ('done','failed')
+      FROM recent AS t
       ORDER BY t.finished DESC,t.id DESC LIMIT 12""", (lab,)).fetchall()
     import json
     good, distinctions = [], set()

@@ -208,8 +208,10 @@ def sample(raw):
     for section, read in (("settings",_settings),("database_counters",_database),("cluster_wal_counters",_wal),("table_counters",_tables),("table_io_counters",_table_io),("performance_index_counters",_index_activity),("cluster_checkpoint_counters",_checkpoints),("query_counters",_query_activity)):
         try:
             values=read(raw)
-            if values:
+            if values or section=="performance_index_counters":
                 result[section]=values
+            elif section=="query_counters":
+                result["query_counters_unavailable"]=True
         except Exception:
             # Older servers/limited privileges may expose fewer counters.
             # Never export error messages which can contain connection data.
