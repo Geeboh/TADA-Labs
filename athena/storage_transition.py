@@ -79,6 +79,50 @@ def assert_receipts_drained(db):
         raise ValueError("Outstanding or conflicting native receipts; recover and drain before staging")
 
 
+DRAIN_PAGE_ROWS = 16384
+
+
+def assert_receipts_drained_progress(db, progress):
+    """Qualify every native acknowledgement in a bounded read-only snapshot.
+
+    Activation holds director exclusion while the caller owns the snapshot.
+    Page only identity/digest fields, never historical payloads. A lateral
+    indexed probe bounds acknowledgement work per page rather than repeatedly
+    joining the full corpus. Progress is emitted after completed checks only.
+    """
+    if not getattr(db, "read_only", False) or not db.in_transaction:
+        raise ValueError("Receipt drain requires a read-only native snapshot")
+    if db.execute("SELECT 1 FROM projected_receipts WHERE key LIKE 'analysis-pending:%' LIMIT 1").fetchone():
+        raise ValueError("Outstanding durable analysis; recover and drain before staging")
+    progress("Analysis obligations checked")
+    from . import backend
+    if not backend.has_receipt_objects(db):
+        return
+    last = None
+    checked = 0
+    while True:
+        lower = "WHERE key>%s" if last is not None else ""
+        args = (last, DRAIN_PAGE_ROWS) if last is not None else (DRAIN_PAGE_ROWS,)
+        count, end, conflict = db.raw.execute("""WITH page AS MATERIALIZED (
+            SELECT key,sha256 FROM receipt_objects """ + lower + """
+            ORDER BY key LIMIT %s)
+            SELECT count(*),max(r.key),bool_or(p.sha256 IS DISTINCT FROM r.sha256)
+            FROM page r LEFT JOIN LATERAL (
+                SELECT sha256 FROM projected_receipts WHERE key=r.key LIMIT 1
+            ) p ON true""", args).fetchone()
+        if conflict:
+            raise ValueError("Outstanding or conflicting native receipts; recover and drain before staging")
+        if not count:
+            break
+        if end is None or end == last or not 0 < count <= DRAIN_PAGE_ROWS:
+            raise ValueError("Invalid native receipt drain page")
+        last = end
+        checked += count
+        progress(f"Receipt acknowledgements {checked:,} checked")
+        if count < DRAIN_PAGE_ROWS:
+            break
+
+
 def assert_drained(db):
     if db.execute("SELECT mode FROM director").fetchone()[0]!="stopped":
         raise ValueError("Stop and drain ATHENA before staging a migration")
