@@ -239,7 +239,7 @@ def _store(base, sample, departments, events, scan):
 
 
 def dashboard(base):
-    from . import engineering, qualification_study, research_department, knowledge_learning, operation_telemetry
+    from . import engineering, qualification_study, research_department, knowledge_learning, operation_telemetry, performance_cycle
     saved = _load(base)
     with closing(readonly(base)) as db:
         health = _health(db,base)
@@ -257,6 +257,7 @@ def dashboard(base):
     except (OSError, sqlite3.Error, ValueError, KeyError):
         pass
     data["operations"] = operation_telemetry.history(base)
+    data["performance_cycle"] = performance_cycle.observations(data["operations"])
     sample = data["samples"][-1] if data["samples"] else {}
     stale = time.time()-sample.get("time",0) > 3*data["period"]+10
     health["metaStatus"] = (health["state"] if health["state"] != "Running" else
