@@ -27,10 +27,11 @@ def cli():
     diagnostics.add_argument("--seconds", type=int, choices=range(121), default=30, metavar="0-120",
                              help="sample every five seconds for this long, or 0 for a snapshot")
     storage=subs.add_parser("storage",help="inspect or transfer the stopped ledger authority")
-    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts","indexes","profile","archive-convert","archive-audit","cold-prepare","cold-reclaim","cold-restore","cold-audit"])
+    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts","indexes","profile","archive-convert","archive-audit","cold-prepare","cold-reclaim","cold-restore","cold-audit","cold-relocate","cold-plan"])
     storage.add_argument("--sample",type=int,choices=range(1,4097),default=None,metavar="1-4096",
                          help="profile only: maximum completed trial rows (default 512)")
     storage.add_argument("--backup-confirmed",action="store_true")
+    storage.add_argument("--destination",type=Path,help="cold-relocate only: existing private durable archive directory")
     storage.add_argument("--without-status-projection",action="store_true",
                          help="indexes only: deactivate rebuildable native status counters while drained")
     storage.add_argument("--start",action="store_true",help="launch after successful managed setup, receipt or index activation")
@@ -95,11 +96,13 @@ def cli():
     suggest.add_argument("--seconds", type=int, required=True)
     suggest.add_argument("--cost", type=float, required=True, help="USD threshold between requests")
     args=p.parse_args()
+    if args.command=="storage" and (args.destination is not None)!=(args.action=="cold-relocate"):
+        p.error("--destination is required only for storage cold-relocate")
     if args.command=="storage" and args.without_status_projection and args.action!="indexes":
         p.error("--without-status-projection requires storage indexes")
     if args.command=="storage" and args.sample is not None and args.action!="profile":
         p.error("--sample requires storage profile")
-    if args.command=="storage" and args.action in ("profile","archive-audit","archive-convert","cold-prepare","cold-audit") and (args.start or args.backup_confirmed):
+    if args.command=="storage" and args.action in ("profile","archive-audit","archive-convert","cold-prepare","cold-audit","cold-plan") and (args.start or args.backup_confirmed):
         p.error("storage profile is read-only")
     return args
 
@@ -267,6 +270,14 @@ def main():
             workspace.guard(workspace.ROOT)
             if args.action=="cold-prepare":
                 show(cold_storage.prepare(base))
+            elif args.action=="cold-plan":
+                with closing(ledger.connect(base,read_only=True,timeout=2,statement_timeout=30)) as db:
+                    show(cold_storage.reclamation_plan(base,db))
+            elif args.action=="cold-relocate":
+                show(cold_storage.relocate(base,args.destination,backup_confirmed=args.backup_confirmed))
+                if args.start:
+                    subprocess.run([sys.executable,str(workspace.ROOT/"athena-install"),"launch"],
+                                   cwd=workspace.ROOT,check=True,timeout=180)
             elif args.action=="cold-audit":
                 with closing(ledger.connect(base,read_only=True)) as db:
                     db.execute("BEGIN")
@@ -332,6 +343,9 @@ def main():
                         with closing(ledger.connect(base,read_only=True,timeout=.2,statement_timeout=2)) as db:
                             state["parquet_prepared"]=db.parquet_ready
                             state["cold_payloads"]=db.cold_payloads
+                            if db.parquet_ready:
+                                from . import cold_storage
+                                state["archive_tier"]=cold_storage.tier_status(base,db)
                             state["receipt_objects"]=db.receipt_objects
                             state["performance_indexes"]=db.performance_indexes
                             state["merit_projection"]=db.merit_projection
