@@ -540,8 +540,18 @@ class Session:
     def verify_contract(self,*,expected_manifest=None):
         legacy=self.contract_sha256==contract_hash(legacy=True)
         self.cold_payloads=self.contract_sha256==cold_contract_hash()
+        self.parquet_tier=None
         if not legacy and not self.cold_payloads and self.contract_sha256!=contract_hash():
-            raise ValueError("Native ledger schema contract differs from this runtime")
+            from . import cold_storage
+            # Cache only the immutable contract binding in this session.
+            bound=getattr(self,"_tier_binding",None)
+            if bound is None or bound[0]!=self.contract_sha256:
+                try:
+                    path,cold=cold_storage.resolve_tier(self.base,self.authority_id,self.contract_sha256)
+                except (ValueError,OSError,TypeError):
+                    raise ValueError("Native ledger schema contract or archive tier differs from this runtime") from None
+                bound=self._tier_binding=(self.contract_sha256,path,cold)
+            _,self.parquet_tier,self.cold_payloads=bound
         actual={k for k in self.columns if k!="athena_native_manifest"}
         expected={name for kind,name in (legacy_schema() if legacy else canonical_schema()) if kind=="table"}
         if actual!=expected:
@@ -557,7 +567,7 @@ class Session:
             from . import cold_storage
             self.parquet_catalog=cold_storage.catalog_identity(self)
             self.parquet_ready=bool(self.parquet_catalog)
-        if self.cold_payloads and not self.parquet_ready:
+        if (self.cold_payloads or self.parquet_tier is not None) and not self.parquet_ready:
             raise ValueError("Missing cold evidence catalog")
         return True
 
