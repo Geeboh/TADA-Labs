@@ -251,6 +251,130 @@ class NativeDoctor(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"inventory"):
                     archive.audit()
 
+    def test_parquet_checkpoint_hot_tail_and_snapshot_invalidation(self):
+        from athena import cold_storage as cold, cold_qualification as cq
+        self.seed(12)
+        cold.prepare(self.base)
+        with closing(ledger.connect(self.base)) as db,db:
+            for i in range(12,36):
+                key,checksum,raw=self.receipt(i)
+                db.execute("INSERT INTO receipt_objects(key,sha256,record) VALUES(?,?,?)",(key,checksum,raw))
+                db.execute("INSERT INTO projected_receipts(key,sha256) VALUES(?,?)",(key,checksum))
+        # Multiple partition pages exercise exact counts and the fresh tail.
+        with patch.object(cq,"PARTITION",8), patch.object(cold,"CHUNK_BYTES",512):
+            # A prepared-reference prefix followed by hot records that each
+            # exceed this fixture budget must still make bounded progress.
+            original=cold._copy_payloads
+            batches=[]
+            def observe(db,kind,rows):
+                batches.append(len(rows))
+                yield from original(db,kind,rows)
+            with patch.object(cold,"_copy_payloads",side_effect=observe):
+                self.assertEqual(self.verify(),(12,36,24))
+            self.assertEqual(batches,[1]*24)
+            with patch.object(cold,"_copy_payloads",side_effect=AssertionError("unchanged hot bytes transferred")):
+                self.assertEqual(self.verify(),(12,36,48))
+            # Corrupt a derived checkpoint; authenticated per-row proofs may
+            # still avoid downloading the current identical hot bytes.
+            with closing(sqlite3.connect(self.base/"doctor-proofs-v1"/"proofs.db")) as cache,cache:
+                cache.execute("UPDATE proofs SET mac='bad' WHERE kind='parquet-partition-receipts'")
+            self.assertEqual(self.verify(),(12,36,48))
+            key,checksum,raw=self.receipt(35)
+            with closing(ledger.connect(self.base,read_only=True)) as reader:
+                reader.execute("BEGIN")
+                reader.execute("SELECT count(*) FROM receipt_objects").fetchone()
+                with closing(ledger.connect(self.base)) as writer,writer:
+                    writer.execute("UPDATE projected_receipts SET sha256='bad' WHERE key=?",(key,))
+                self.assertEqual(v.verify(self.base,reader),(12,36,48))
+            with self.assertRaisesRegex(ValueError,"acknowledgement"):
+                self.verify()
+            with closing(ledger.connect(self.base)) as writer,writer:
+                writer.execute("UPDATE projected_receipts SET sha256=? WHERE key=?",(checksum,key))
+                # Same claimed checksum, actual content changes.
+                writer.execute("UPDATE receipt_objects SET record=record||' ' WHERE key=?",(key,))
+            with self.assertRaises(ValueError):
+                self.verify()
+            with closing(ledger.connect(self.base)) as writer,writer:
+                writer.execute("UPDATE receipt_objects SET record=? WHERE key=?",(raw,key))
+            self.assertEqual(self.verify()[:2],(12,36))
+            self.assertEqual(self.verify(),(12,36,48))
+            self.assertEqual(self.verify(full=True),(12,36,0))
+
+    def test_parquet_stale_validator_prepared_segment_not_sealed(self):
+        from athena import cold_storage as cold
+        self.seed(2)
+        cold.prepare(self.base)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertFalse(db.cold_payloads)
+            directory=cold.root(self.base,db.authority_id)
+        changed_validator="f"*64
+        self.assertNotEqual(changed_validator,v.contract())
+        with patch.object(v,"contract",return_value=changed_validator):
+            self.assertEqual(self.verify(),(2,2,0))
+            # Stale-validator refs required a byte/object recheck above, and
+            # must require it again even if total size and SQL metadata match.
+            path=next(directory.glob("*.parquet"))
+            with path.open("r+b") as handle:
+                first=handle.read(1)
+                handle.seek(0)
+                handle.write(bytes([first[0]^1]))
+                handle.flush()
+                os.fsync(handle.fileno())
+            with self.assertRaises(ValueError):
+                self.verify()
+
+    def test_parquet_hot_native_transfer_profile(self):
+        from contextlib import nullcontext
+        from athena import cold_storage as cold
+        self.seed(2)
+        cold.prepare(self.base)
+        n=512
+        with closing(ledger.connect(self.base)) as db,db:
+            db.executemany("INSERT INTO receipt_objects(key,sha256,record) VALUES(?,?,?)",
+                           [self.receipt(i) for i in range(2,n+2)])
+        self.assertEqual(self.verify(),(2,n+2,4))
+        original=cold._copy_payloads
+        times=[]
+        copied=[]
+        def observed(db,kind,rows):
+            copied.append(len(rows))
+            yield from original(db,kind,rows)
+        for label in ("baseline","checkpoint","checkpoint","baseline"):
+            copied.clear()
+            started=time.monotonic()
+            with patch.object(cold,"_copy_payloads",side_effect=observed):
+                if label=="baseline":
+                    with patch.object(v,"closing_cache",return_value=nullcontext(None)):
+                        actual=self.verify()
+                else:
+                    actual=self.verify()
+            self.assertEqual(actual[:2],(2,n+2))
+            self.assertEqual(sum(copied),n if label=="baseline" else 0)
+            times.append((label,round(time.monotonic()-started,4),sum(copied)))
+        print(f"Parquet native hot-tail profile {n} records: {times}")
+
+    def test_parquet_interrupted_hot_checkpoint_is_resumable(self):
+        from athena import cold_storage as cold,cold_qualification as cq
+        self.seed(2)
+        cold.prepare(self.base)
+        with closing(ledger.connect(self.base)) as db,db:
+            for i in range(2,12):
+                key,checksum,raw=self.receipt(i)
+                db.execute("INSERT INTO receipt_objects(key,sha256,record) VALUES(?,?,?)",(key,checksum,raw))
+        original=cold.make_record
+        def fail(kind,identity,meta,raw):
+            if identity==self.receipt(9)[0]:
+                raise RuntimeError("injected hot proof cancellation")
+            return original(kind,identity,meta,raw)
+        with patch.object(cq,"PARTITION",4):
+            with patch.object(cold,"make_record",side_effect=fail):
+                with self.assertRaisesRegex(RuntimeError,"injected hot proof"):
+                    self.verify()
+            passed=self.verify()
+            self.assertEqual(passed[:2],(2,12))
+            self.assertGreaterEqual(passed[2],10)
+            self.assertEqual(self.verify(),(2,12,14))
+
     def test_parquet_prepare_reclaim_restore(self):
         from athena import cold_storage
         self.seed(24)

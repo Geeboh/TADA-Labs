@@ -121,6 +121,8 @@ class Action:
         self.total=None
         self.mib=0.
         self.recent=None
+        self.fresh_streak=0
+        self.fresh_tail_rows=0
         self.reuse_rows=self.reuse_seconds=self.new_rows=self.new_seconds=self.new_mib=0.
         self.detail=""
         self.estimated=False
@@ -137,6 +139,11 @@ class Action:
         elapsed=now-self.last
         if 0<=reused<=count and reused>=self.reused and mib>=self.mib and delta and elapsed>0:
             reused_delta=reused-self.reused
+            if reused_delta==0:
+                self.fresh_streak+=1
+                self.fresh_tail_rows+=delta
+            else:
+                self.fresh_streak=self.fresh_tail_rows=0
             # Only homogeneous observations identify separate rates. Mixed
             # samples cannot establish exclusive time per class.
             if reused_delta==delta:
@@ -179,6 +186,12 @@ class Action:
             likely_reused=max(0,min(remaining,min(self.total,prior["total"])-self.count))
             if self.count>self.reused:
                 likely_reused=min(likely_reused,round(remaining*self.reused/max(1,self.count)))
+            # A sustained fresh run is stronger current evidence than a
+            # historical corpus-size prior (especially append-ordered Parquet
+            # receipts). Forecast conservatively as fresh until reuse resumes.
+            tail=self.fresh_streak>=2 or self.fresh_tail_rows>=1000
+            if tail:
+                likely_reused=0
             fresh=remaining-likely_reused
             def rate(rows,seconds):
                 n,t=getattr(self,rows),getattr(self,seconds)
@@ -188,6 +201,8 @@ class Action:
                 return n/t if n>0 and t>0 else None
             rr=rate("reuse_rows","reuse_seconds")
             nr=rate("new_rows","new_seconds")
+            if tail and self.recent and self.recent>0:
+                nr=min(nr,self.recent) if nr else self.recent
             if (not likely_reused or rr) and (not fresh or nr):
                 cost=likely_reused/rr if likely_reused else 0
                 if fresh:
@@ -202,7 +217,7 @@ class Action:
                     if size and throughput:
                         fresh_cost=max(fresh_cost,fresh*size/throughput)
                     cost+=fresh_cost
-                return max(1,math.ceil(cost)),"proof/volume estimate"
+                return max(1,math.ceil(cost)),("fresh-tail estimate" if tail else "proof/volume estimate")
             # Insufficient data for a known fresh cohort: do not use fast
             # reused-proof throughput to predict a fresh-data tail.
             return None,"missing cohort rate"

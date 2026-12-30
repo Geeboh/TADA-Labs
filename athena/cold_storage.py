@@ -449,7 +449,7 @@ def _refresh(db):
     db.verify_contract()
 
 
-def _queries(db,kind):
+def _queries(db,kind,*,qualification=False):
     target=aux(db.schema); versions=tracking.aux(db.schema)+".versions"
     table,idcol,column=SPECS[kind]
     if kind=="trials":
@@ -476,6 +476,27 @@ def _queries(db,kind):
     sql=(f"WITH source_window AS MATERIALIZED ({source}) SELECT {select},coalesce(v.stamp::text,'pristine'),"
          "t.raw_size,t.cold_pointer,r.metadata,r.pointer,r.raw_bytes,r.mac,t.stored_size "
          "FROM source_window t"+join+" ORDER BY t.rowid")
+    if qualification:
+        # Bound the server hash work by current *hot* bytes, not only row
+        # count. Materialize the selected prefix before hashing any payload.
+        # The first row may consume the existing single-record maximum.
+        limit=MAX_BYTES if kind=="trials" else journal.MAX_RECORD
+        columns=("pos,identity,a,b,c,stamp,raw_size,cold_pointer,ref_metadata,"
+                 "ref_pointer,ref_bytes,ref_mac,stored_size")
+        sql=f"""WITH metadata AS MATERIALIZED (SELECT * FROM ({sql}) AS m({columns})),
+          weighted AS MATERIALIZED (
+            SELECT *,sum(CASE WHEN cold_pointer IS NULL AND ref_pointer IS NULL
+              THEN greatest(0,raw_size) ELSE 0 END) OVER (ORDER BY pos) AS hot_bytes FROM metadata),
+          qualified_window AS MATERIALIZED (
+            SELECT {columns} FROM weighted
+            WHERE hot_bytes<={CHUNK_BYTES} OR pos=(SELECT min(pos) FROM weighted))
+          SELECT {",".join("t."+name for name in columns.split(","))},qhash.fingerprint
+          FROM qualified_window t LEFT JOIN LATERAL (
+            SELECT CASE WHEN t.raw_size BETWEEN 1 AND {limit}
+              THEN pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(h.{column},'UTF8')),'hex') END AS fingerprint
+            FROM {table} h WHERE h.rowid=t.pos AND t.cold_pointer IS NULL AND t.ref_pointer IS NULL OFFSET 0
+          ) qhash ON true ORDER BY t.pos"""
+
     return sql
 
 
@@ -737,8 +758,14 @@ def verify(base,db,*,full=False):
         reader.check_inventory(full=full or db.cold_payloads)
         if full:
             return v._check(db,None,full=True)
-        if not tracking.generation(db):
+        epoch=tracking.generation(db)
+        if not epoch:
             raise ValueError("Missing mutation tracking for Parquet evidence")
+        if getattr(db,"read_only",False) and getattr(db,"_snapshot",False):
+            from . import cold_qualification
+            with v.closing_cache(base,db) as cache:
+                if cache is not None:
+                    return cold_qualification.verify(db,reader,cache,epoch)
         counts=[]; reused=0
         for kind,(table,_,_) in SPECS.items():
             total=db.raw.execute("SELECT count(*) FROM "+table+
