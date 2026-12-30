@@ -64,12 +64,20 @@ class Example(unittest.TestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertIn("4 checks across 2 suites",result.stdout)
         self.assertIn("2 passed · 2 skipped",result.stdout)
+        self.assertIn("0 expected environmental skips · 0 unavailable coverage · 2 unclassified",result.stdout)
         left,right = [(self.root/f).read_text().split(" ",1) for f in ("left","right")]
         self.assertNotEqual(left[0],right[0])
         self.assertNotEqual(left[1],right[1])
         for _,folder in (left,right):
             self.assertTrue(Path(folder).is_relative_to(self.root))
             self.assertFalse(Path(folder).exists())
+
+    def test_skip_coverage_categories_are_not_passes(self):
+        self.assertEqual(qualification.skip_coverage([
+            {"outcome":"passed"}, {"outcome":"skipped", "skip_category":"PostgreSQL fixture unavailable"},
+            {"outcome":"skipped", "skip_category":"expected hosted-runner environment"},
+            {"outcome":"skipped"}]),
+            {"PostgreSQL fixture unavailable":1,"expected hosted-runner environment":1,"unclassified skip":1})
 
     def test_failed_suite_raises_and_preserves_diagnostic(self):
         result = self.run_checks({"broken":"""import unittest

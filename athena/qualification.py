@@ -213,6 +213,29 @@ def counters():
     return time.monotonic(),cpu,io
 
 
+# Only known, explicit reasons receive a category. Unknown reasons remain
+# unclassified; no reason is allowed to turn a skipped test into a pass.
+_SKIP_CATEGORIES = {
+    "Hosted runner LAN only": "expected hosted-runner environment",
+    "dedicated PostgreSQL fixture required": "PostgreSQL fixture unavailable",
+    "dedicated PostgreSQL required": "PostgreSQL fixture unavailable",
+    "optional DuckDB integration": "DuckDB coverage unavailable",
+    "Node.js is unavailable for the dashboard behaviour test": "Node.js coverage unavailable",
+    "Node.js is unavailable for dashboard behavior test": "Node.js coverage unavailable",
+    "Filesystem does not support POSIX ACLs": "POSIX ACL coverage unavailable",
+    "Insufficient host memory for bounded real fixture comparison": "memory fixture unavailable",
+}
+
+
+def skip_coverage(metrics):
+    categories={}
+    for row in metrics:
+        if row["outcome"]=="skipped":
+            category=row.get("skip_category","unclassified skip")
+            categories[category]=categories.get(category,0)+1
+    return categories
+
+
 def run_module(group, scratch):
     os.setsid()
     signal.signal(signal.SIGTERM,signal.SIG_DFL)
@@ -234,6 +257,7 @@ def run_module(group, scratch):
             end = counters()
             start = self.begin
             outcome = "passed"
+            skip_category = None
             if any(t is test or getattr(t,"test_case",None) is test for t,_ in self.errors):
                 outcome = "error"
             elif any(t is test or getattr(t,"test_case",None) is test for t,_ in self.failures):
@@ -241,6 +265,8 @@ def run_module(group, scratch):
             elif any(t is test for t,_ in self.skipped):
                 outcome = "skipped"
                 self.skipped_cases += 1
+                reason=next(reason for t,reason in self.skipped if t is test)
+                skip_category=_SKIP_CATEGORIES.get(reason,"unclassified skip")
             elif any(t is test for t,_ in self.expectedFailures):
                 outcome = "expected failure"
             elif test in self.unexpectedSuccesses:
@@ -252,6 +278,8 @@ def run_module(group, scratch):
             row = dict(id=test.id(),wall=max(0,end[0]-start[0]),cpu=max(0,end[1]-start[1]),
                        read_bytes=delta("read_bytes"),write_bytes=delta("write_bytes"),
                        read_chars=delta("rchar"),write_chars=delta("wchar"),outcome=outcome)
+            if skip_category is not None:
+                row["skip_category"]=skip_category
             with (scratch/"metrics").open("a") as stream:
                 stream.write(json.dumps(row,allow_nan=False)+"\n")
             super().stopTest(test)
@@ -421,6 +449,13 @@ def qualify(*, suite_timeout=600):
         if view.enabled:
             view.update("Release qualification",done,count,finished=True)
         print(f"ATHENA · {done-skipped} passed · {skipped} skipped · {time.monotonic()-start:.1f}s",flush=True)
+        categories=skip_coverage(metrics)
+        expected=categories.get("expected hosted-runner environment",0)
+        unknown=categories.get("unclassified skip",0)
+        print(f"ATHENA · Qualification coverage · {expected} expected environmental skips · "
+              f"{skipped-expected-unknown} unavailable coverage · {unknown} unclassified",flush=True)
+        for category,n in sorted(categories.items()):
+            print(f"ATHENA · Qualification skip · {n} {category}",flush=True)
     except BaseException as exc:
         failure = type(exc).__name__
         raise
@@ -428,7 +463,7 @@ def qualify(*, suite_timeout=600):
         view.finish()
         _report(dict(schema=1,revision=Path.cwd().name,elapsed=time.monotonic()-start,
                      preparation=preparation,workers=peak,storage=storage,tests=metrics,
-                     expected=count,passed=passed,failure=failure,
+                     expected=count,passed=passed,failure=failure,skip_coverage=skip_coverage(metrics),
                      missing=sorted(set(expected_ids)-{r["id"] for r in metrics})))
 
 

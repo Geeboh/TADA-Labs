@@ -349,47 +349,56 @@ See [STD-ORS-01](STD-ORS-01.md) for tradeoffs and qualification.
 
 ### Terminal update progress
 
-An install, update or rollback announces itself before Git checks or lock
-acquisition. A competing lifecycle owner is reported before waiting; the
-same exclusive installation lock still governs every transition. Quiet
-preflight, guarded fetch/materialisation, environment preparation, evidence
-verification and dashboard readiness report elapsed waiting time where
-observable. Advisory wait pulses are bounded and may be dropped if terminal
-output is blocked; they never reset the evidence watchdog or prove readiness.
+Interactive install, update, rollback and launch now use one persistent
+terminal screen from preflight through completion. It refreshes independently
+of the installer and displays the current stage, measured action count, elapsed
+time, action ETA, estimated weighted total progress and confirmed stages.
+Guarded Git output, qualification details and Doctor progress are collected
+in a private temporary log; its path is shown on the display and after exit.
+The log is capped at 32 MiB per invocation; omitted or incomplete logging is
+reported. Temporary log retention is managed by the host/operator. The LAN
+full-control warning, readiness distinction, installed revision and dashboard
+address are retained on the final console.
 
-The interactive **Action** bar reports the current count and its measured
-rate/ETA. The **Total** bar is the fraction of confirmed lifecycle stages,
-not elapsed time, bytes or a prediction of total computational effort.
-It never reports 100% during test qualification, corpus verification, drain
-or partial activation. Only successful completion *after release of the
-installation lock* reaches 100%. Offline conversion adds a named stage.
-If the stage is indeterminate the action count and ETA are unknown.
-A positive remaining action duration is rounded up to at least one second.
+The total bar is elapsed duration divided by elapsed plus estimated remaining
+work, not equal percentages per stage. The confirmed-stage count remains exact
+and monotonic; the estimated percentage may be revised as forecasts change.
+Only the installer completion event after lock release reaches 100%. Per-shape
+bounded successful timing history supplies later stage costs. For evidence
+phases, prior corpus size is an estimate of reusable work, not a proof; separate
+homogeneous unchanged/fresh observations supply row rates, and new payload
+size and historical byte throughput supply an independent volume estimate.
+The larger overlapping row/byte cost is used for fresh work. Mixed samples do
+not fabricate per-class rates. No history, a missing cohort rate, exhausted
+budget or stalled action may make the total ETA unknown; a recent-rate
+estimate with unknown mix is conditional. No extra corpus scan is performed.
 
-If a previous successful run has the same command, start and conversion
-shape, its bounded local stage timings support an approximate total ETA
-(labelled as a previous-run estimate). If the record is absent, corrupt,
-incompatible, or its current-stage budget has been exhausted, the overall
-ETA is unknown; a measured action ETA is still shown separately. This is
-not a prediction guarantee: corpus growth, host contention and lifecycle
-changes may differ. The optional timing record is reconstructible, not
-scientific evidence, and is never consulted by an authority decision.
-Receipt acknowledgement drain may use the earlier snapshot count as an
-explicitly approximate denominator; exceeding it stops the action estimate.
-There is no extra corpus scan for progress or ETA.
+Qualification reports distinguish expected hosted-runner-only omissions,
+unavailable fixture coverage (PostgreSQL, DuckDB, Node.js, ACLs, memory), and
+unclassified skips, including per-category counts in the log and structured
+report. No skipped case is reclassified as a pass; existing qualification
+and required CI gates retain their authority. Unknown skip reasons remain
+unclassified rather than guessed or exposed as raw private data.
 
-Plain progress lines remain the default for redirected logs, pipes and
-non-capable terminals. To explicitly retain them in an interactive terminal:
+STD-CSE-01 / STD-ORS-01: the outer CLI remains the sole lifecycle owner;
+its locks, rollback, evidence deadlines and subprocess exit codes are unchanged.
+The relay owns only the screen/model. Its bounded asynchronous log sink and
+nonblocking terminal writes cannot substitute for a watchdog or authority
+transition. Missing presentation events are resynchronised to the next observed
+stage and invalidate that timing sample. Optional timing records are atomic,
+last-successful-writer observations per command shape, not evidence. Redraws
+and terminal restoration are best effort if the terminal itself is unavailable.
+
+Plain output remains available for redirected output, non-capable or too-small
+terminals, help and foreground interactions requiring unfiltered prompts:
 
 ```sh
 ATHENA_PROGRESS=plain athena update --start
 ```
 
-A launcher installed before this release still owns its own pre-fetch and
-pre-lock code, and may use the older progress-plan semantics for its final
-steps. The fetched candidate can improve its own qualification and doctor
-displays but cannot retroactively alter the caller. Subsequent updates use
-the complete lifecycle plan. Failed qualification or activation is not
-shown as successful completion. No evidence, research, GitGuard, watchdog,
-drain or activation safeguards change with these displays.
-
+The first upgrade from an older installed launcher may still show its legacy
+progress display: a fetched candidate cannot replace the already-running
+outer command. Subsequent calls use the persistent screen. Neither output
+mode changes the evidence, GitGuard, drain, activation or rollback checks.
+Fixture tests exercise PTY rendering, pressure and failed exits; production
+ETA accuracy and host-specific latency remain unmeasured.
