@@ -5,6 +5,7 @@ stdout/stderr are captured, and only at the CLI entry point. A relay drains the
 pipe independently of the nonblocking terminal and a bounded private log sink.
 No child progress message can confirm a lifecycle transition.
 """
+from collections import deque
 import json
 import math
 import os
@@ -225,6 +226,10 @@ class Model:
         self.complete=False
         self.history_valid=True
         self.last_message=""
+        # Keep a bounded failure tail independently of the optional file sink.
+        # Test identifiers survive even when a long traceback fills the tail.
+        self.diagnostic_tail=deque(maxlen=24)
+        self.failure_headers=deque(maxlen=4)
         self.qualification=""
         self.coverage=""
         self.install_message=""
@@ -274,6 +279,10 @@ class Model:
         self.action.sample(count,total,now,**kwargs)
 
     def feed(self,line):
+        if line.strip():
+            self.diagnostic_tail.append(line[:240])
+            if line.startswith(("FAIL: ","ERROR: ","ATHENA · Failed check: ")):
+                self.failure_headers.append(line[:240])
         now=self.clock()
         match=PROGRESS.fullmatch(line)
         if match and match[1] in ALLOWED_ACTIONS:
@@ -644,6 +653,17 @@ class Capture:
                 self._write_terminal((safe_text(line,240)+"\r\n").encode("utf8","replace"))
         # A stopped relay owns no live terminal writes; if it failed to exit
         # in the bounded time, leave its descriptor until process exit.
+        if not self.actual_completion and self.relay and not self.relay.is_alive():
+            # The relay owns these buffers until it exits. Do not read them
+            # concurrently or wait for the optional log writer. Output is
+            # bounded, sanitized and advisory; the original exit remains.
+            tail=list(self.model.diagnostic_tail)
+            headers=[line for line in self.model.failure_headers if line not in tail]
+            diagnostics=headers+tail
+            if diagnostics:
+                self._write_terminal(b"ATHENA \xc2\xb7 Recent failure diagnostics:\r\n")
+                for line in diagnostics:
+                    self._write_terminal((safe_text(line,240)+"\r\n").encode("utf8","replace"))
         if not self.relay or not self.relay.is_alive():
             os.close(self.terminal)
 

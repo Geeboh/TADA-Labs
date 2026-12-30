@@ -72,6 +72,31 @@ class Example(unittest.TestCase):
             self.assertTrue(Path(folder).is_relative_to(self.root))
             self.assertFalse(Path(folder).exists())
 
+    def test_worker_does_not_inherit_parent_lifecycle_observations(self):
+        env={"ATHENA_UI_STAGE":"2/5","ATHENA_UI_RECEIPTS":"1182053",
+             "ATHENA_UI_LIFECYCLE":"1","ATHENA_UI_TIMINGS":"[3,600,10,20,30]",
+             "ATHENA_UI_STAGE_STARTED":"100","ATHENA_UI_FUTURE":"fixture",
+             "ATHENA_QUALIFICATION_HISTORY":str(self.root/"prior.json"),
+             "ATHENA_QUALIFICATION_REPORT":str(self.root/"report.json"),
+             "ATHENA_QUALIFICATION_WORKERS":"1",
+             "ATHENA_QUALIFICATION_TMPFS":"disk",
+             "ATHENA_ISOLATION_FIXTURE":"retained"}
+        result=self.run_checks({"isolated":"""import os,subprocess,sys,unittest
+class Example(unittest.TestCase):
+    def test_environment(self):
+        for name in os.environ:
+            self.assertFalse(name.startswith(('ATHENA_UI_', 'ATHENA_QUALIFICATION_')),name)
+        self.assertEqual(os.environ.get('ATHENA_ISOLATION_FIXTURE'),'retained')
+        subprocess.run([sys.executable,'-c',
+            "import os; assert not any(k.startswith('ATHENA_UI_') for k in os.environ)"],check=True)
+"""},env=env)
+        self.assertEqual(result.returncode,0,result.stderr)
+        # The parent still owns its report and produces exact qualification.
+        report=json.loads((self.root/"report.json").read_text())
+        self.assertTrue(report["passed"])
+        self.assertEqual(report["expected"],1)
+        self.assertEqual(report["missing"],[])
+
     def test_skip_coverage_categories_are_not_passes(self):
         self.assertEqual(qualification.skip_coverage([
             {"outcome":"passed"}, {"outcome":"skipped", "skip_category":"PostgreSQL fixture unavailable"},
@@ -87,6 +112,7 @@ class Example(unittest.TestCase):
 """})
         self.assertNotEqual(result.returncode,0)
         self.assertIn("intentional regression",result.stderr)
+        self.assertIn("ATHENA · Failed check: test_broken.Example.test_failure",result.stderr)
         self.assertIn("Installation stopped in test_broken",result.stderr)
 
     def test_individual_cases_overlap_and_report_exact_identities(self):
