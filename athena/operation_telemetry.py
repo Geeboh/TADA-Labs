@@ -23,7 +23,7 @@ STAGES = ("inventory", "metadata", "reference verification", "source COPY",
           "readback", "directory sync", "registry COPY", "deduplicated verification",
           "commit", "activation", "restore", "relation rewrite", "complete")
 PHASES = ("prepare trials", "prepare receipts", "activate trials", "activate receipts",
-          "restore trials", "restore receipts", "reclaim", "prepare")
+          "restore trials", "restore receipts", "reclaim", "prepare", "tier relocation", "startup archive")
 FIELDS = ("at", "elapsed_seconds", "stage_seconds", "batch_rows", "batch_limit",
           "batch_bytes", "batch_byte_limit", "rows", "bytes", "phase_rows", "phase_bytes", "phase_elapsed_seconds", "rolling_rows_s", "rolling_bytes_s",
           "average_rows_s", "rolling_window_seconds", "started_at", "blocked_sessions", "database_io", "observer_errors", "group_limit", "group_rows", "group_bytes", "pending_segments",

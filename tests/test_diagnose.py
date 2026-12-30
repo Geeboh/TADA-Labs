@@ -55,6 +55,49 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(study["last"]["stage"], "other")
         self.assertEqual(study["last_conflict"], "55P03")
 
+    def test_learning_export_and_freshness(self):
+        from athena import knowledge_learning as learning
+        now=time.time()
+        state={"version":1,"cycles":2,"scan":{"cycle":2,"source":0,"cursor":100,
+               "counts":{"trial_digest_checked":100,"private":99}},
+               "last_step":{"at":now,"rows":10,"budget":32,"seconds":0.2,"private":"secret"},
+               "scores":{"n":40,"loss":4,"baseline":10,"correct":30},"previous":{"counts":{"trial_done":90}}}
+        (self.base/learning.FILE).write_text(json.dumps(state))
+        a=diagnose.series(self.base,0)["samples"][0]["learning"]
+        self.assertEqual(a["forecast"]["brier"],0.1)
+        self.assertEqual(a["scan_counts"],{"trial_digest_checked":100})
+        self.assertNotIn("private",json.dumps(a))
+        state["scan"]["cursor"]=110
+        state["scan"]["counts"]["trial_digest_checked"]=110
+        (self.base/learning.FILE).write_text(json.dumps(state))
+        b=diagnose._learning(self.base)
+        result=diagnose._assessment([{"elapsed_seconds":0,"learning":a,"supervision":{"status":"stale"}},
+            {"elapsed_seconds":10,"learning":b,"supervision":{"status":"fresh","worker_slots":16}}])
+        self.assertEqual(result["fresh_scheduler_samples"],1)
+        self.assertEqual(result["learning_count_deltas"],{"trial_digest_checked":10})
+        b["scan"]["cycle"]=3
+        self.assertNotIn("learning_count_deltas",diagnose._assessment([
+            {"elapsed_seconds":0,"learning":a},{"elapsed_seconds":10,"learning":b}]))
+        (self.base/learning.FILE).unlink()
+        (self.base/learning.FILE).symlink_to("/etc/passwd")
+        self.assertEqual(diagnose._learning(self.base),{"status":"unavailable"})
+
+
+    def test_persisted_recent_sample_requires_active_director(self):
+        with closing(ledger.initialize(self.base)) as db,db:
+            db.execute("INSERT INTO research_supervision VALUES(?,?)",(workspace.ROOT.name,
+                json.dumps(dict(time=time.time(),worker_count=1,worker_slots=2))))
+        lock=self.base/"director.lock"
+        lock.unlink(missing_ok=True)
+        result=diagnose.series(self.base,0)
+        self.assertEqual(result["samples"][0]["supervision"]["status"],"inactive")
+        self.assertFalse(result["assessment"]["execution_observed"])
+        self.assertFalse(lock.exists())
+        with workspace.exclusive(self.base):
+            result=diagnose.series(self.base,0)
+            self.assertEqual(result["samples"][0]["supervision"]["status"],"fresh")
+            self.assertTrue(result["assessment"]["execution_observed"])
+
     def test_bounded_failure_no_sqlite_fallback_or_error_leak(self):
         (self.base/adaptive.FILE).write_text(json.dumps([{"cause": "private", "lane": "private",
                                                           "pending": 14, "private": 52}]*100))

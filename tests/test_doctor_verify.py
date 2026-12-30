@@ -54,7 +54,7 @@ class NativeDoctor(unittest.TestCase):
     def setUp(self):
         import psycopg
         self.dsn=os.environ["ATHENA_TEST_POSTGRES_DSN"]
-        self.base=Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.base=Path(self.enterContext(tempfile.TemporaryDirectory(dir=workspace.ROOT.parent if self._testMethodName in ("test_configurable_archive_tier_reclaim_and_restore","test_tier_rejects_wrong_existing_payload_and_unsafe_path") else None)))
         ledger.initialize(self.base).close()
         self.schema=operational_storage.migrate(self.base,self.dsn,backup_confirmed=True)["schema"]
         def cleanup():
@@ -295,6 +295,104 @@ class NativeDoctor(unittest.TestCase):
         self.assertFalse(restored["cold_payloads"])
         with closing(ledger.connect(self.base)) as db:
             self.assertEqual(dict(original),dict(db.execute("SELECT id,result FROM trials WHERE state='done'")))
+
+
+    def test_configurable_archive_tier_reclaim_and_restore(self):
+        from athena import cold_storage as cold
+        self.seed(96)
+        with closing(ledger.connect(self.base)) as db,db:
+            for identity,raw in db.execute("SELECT id,result FROM trials WHERE state='done'"):
+                result=json.loads(raw)
+                result["large"]=os.urandom(16384).hex()
+                db.execute("UPDATE trials SET result=?,digest=? WHERE id=?",
+                           (research.dump(result),research.digest(result),identity))
+        with closing(ledger.connect(self.base)) as db:
+            identity=db.authority_id
+            original=dict(db.execute("SELECT id,result FROM trials WHERE state='done'"))
+            receipts=dict(db.execute("SELECT key,record FROM receipt_objects"))
+        cold.prepare(self.base)
+        source=cold.root(self.base,identity)
+        inventory={p.name:cold.digest(p.read_bytes()) for p in source.glob("*.parquet")}
+        destination=Path(self.enterContext(tempfile.TemporaryDirectory(dir=workspace.ROOT.parent)))
+        with self.assertRaisesRegex(ValueError,"backup"):
+            cold.relocate(self.base,destination)
+        with patch.object(cold,"_manifest",side_effect=RuntimeError("interrupted activation")):
+            with self.assertRaisesRegex(RuntimeError,"interrupted"):
+                cold.relocate(self.base,destination,backup_confirmed=True)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertIsNone(db.parquet_tier)
+        moved=cold.relocate(self.base,destination,backup_confirmed=True)
+        self.assertTrue(moved["source_retained"])
+        self.assertEqual(moved["segments"],len(inventory))
+        self.assertEqual({p.name:cold.digest(p.read_bytes()) for p in source.glob("*.parquet")},inventory)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertEqual(db.parquet_tier,destination)
+            self.assertFalse(db.cold_payloads)
+            self.assertNotIn(db.contract_sha256,(postgres_ledger.contract_hash(),postgres_ledger.cold_contract_hash()))
+            plan=cold.reclamation_plan(self.base,db)
+            self.assertEqual(plan["segments"],len(inventory))
+            descriptor=cold._tier_descriptor(self.base,db.authority_id,db.contract_sha256)
+        saved=descriptor.read_bytes()
+        descriptor.unlink()
+        with self.assertRaisesRegex(ValueError,"archive tier"):
+            ledger.connect(self.base).close()
+        descriptor.write_bytes(saved)
+        descriptor.chmod(0o600)
+        authority=destination/identity
+        authority.rename(destination/"hidden")
+        with self.assertRaisesRegex(ValueError,"archive tier"):
+            ledger.connect(self.base).close()
+        (destination/"hidden").rename(authority)
+        alternate=cold._tier_descriptor(self.base,identity,cold.tier_contract(identity,destination,True))
+        alternate_saved=alternate.read_bytes()
+        alternate.write_text("{}")
+        with self.assertRaises(ValueError):
+            cold.reclaim(self.base,backup_confirmed=True)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertFalse(db.cold_payloads)
+        alternate.write_bytes(alternate_saved)
+        compacted=cold.reclaim(self.base,backup_confirmed=True)
+        self.assertGreater(compacted["compacted"],0)
+        self.assertGreater(compacted["physical_relation_bytes_reclaimed"],0)
+        print("TIER FIXTURE:",compacted)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertTrue(db.cold_payloads)
+            self.assertEqual(db.parquet_tier,destination)
+            self.assertEqual(dict(db.execute("SELECT id,result FROM trials WHERE state='done'")),original)
+            self.assertEqual(dict(db.execute("SELECT key,record FROM receipt_objects")),receipts)
+        self.assertEqual(self.verify(full=True),(96,96,0))
+        # Reversing placement to the retained default validates all files.
+        cold.relocate(self.base,self.base/cold.NAME,backup_confirmed=True)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertIsNone(db.parquet_tier)
+            self.assertTrue(db.cold_payloads)
+        self.assertEqual(self.verify(full=True),(96,96,0))
+        cold.reclaim(self.base,backup_confirmed=True,restore=True)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertFalse(db.cold_payloads)
+            self.assertEqual(dict(db.execute("SELECT id,result FROM trials WHERE state='done'")),original)
+            self.assertEqual(dict(db.execute("SELECT key,record FROM receipt_objects")),receipts)
+
+    def test_tier_rejects_wrong_existing_payload_and_unsafe_path(self):
+        from athena import cold_storage as cold
+        self.seed(2)
+        cold.prepare(self.base)
+        with closing(ledger.connect(self.base)) as db:
+            identity=db.authority_id
+            source=cold.root(self.base,identity)
+        destination=Path(self.enterContext(tempfile.TemporaryDirectory(dir=workspace.ROOT.parent)))
+        path=destination/identity
+        path.mkdir(mode=0o700)
+        (path/"key").write_bytes(b"x"*32)
+        (path/"key").chmod(0o600)
+        with self.assertRaisesRegex(ValueError,"destination hash"):
+            cold.relocate(self.base,destination,backup_confirmed=True)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertIsNone(db.parquet_tier)
+        (destination/"link").symlink_to(source,target_is_directory=True)
+        with self.assertRaisesRegex(ValueError,"symlinks"):
+            cold.relocate(self.base,destination/"link",backup_confirmed=True)
+        self.assertEqual(self.verify(full=True),(2,2,0))
 
 
     def test_parquet_cancel_resume_corruption_and_backup_gate(self):

@@ -698,7 +698,7 @@ function render(s) {
   $("status").classList.toggle("running",running && totals.running>0);
   put($("start"),s.mode === "paused" ? "Resume" : "Start");
   const unknown=totals.unknown;
-  put($("slotsUsed"),unknown ? "Unconfirmed" : cost+" / "+s.slots);
+  put($("slotsUsed"),unknown ? "— / "+s.slots : cost+" / "+s.slots);
   put($("workers"),unknown ? "—" : totals.running);
   for (const id of ["queued","done","failed"]) put($(id),totals[id].toLocaleString());
   showFlow(s);
