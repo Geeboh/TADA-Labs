@@ -859,8 +859,24 @@ def replay(journal,db,engine):
     # The database inbox contains durable records with either no
     # acknowledgment or an outstanding scientific analysis marker.
     # Complete both before recovering any interrupted claims.
+    count+=_replay_native(journal,db,engine)
+    # A derived queue cannot prove drain. If its content is incomplete,
+    # recover directly from canonical receipts before allowing claim reset.
+    try:
+        require_analysis_drained(db)
+    except JournalError:
+        if not getattr(db,"receipt_queue",False):
+            raise
+        instrument.emit("Native receipt worklist fallback",0,error=True)
+        count+=_replay_native(journal,db,engine,authoritative=True)
+        require_analysis_drained(db)
+    return count
+
+
+def _replay_native(journal,db,engine,*,authoritative=False):
+    count=0
     after=None
-    while rows:=native_receipts.pending(db,after=after):
+    while rows:=native_receipts.pending(db,after=after,authoritative=authoritative):
         native=[]
         for key,checksum,text in rows:
             try:
@@ -877,14 +893,14 @@ def replay(journal,db,engine):
         project_many(journal,db,native,engine)
         count+=len(native)
         after=rows[-1][0]
-    # Retain the exact authoritative full check, including any earlier
-    # identity that could have reappeared. Never infer drain from a cursor.
-    require_analysis_drained(db)
     return count
-
 
 def require_analysis_drained(db):
     if db.execute("SELECT 1 FROM projected_receipts WHERE key LIKE 'analysis-pending:%' LIMIT 1").fetchone():
         raise JournalError("Missing deferred analysis receipt")
-    if native_receipts.pending(db,1):
+    # An auxiliary worklist is never authoritative proof of a drained ledger.
+    # Qualify the canonical identity/digest relation before claim recovery.
+    if native_receipts.has_store(db) and db.execute("""SELECT 1 FROM receipt_objects r
+        LEFT JOIN projected_receipts p ON p.key=r.key
+        WHERE p.key IS NULL OR p.sha256<>r.sha256 LIMIT 1""").fetchone():
         raise JournalError("Unprojected PostgreSQL receipt requires recovery")

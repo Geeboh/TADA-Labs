@@ -539,6 +539,25 @@ def dashboard_responds(address, timeout):
         connection.close()
 
 
+def dashboard_operational(address, timeout, *, supervised=False):
+    """New runtimes distinguish HTTP availability and scientific admission."""
+    connection=http.client.HTTPConnection(address,DASHBOARD_PORT,timeout=timeout)
+    try:
+        connection.request("GET","/api/operations")
+        with connection.getresponse() as response:
+            if response.status!=200:
+                return False
+            # The response is small and bounded. Reject a malformed service.
+            data=json.loads(response.read(16384))
+            if not isinstance(data,dict) or not data.get("settings_current",data.get("control_available")):
+                return False
+            lifecycle=data.get("lifecycle") or {}
+            return not supervised or lifecycle.get("state")=="ready"
+    except (OSError,http.client.HTTPException,ValueError,TypeError,AttributeError):
+        return False
+    finally:
+        connection.close()
+
 def launch(version, state, address, *, supervised=False):
     log = state / "dashboard.log"
     if log.is_symlink():
@@ -577,10 +596,16 @@ def launch(version, state, address, *, supervised=False):
                 if ready:
                     remaining = deadline - time.monotonic()
                     if (remaining > 0 and dashboard_responds(address, min(.5, remaining))
+                            and time.monotonic() < deadline and child.poll() is None
+                            and (not (version/"athena"/"operations_status.py").is_file()
+                                 or dashboard_operational(address,min(.5,max(.01,deadline-time.monotonic())),
+                                                          supervised=supervised))
                             and time.monotonic() < deadline and child.poll() is None):
                         if address != "127.0.0.1":
                             print("LAN access enabled. Anyone who can reach this service on the private network has full controls.")
                         print("ATHENA dashboard", expected)
+                        if not supervised and (version/"athena"/"operations_status.py").is_file():
+                            print("ATHENA · Operational dashboard available; controls unlock when installation releases ownership. Scientific readiness is reported separately.")
                         return
                 time.sleep(.1)
         raise RuntimeError(f"Timed out waiting for the new dashboard. See {log}")

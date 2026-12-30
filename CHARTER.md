@@ -64,3 +64,9 @@ order, adversarial concurrency qualification, independent exact-head review
 and retrospective risk-based audits. Preserve all evidence and governance;
 transfer verified lessons under STD-KTR-01 without expanding deployment
 authority. A material unresolved concurrency defect blocks admission.
+
+## STD-ORS-01 — Operational Responsiveness and Service Isolation
+
+The owner-approved [STD-ORS-01](docs/STD-ORS-01.md) applies across the Labs.
+Separate control-plane availability from scientific readiness, bound observational
+work and qualify operational latency while retaining evidence and lifecycle gates.

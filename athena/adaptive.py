@@ -16,11 +16,11 @@ FILE="meta-slowdowns.json"
 RETAIN=36
 CAUSES=("observing","recovering","storage pressure","evidence I/O","database contention",
         "scientific derivation","executor queue","projection","admission delay","CPU pressure",
-        "memory pressure","database I/O","director delay","native receipt intake")
+        "memory pressure","database I/O","director delay","native receipt intake","operational pressure")
 IO_STAGES=("Check journal segments","Verify journal evidence","Link and sync evidence archive",
            "Retire committed journal segments","Sync archive partitions","Sync archive root",
            "Sync journal partitions","Verify archived objects")
-FIELDS=("at","oldest_seconds","pending","derivations","conflicts","committed","derived","stage_seconds",
+FIELDS=("operational_pressure","at","oldest_seconds","pending","derivations","conflicts","committed","derived","stage_seconds",
         "blocked_sessions","database_io","active_sessions","slots","limit","study_lanes","analysis_lanes","analysis_active_lanes","analysis_new_conflicts","level",
         "primary_oldest_seconds","analysis_oldest_seconds","primary_pending_slots","analysis_pending_slots",
         "primary_limit","absolute_limit","projection_per_min","derivation_per_min","inbox_per_min",
@@ -44,7 +44,7 @@ def _public(item):
     if not isinstance(item,dict):
         return {}
     row=diagnose._metrics(item,FIELDS)
-    for key,allowed in (("cause",CAUSES),("lane",diagnose._LANES),("stage",diagnose._STAGES),("analysis_reason",("contention","primary pressure","host pressure","scientific debt","idle","observing"))):
+    for key,allowed in (("cause",CAUSES),("lane",diagnose._LANES),("stage",diagnose._STAGES),("analysis_reason",("contention","primary pressure","host pressure","scientific debt","idle","observing","operational pressure"))):
         if item.get(key) in allowed:
             row[key]=item[key]
     return row
@@ -65,6 +65,8 @@ def history(base):
 
 
 def classify(row):
+    if row.get("operational_pressure"):
+        return "operational pressure"
     if row.get("conflicts") or row.get("blocked_sessions"):
         return "database contention"
     if row.get("database_io"):
@@ -249,8 +251,11 @@ class Supervisor:
                         row[key]=(value-prior)*60/(now-stamp)
         self.rate_sample=(now,counters)
         self.conflicts=conflicts
+        ops=getattr(comparisons,"operations",None)
+        operational_pressure=bool(ops and ops.snapshot()["settings_pressure"])
+        row["operational_pressure"]=int(operational_pressure)
         self.observation=(now,dict(row))
-        slow=age>=5 or slowest[0]>=2 or row["conflicts"]>0 or eligible>=10 or gap>=5
+        slow=operational_pressure or age>=5 or slowest[0]>=2 or row["conflicts"]>0 or eligible>=10 or gap>=5
         # A stall without receipt debt is diagnostic only. Reducing admission
         # cannot resolve an empty, held or qualification-limited queue.
         previous=self.level
@@ -264,6 +269,7 @@ class Supervisor:
             congested=primary_stalled
         else:
             congested=slow and (age>=5 or slowest[0]>=2 or row["conflicts"]>0)
+        congested=congested or operational_pressure
         cause_row=row
         if window.split_budget and congested:
             cause_row=dict(row,stage_seconds=primary_slowest[0],lane=primary_slowest[1],stage=primary_slowest[2],
@@ -273,13 +279,13 @@ class Supervisor:
             self.cause=classify(row)
         # Require corroboration on the current path. A stale host sample alone
         # cannot hold down the scheduler or change the operator's settings.
-        if (congested and -.001<=row["at"]-self.last.get("at",0)<=10
+        if (congested and not operational_pressure and -.001<=row["at"]-self.last.get("at",0)<=10
                 and self.last.get("stage")==cause_row["stage"]
                 and (self.last.get("lane")==cause_row["lane"] or cause_row["stage"] in IO_STAGES)):
             self.cause=self.last["cause"]
         window.soft_limit=max(slots,3*slots-(slots*self.level+1)//2)
         service.study_lanes=max(1,4-self.level) if self.cause in (
-            "database contention","database I/O","storage pressure","memory pressure","CPU pressure") else 4
+            "database contention","database I/O","storage pressure","memory pressure","CPU pressure","operational pressure") else 4
         # Separate feedback from primary intake. Grow only under recurring
         # scientific debt with no new conflicts; back off on observed contention,
         # slow primary intake, or corroborated host pressure.
@@ -293,7 +299,7 @@ class Supervisor:
         cap=min(len(projection.ANALYSIS_LANES),max(1,slots//8))
         analysis_reason="observing"
         if new_conflicts or congested or pressure:
-            analysis_reason="contention" if new_conflicts else "primary pressure" if congested else "host pressure"
+            analysis_reason="operational pressure" if operational_pressure else "contention" if new_conflicts else "primary pressure" if congested else "host pressure"
             service.analysis_lanes=max(1,service.analysis_lanes-1)
             self.analysis_good=self.analysis_idle=0
         elif len(window.analysis)>=max(8,slots//2) and analysis_age>=2:

@@ -34,3 +34,14 @@ The existing supervision write and slower history read carry these observations.
 No evidence migration or new database dependency is required. Live-host
 performance and long-duration observation accuracy must still be qualified
 against representative production workloads.
+
+## Operational service isolation
+
+The dashboard independently polls `/api/operations` each second. Its lifecycle
+state, elapsed startup stage, current settings, and actual execution sample are
+not drawn from the scientific history snapshot. Status/history/rules defer
+during recovery. Authoritative mode/limits changes require fresh settings in
+the UI and the existing durable control transaction; installation/shutdown
+holds the lifecycle lock and the POST fails closed. Unavailable science is
+explicitly marked, never fabricated as empty worker capacity. See
+[STD-ORS-01](STD-ORS-01.md) for qualification and limitations.

@@ -117,6 +117,7 @@ class DrainStages(unittest.TestCase):
         (folder / "index.html").write_text("previous edition")
         (folder / "register.json").write_text("{}")
         def worker(*args, **kwargs):
+            kwargs["ready"].set()
             if not stop.wait(5):
                 stop.set()
         options = SimpleNamespace(managed=True, start=True, handover=False, port=0, lan=None)

@@ -53,9 +53,20 @@ def load(db, keys, *, lock=False):
     return {key: (checksum, text) for key, checksum, text in db.execute(sql, tuple(keys))}
 
 
-def pending(db, limit=32, *, after=None):
+@instrument.measured("Native receipt recovery lookup")
+def pending(db, limit=32, *, after=None, authoritative=False):
     if not has_store(db):
         return []
+    if getattr(db,"receipt_queue",False) and not authoritative:
+        from . import pg_receipt_queue as q
+        lower=" AND key>?" if after is not None else ""
+        rows=db.execute("WITH pending_keys AS MATERIALIZED (SELECT key,receipt FROM "+q.table(db.schema)+
+            " WHERE "+q.PREDICATE+lower+" ORDER BY key LIMIT ?) "+
+            "SELECT p.key,r.sha256,r.record,p.receipt FROM pending_keys p LEFT JOIN receipt_objects r ON r.key=p.key ORDER BY p.key",
+            (limit,) if after is None else (after,limit)).fetchall()
+        if any(row[1] is None or row[1]!=row[3] for row in rows):
+            raise ValueError("Native receipt obligations differ from source")
+        return [row[:3] for row in rows]
     # Identify the bounded worklist using only receipt identities/digests.
     # Load wide evidence payloads after LIMIT; never hash or sort the corpus
     # of full receipt bodies on a restart or drain.

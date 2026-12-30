@@ -52,3 +52,12 @@ Read README.md, CHARTER.md, docs/PROJECT-REGISTRY.md, the active project's chart
   and recovery; independently review the exact head and block admission on
   material defects. Record unverified/legacy participants and transfer lessons
   under STD-KTR-01. Do not claim universal race freedom from tests alone.
+
+## Operational responsiveness (STD-ORS-01)
+
+- Apply [STD-ORS-01](docs/STD-ORS-01.md) before changing control planes,
+  lifecycle, status, background analysis or resource allocation. Control-plane
+  freshness, HTTP latency, scientific readiness, evidence integrity and useful
+  throughput are separate qualification measures. Never allow scientific
+  corpus scans to become the prerequisite for operator status; never let a
+  status observation replace transactional authority or a durability gate.

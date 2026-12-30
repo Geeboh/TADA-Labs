@@ -246,7 +246,12 @@ class Unified(unittest.TestCase):
                 raise RuntimeError("simulated thread limit")
             return original(self,fn,*args,**kwargs)
         original = ThreadPoolExecutor.submit
-        with (patch.object(ThreadPoolExecutor,"submit",reject),patch.object(director,"prepare_ready"),
+        # The fixture promises 48 slots. Provide the matching synthetic disk
+        # reserve instead of relying on the CI runner's /tmp free space.
+        from collections import namedtuple
+        Disk=namedtuple("Disk","total used free")
+        with (patch.object(director.shutil,"disk_usage",return_value=Disk(20<<30,1<<30,19<<30)),
+              patch.object(ThreadPoolExecutor,"submit",reject),patch.object(director,"prepare_ready"),
               patch.object(director.intelligence.Observer,"tick"),
               patch.object(director.intelligence.Observer,"collect"),
               patch.object(director.relationship_lab.Service,"tick"),

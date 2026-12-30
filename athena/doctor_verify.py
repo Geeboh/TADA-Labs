@@ -391,6 +391,9 @@ def verify(base, db, *, full=False, cached=True):
     """Requires caller-held snapshot in read-only mode for native caching."""
     if hasattr(db,"stream") and not db.in_transaction:
         db.execute("BEGIN")
+    if full and getattr(db,"receipt_queue",False):
+        from . import pg_receipt_queue
+        pg_receipt_queue.verify(db.raw,db.schema)
     if getattr(db,"parquet_ready",False):
         from . import cold_storage
         return cold_storage.verify(base,db,full=full or not cached or not getattr(db,"read_only",False))

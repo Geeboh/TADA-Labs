@@ -8,7 +8,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-from athena import ledger, operational_storage, postgres_ledger, pg_indexes, pg_counts, discovery_frontier as f, work_queue as q, workspace, discovery
+from athena import ledger, operational_storage, postgres_ledger, pg_indexes, pg_counts, pg_receipt_queue, native_receipts, discovery_frontier as f, work_queue as q, workspace, discovery
 
 @unittest.skipUnless(os.environ.get("ATHENA_TEST_POSTGRES_DSN"),"dedicated PostgreSQL required")
 class QualifiedIndexes(unittest.TestCase):
@@ -22,6 +22,7 @@ class QualifiedIndexes(unittest.TestCase):
             with psycopg.connect(self.dsn) as conn:
                 conn.execute("DROP SCHEMA "+postgres_ledger.schema_name(self.schema)+" CASCADE")
                 conn.execute("DROP SCHEMA IF EXISTS "+postgres_ledger.quote(pg_counts.projection_schema(self.schema))+" CASCADE")
+                conn.execute("DROP SCHEMA IF EXISTS "+postgres_ledger.quote(pg_receipt_queue.projection_schema(self.schema))+" CASCADE")
         self.addCleanup(cleanup)
 
     def test_native_additive_index_activation_is_atomic_idempotent(self):
@@ -441,3 +442,113 @@ class QualifiedIndexes(unittest.TestCase):
                 with db:
                     db.execute("UPDATE research_jobs SET state='done',finished=? WHERE state='running'",(time.time(),))
             self.assertEqual(len(seen),384)
+
+    def test_receipt_obligations_exact_updates_and_rollback(self):
+        self.assertTrue(operational_storage.activate_indexes(self.base,receipt_queue=True)["receipt_queue_added"])
+        with closing(ledger.connect(self.base)) as db:
+            self.assertTrue(db.receipt_queue)
+            def parity():
+                fast=[tuple(r) for r in native_receipts.pending(db)]
+                db.receipt_queue=False
+                try:
+                    self.assertEqual(fast,[tuple(r) for r in native_receipts.pending(db)])
+                finally:
+                    db.receipt_queue=True
+                pg_receipt_queue.verify(db.raw,self.schema)
+                return [r[0] for r in fast]
+            self.assertEqual(parity(),[])
+            with db:
+                db.raw.execute("INSERT INTO projected_receipts(key,sha256) VALUES ('a','A'),('analysis-pending:b','B')")
+                db.raw.execute("INSERT INTO receipt_objects(key,sha256,record) VALUES ('a','A','one'),('b','B','two'),('c','C','three')")
+            self.assertEqual(parity(),["b","c"])
+            with db:
+                db.raw.execute("INSERT INTO projected_receipts(key,sha256) VALUES ('b','B'),('c','wrong')")
+            self.assertEqual(parity(),["b","c"])
+            with db:
+                db.raw.execute("DELETE FROM projected_receipts WHERE key='analysis-pending:b'")
+                db.raw.execute("UPDATE projected_receipts SET sha256='C' WHERE key='c'")
+            self.assertEqual(parity(),[])
+            db.raw.execute("BEGIN")
+            db.raw.execute("DELETE FROM projected_receipts WHERE key='a'")
+            self.assertEqual(parity(),["a"])
+            db.raw.execute("ROLLBACK")
+            self.assertEqual(parity(),[])
+            with db:
+                db.raw.execute("UPDATE receipt_objects SET sha256='changed' WHERE key='a'")
+                db.raw.execute("DELETE FROM receipt_objects WHERE key='c'")
+            self.assertEqual(parity(),["a"])
+            with db:
+                db.raw.execute("TRUNCATE receipt_objects")
+            self.assertEqual(parity(),[])
+        self.assertTrue(operational_storage.activate_indexes(self.base,receipt_queue=False)["receipt_queue_removed"])
+        with closing(ledger.connect(self.base)) as db:
+            self.assertFalse(db.receipt_queue)
+
+    def test_receipt_obligations_concurrent_ack_and_intake(self):
+        import psycopg
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        operational_storage.activate_indexes(self.base,receipt_queue=True)
+        scope=postgres_ledger.schema_name(self.schema)
+        # Check both orders of two independent commits; the second trigger
+        # must wait on the first transaction's shared auxiliary key.
+        for key,receipt_first in (("first",True),("second",False)):
+            receipt=f"INSERT INTO {scope}.receipt_objects(key,sha256,record) VALUES (%s,'same','body')"
+            ack=f"INSERT INTO {scope}.projected_receipts(key,sha256) VALUES (%s,'same')"
+            first,second=(receipt,ack) if receipt_first else (ack,receipt)
+            with psycopg.connect(self.dsn) as owner, ThreadPoolExecutor(1) as pool:
+                owner.execute(first,(key,))
+                entered=Event()
+                def contender():
+                    with psycopg.connect(self.dsn) as conn:
+                        entered.set()
+                        conn.execute(second,(key,))
+                future=pool.submit(contender)
+                try:
+                    self.assertTrue(entered.wait(3))
+                    with psycopg.connect(self.dsn,autocommit=True) as observer:
+                        deadline=time.monotonic()+3
+                        while not observer.execute("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE %s = ANY(pg_blocking_pids(pid)))",
+                                                   (owner.info.backend_pid,)).fetchone()[0]:
+                            self.assertLess(time.monotonic(),deadline,"contender did not reach shared obligation row")
+                            time.sleep(.01)
+                    self.assertFalse(future.done())
+                finally:
+                    owner.commit()
+                future.result(3)
+            with closing(ledger.connect(self.base)) as db:
+                self.assertEqual(native_receipts.pending(db),[])
+                pg_receipt_queue.verify(db.raw,self.schema)
+
+    def test_receipt_obligations_catalog_tamper_blocks_reads_and_reused_writes(self):
+        import psycopg
+        operational_storage.activate_indexes(self.base,receipt_queue=True)
+        with closing(ledger.connect(self.base)) as db:
+            with psycopg.connect(self.dsn,autocommit=True) as raw:
+                raw.execute("DROP INDEX "+postgres_ledger.quote(pg_receipt_queue.projection_schema(self.schema))+".athena_pending_receipts")
+            with self.assertRaises(ValueError):
+                db.verify_write_session()
+            with self.assertRaises(ValueError):
+                ledger.connect(self.base)
+
+
+    def test_auxiliary_omission_never_qualifies_canonical_drain(self):
+        from athena import result_journal
+        operational_storage.activate_indexes(self.base,receipt_queue=True)
+        with closing(ledger.connect(self.base)) as db:
+            target=pg_receipt_queue.table(self.schema)
+            with db:
+                db.raw.execute("INSERT INTO receipt_objects(key,sha256,record) VALUES ('hidden','same','body')")
+                db.raw.execute("DELETE FROM "+target+" WHERE key='hidden'")
+            self.assertEqual(native_receipts.pending(db),[])
+            self.assertEqual([r[0] for r in native_receipts.pending(db,authoritative=True)],["hidden"])
+            with self.assertRaisesRegex(result_journal.JournalError,"Unprojected"):
+                result_journal.require_analysis_drained(db)
+            with self.assertRaisesRegex(ValueError,"differ from source"):
+                pg_receipt_queue.verify(db.raw,self.schema)
+            with db:
+                db.raw.execute("INSERT INTO "+target+"(key,receipt,ack) VALUES ('hidden','same','same')")
+            self.assertEqual(native_receipts.pending(db),[])
+            self.assertEqual([r[0] for r in native_receipts.pending(db,authoritative=True)],["hidden"])
+            with self.assertRaisesRegex(result_journal.JournalError,"Unprojected"):
+                result_journal.require_analysis_drained(db)

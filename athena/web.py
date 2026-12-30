@@ -106,13 +106,14 @@ class StatusSnapshot:
                 self.pending=None
                 event.set()
 
-    def get(self):
+    def get(self, *, wait=1.5, allow_recent=False):
         with self.lock:
             if self.closed:
                 return None
             now=time.monotonic()
             if self.sample and now-self.sample[2]<self.fresh_for and now-self.sample[0]<self.max_age:
-                return dict(self.sample[1],snapshot_age_seconds=now-self.sample[0],snapshot_stale=False)
+                return dict(self.sample[1],snapshot_age_seconds=now-self.sample[0],snapshot_stale=False,
+                            snapshot_read_seconds=self.sample[2]-self.sample[0])
             if self.pending is None:
                 self.pending=Event()
                 try:
@@ -124,16 +125,17 @@ class StatusSnapshot:
             pending=self.pending
             previous=self.sample
         # Bound HTTP wait independently of a database or filesystem stall.
-        pending.wait(1.5)
+        pending.wait(wait)
         with self.lock:
             if self.sample is None:
                 return None
             age=time.monotonic()-self.sample[0]
             return dict(self.sample[1],snapshot_age_seconds=age,
-                        snapshot_stale=age>=self.max_age or self.sample is previous or not pending.is_set())
+                        snapshot_read_seconds=self.sample[2]-self.sample[0],
+                        snapshot_stale=age>=self.max_age or (not allow_recent and (self.sample is previous or not pending.is_set())))
 
 
-def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=None):
+def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=None, operations=None):
     address = network.resolve(lan)
     token = secrets.token_hex(32)
     instance = secrets.token_hex(16)
@@ -175,6 +177,34 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
             return status
 
     native_status=StatusSnapshot(read_status)
+
+    # Small settings read is independent of status/history/library scans.
+    # The endpoint itself never waits on either the ledger or a worker.
+    @instrument.measured("Operational settings refresh")
+    def read_settings():
+        with closing(ledger.connect(base,read_only=True,timeout=.15,statement_timeout=.5)) as db:
+            cfg=ledger.settings(db)
+            result=dict(mode=cfg["mode"],slots=cfg["slots"],seconds=cfg["seconds"],
+                        active=workspace.active(base))
+        try:
+            with workspace.exclusive(base,"installation"):
+                result["installation_clear"]=True
+        except RuntimeError:
+            result["installation_clear"]=False
+        return result
+
+    operational_settings=StatusSnapshot(read_settings,fresh_for=1.5,max_age=5)
+    @instrument.measured("Operational status API",http=True)
+    def operational_state():
+        state=operations.snapshot() if operations else dict(state="external",stage="Independent dashboard",
+                                                               stage_seconds=0,execution=None)
+        try:
+            cfg=operational_settings.get(wait=0,allow_recent=True)
+        except RuntimeError:
+            cfg=None
+        current=bool(cfg and not cfg["snapshot_stale"])
+        return dict(instance=instance, lifecycle=state, settings=cfg, settings_current=current,
+                    control_available=bool(current and cfg["installation_clear"]))
 
     def read_report(route):
         with closing(ledger.connect(base,read_only=True,timeout=.25,statement_timeout=8)) as db:
@@ -323,7 +353,12 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
             if self.path == "/rules":
                 self.headers_for(200, "text/html", len(rules_html))
                 return self.wfile.write(rules_html)
+            if self.path == "/api/operations":
+                # HTTP availability and director readiness are distinct.
+                return self.reply(200,**operational_state())
             if self.path == "/api/status":
+                if operations and operations.snapshot()["state"]=="starting":
+                    return self.reply(503,error="Scientific recovery in progress")
                 from . import backend
                 try:
                     if backend.name(base)=="postgresql":
@@ -336,6 +371,8 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
                 except (sqlite3.Error,ValueError,RuntimeError,OSError):
                     return self.reply(503,error="Director status unavailable")
             if self.path in ("/api/history", "/api/rules"):
+                if operations and operations.snapshot()["state"]=="starting":
+                    return self.reply(503,error="Scientific recovery in progress")
                 from . import backend
                 try:
                     status=(native_reports[self.path].get() if backend.name(base)=="postgresql"
@@ -381,7 +418,8 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
             if self.path=="/api/deep-dives":
                 from . import deep_dive
                 try:
-                    row=deep_dive.control(base,change)
+                    with workspace.exclusive(base,"installation"):
+                        row=deep_dive.control(base,change)
                 except (ValueError, RecursionError) as exc:
                     return self.reply(400,error=str(exc))
                 except (sqlite3.Error, RuntimeError, OSError):
@@ -391,23 +429,28 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
                 return self.reply(503, error="Another dashboard control is in progress. Retry shortly.")
             code, payload = 200, dict(ok=True)
             try:
-                with closing(ledger.connect(base)) as db:
-                    ledger.control(db, change, dashboard=True)
-                native_status.invalidate()
-                # Do not confuse a successful durable mode change with a
-                # failure to start a separate director.
-                if change.get("mode") == "running":
-                    try:
-                        if not workspace.active(base):
-                            start_callback()
-                    except (sqlite3.Error, ValueError, RuntimeError, OSError) as exc:
-                        resilience.incident(base, "Dashboard director start", exc)
-                        code, payload = 503, dict(error="Running mode saved, but director start failed. Check health.")
+                with workspace.exclusive(base,"installation"):
+                    with closing(ledger.connect(base)) as db:
+                        ledger.control(db, change, dashboard=True)
+                    native_status.invalidate()
+                    operational_settings.invalidate()
+                    # Do not confuse a successful durable mode change with a
+                    # failure to start a separate director.
+                    if change.get("mode") == "running":
+                        try:
+                            if not workspace.active(base):
+                                start_callback()
+                        except (sqlite3.Error, ValueError, RuntimeError, OSError) as exc:
+                            resilience.incident(base, "Dashboard director start", exc)
+                            code, payload = 503, dict(error="Running mode saved, but director start failed. Check health.")
             except (ValueError, RecursionError) as exc:
                 code, payload = 400, dict(error=str(exc))
             except (sqlite3.Error, RuntimeError, OSError) as exc:
-                resilience.incident(base, "Dashboard controls", exc)
-                if resilience.busy(exc):
+                if str(exc)!="installation already active":
+                    resilience.incident(base, "Dashboard controls", exc)
+                if str(exc)=="installation already active":
+                    code, payload = 503, dict(error="Installation or shutdown owns lifecycle controls. Retry shortly.")
+                elif resilience.busy(exc):
                     code, payload = 503, dict(error="Database still busy after priority retry. Change not saved. Retry shortly.")
                 else:
                     detail = resilience.sqlite_code(exc) or type(exc).__name__
@@ -418,8 +461,25 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
             # a disconnected client is not a failed committed control.
             self.reply(code, **payload)
 
+    sampler_stop=Event()
+    sampler=None
+    def sample_operations():
+        while not sampler_stop.is_set():
+            try:
+                cfg=operational_settings.get(wait=0,allow_recent=True)
+            except RuntimeError:
+                cfg=None
+            operations.observe_settings(cfg)
+            if sampler_stop.wait(1):
+                return
+
     class Server(ThreadingHTTPServer):
         def server_close(self):
+            sampler_stop.set()
+            if sampler and sampler.ident is not None:
+                sampler.join(timeout=1)
+
+            operational_settings.close()
             native_status.close()
             for report in native_reports.values():
                 report.close()
@@ -442,7 +502,15 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
                 instrument.emit("HTTP disconnect", 0, error=True)
             super().handle_error(request, client_address)
 
-    return Server((address, port), Dashboard)
+    httpd=Server((address, port), Dashboard)
+    if operations is not None:
+        sampler=Thread(target=sample_operations,name="athena-operational-sampler",daemon=True)
+        try:
+            sampler.start()
+        except BaseException:
+            httpd.server_close()
+            raise
+    return httpd
 
 
 def serve(base: Path, port: int, start_callback, *, lan=None):

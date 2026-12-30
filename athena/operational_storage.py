@@ -117,9 +117,9 @@ def activate_receipts(base):
             return dict(backend="postgresql",receipt_objects=True)
 
 
-def activate_indexes(base, *, status_projection=True):
+def activate_indexes(base, *, status_projection=True, receipt_queue=None):
     """Qualified native-only indexes, atomic catalog update, no row migration."""
-    from . import pg_indexes, pg_counts, pg_tuning
+    from . import pg_indexes, pg_counts, pg_tuning, pg_receipt_queue
     base=Path(base)
     backend.driver(base)
     with (workspace.exclusive(base,"updater"),workspace.exclusive(base,"installation"),
@@ -146,8 +146,11 @@ def activate_indexes(base, *, status_projection=True):
                 score_added=pg_indexes.install_score(db.raw,db.schema)
                 counts_added=pg_counts.install(db.raw,db.schema) if status_projection else False
                 counts_removed=pg_counts.remove(db.raw,db.schema) if not status_projection else False
+                queue_enabled=db.receipt_queue if receipt_queue is None else receipt_queue
+                queue_added=pg_receipt_queue.install(db.raw,db.schema) if queue_enabled and db.receipt_objects else False
+                queue_removed=pg_receipt_queue.remove(db.raw,db.schema) if not queue_enabled else False
                 tuned_tables=pg_tuning.tune_owned_tables(db.raw,db.schema) if pg_tuning.managed_local_connection(base,db.raw) else []
-                if added or rank_added or score_added or counts_added or counts_removed:
+                if added or rank_added or score_added or counts_added or counts_removed or queue_added or queue_removed:
                     catalog=postgres_ledger.catalog_hash(db.raw,db.schema)
                     changed=db.raw.execute("""UPDATE athena_native_manifest SET catalog_sha256=%s
                         WHERE contract_sha256=%s AND catalog_sha256=%s AND authority_id=%s AND source_sha256=%s""",
@@ -159,7 +162,8 @@ def activate_indexes(base, *, status_projection=True):
             return dict(backend="postgresql",indexes=len(pg_indexes.INDEXES)+2,added=len(added),
                         merit_projection=True,merit_projection_added=rank_added,merit_score_index_added=score_added,
                         status_projection=status_projection,status_projection_added=counts_added,
-                        status_projection_removed=counts_removed,autovacuum_tables=tuned_tables)
+                        status_projection_removed=counts_removed,receipt_queue=bool(queue_enabled and db.receipt_objects),
+                        receipt_queue_added=queue_added,receipt_queue_removed=queue_removed,autovacuum_tables=tuned_tables)
 
 
 def finish_migration(base,source,cfg):
