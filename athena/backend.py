@@ -137,6 +137,7 @@ def verify_receipt_record(key,checksum,raw):
             raise ValueError("Direct receipt differs from durable identity")
     except (journal.JournalError,ValueError,TypeError,UnicodeError,KeyError,OverflowError,RecursionError,AttributeError) as exc:
         raise ValueError("Direct receipt integrity or acknowledgement differs") from exc
+    return record,encoded
 
 
 def verify_receipt_objects(db,*,allow_pending=False,progress=None):
