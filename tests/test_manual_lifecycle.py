@@ -383,11 +383,14 @@ def materialize(root, versions, ref):
         (self.base/"ledger-backend.json").write_text("{}")
         former=self.versions/OLD
         former.mkdir(parents=True)
-        with patch.object(subprocess,"run") as command:
+        with patch.dict(self.scope,{"run_doctor": Mock()}):
+            command=self.scope["run_doctor"]
             self.app["require_drained_journal"](self.base,authority_version=former)
-        self.assertEqual(command.call_args.kwargs["cwd"],former)
+        self.assertEqual(command.call_args.args[1],former)
         self.assertIn("storage_transition.assert_receipts_drained",command.call_args.args[0][-2])
-        self.assertNotEqual(command.call_args.kwargs["cwd"],self.scope["HERE"])
+        self.assertIn("statement_timeout=120",command.call_args.args[0][-2])
+        self.assertTrue(command.call_args.kwargs["progress_protocol"])
+        self.assertNotEqual(command.call_args.args[1],self.scope["HERE"])
 
     def test_guarded_switch_refuses_active_director_and_pending_receipt(self):
         from athena import workspace
