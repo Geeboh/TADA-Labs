@@ -338,6 +338,7 @@ def qualify(*, suite_timeout=600):
     failure = None
     view=View()
     try:
+        print("ATHENA · Preparing release qualification · ETA unknown",flush=True)
         groups,module_count = group_cases(cases(unittest.defaultTestLoader.discover("tests")))
         if not groups:
             raise RuntimeError("No installer checks discovered")

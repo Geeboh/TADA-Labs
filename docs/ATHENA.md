@@ -349,17 +349,34 @@ See [STD-ORS-01](STD-ORS-01.md) for tradeoffs and qualification.
 
 ### Terminal update progress
 
-In an interactive terminal, installation, update qualification, evidence
-verification and managed drain show a compact live action bar and an overall
-stage bar, with recent and average work rates, elapsed time, and estimated
-remaining time. The overall bar counts installer stages equally; it is not
-a time-weighted prediction. The action ETA uses observed work per second.
-For the overall ETA, ATHENA reports the known estimate plus unknown later
-work rather than pretending to know the cost of unmeasured stages. Receipt
-acknowledgement drain can use the preceding verified snapshot count as an
-explicitly approximate denominator; it stops estimating if the count is
-exceeded. It never uses that estimate to skip a check, and no extra corpus
-scan is introduced for presentation.
+An install, update or rollback announces itself before Git checks or lock
+acquisition. A competing lifecycle owner is reported before waiting; the
+same exclusive installation lock still governs every transition. Quiet
+preflight, guarded fetch/materialisation, environment preparation, evidence
+verification and dashboard readiness report elapsed waiting time where
+observable. Advisory wait pulses are bounded and may be dropped if terminal
+output is blocked; they never reset the evidence watchdog or prove readiness.
+
+The interactive **Action** bar reports the current count and its measured
+rate/ETA. The **Total** bar is the fraction of confirmed lifecycle stages,
+not elapsed time, bytes or a prediction of total computational effort.
+It never reports 100% during test qualification, corpus verification, drain
+or partial activation. Only successful completion *after release of the
+installation lock* reaches 100%. Offline conversion adds a named stage.
+If the stage is indeterminate the action count and ETA are unknown.
+A positive remaining action duration is rounded up to at least one second.
+
+If a previous successful run has the same command, start and conversion
+shape, its bounded local stage timings support an approximate total ETA
+(labelled as a previous-run estimate). If the record is absent, corrupt,
+incompatible, or its current-stage budget has been exhausted, the overall
+ETA is unknown; a measured action ETA is still shown separately. This is
+not a prediction guarantee: corpus growth, host contention and lifecycle
+changes may differ. The optional timing record is reconstructible, not
+scientific evidence, and is never consulted by an authority decision.
+Receipt acknowledgement drain may use the earlier snapshot count as an
+explicitly approximate denominator; exceeding it stops the action estimate.
+There is no extra corpus scan for progress or ETA.
 
 Plain progress lines remain the default for redirected logs, pipes and
 non-capable terminals. To explicitly retain them in an interactive terminal:
@@ -368,8 +385,11 @@ non-capable terminals. To explicitly retain them in an interactive terminal:
 ATHENA_PROGRESS=plain athena update --start
 ```
 
-The first upgrade from an older launcher can show the candidate's new
-qualification/doctor display while the older caller still prints some
-legacy lifecycle lines. Subsequent updates use the full installer stage
-display. No evidence or activation criteria are changed by terminal
-progress, and a failure is never displayed as successful activation.
+A launcher installed before this release still owns its own pre-fetch and
+pre-lock code, and may use the older progress-plan semantics for its final
+steps. The fetched candidate can improve its own qualification and doctor
+displays but cannot retroactively alter the caller. Subsequent updates use
+the complete lifecycle plan. Failed qualification or activation is not
+shown as successful completion. No evidence, research, GitGuard, watchdog,
+drain or activation safeguards change with these displays.
+

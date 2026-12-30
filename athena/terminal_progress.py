@@ -1,9 +1,12 @@
 """Presentation-only terminal progress; never an authority or heartbeat.
 
-Use fixed, bounded terminal rows; plain logs when redirected. Stage weights
-are equal, not time weights. Estimates use observed work, not elapsed budgets.
+Use fixed, bounded terminal rows; plain logs when redirected. Total means
+confirmed lifecycle stages, not a prediction of wall-clock work. Action ETA
+uses observed work; unknown future duration is never represented as zero.
 """
 from functools import wraps
+import json
+import math
 import os
 import re
 import sys
@@ -40,6 +43,33 @@ def _plan():
     except ValueError:
         pass
     return None
+
+
+def lifecycle_eta(plan, current_eta, now):
+    """Prior successful same-shape stage durations: approximate, not a gate.
+
+    Once the current historical stage budget is exhausted, its outstanding
+    time cannot be inferred from later stages or a partial action.
+    """
+    if not plan:
+        return None
+    try:
+        index,total=plan
+        raw=os.environ.get("ATHENA_UI_TIMINGS","")
+        if len(raw)>4096:
+            return None
+        history=json.loads(raw)
+        started=float(os.environ["ATHENA_UI_STAGE_STARTED"])
+        if (not isinstance(history,list) or len(history)!=total
+                or not all(type(s) in (float,int) and math.isfinite(s) and 0<=s<=86400 for s in history)
+                or not math.isfinite(started) or started>now):
+            return None
+        current=history[index-1]-(now-started)
+        if current<=0:
+            return None
+        return max(1,math.ceil(max(current,current_eta or 0)+sum(history[index:])))
+    except (ValueError,TypeError,KeyError,OverflowError,RecursionError):
+        return None
 
 
 def _int(value):
@@ -148,7 +178,8 @@ class View:
             self.label = label
             self.last_count = 0
             self.last_time = self.started = now
-        if recent is None and now > self.last_time and count > self.last_count:
+        if recent is None and now > self.last_time:
+            # An unchanged count is a stall, not the previous average rate.
             recent = (count-self.last_count)/(now-self.last_time)
         if recent is None and average is not None:
             recent = average
@@ -157,34 +188,36 @@ class View:
         value = fraction(count,total)
         if estimated and not finished and value == 1:
             value = None
-        eta = ((total-count)/recent if value is not None and value < 1 and recent
+        eta = (max(1,math.ceil((total-count)/recent))
+               if value is not None and value < 1 and recent and recent > 0
                else 0 if value == 1 else None)
         if finished:
             value, eta = 1, 0
-        # Doctor has two sequential corpus phases. Equal stage weights are
-        # labelled as such: these are not bytes or remaining wall-clock time.
-        phase = value
-        if part is not None:
-            phase = (part-1+(value or 0))/2 if (value is not None or part > 1) else None
+        # A count or intermediate action may finish without its enclosing
+        # lifecycle stage being verified (or even without its snapshot total
+        # being current). Only the caller's next stage confirms that stage.
+        # This also works for a legacy caller supplying the original n/N plan.
         plan = _plan()
-        overall = phase
-        total_note = "operation stages" if part else "current operation"
+        overall = None
+        total_note = "lifecycle plan unavailable"
+        overall_eta = "unknown"
         if plan:
             stage_index, stages = plan
-            # Startup inventory and activation may have further checks. Only
-            # the outer installer can announce that the final stage succeeded.
-            if label == "Parquet startup segments":
-                phase = 0
-            overall = (stage_index-1+(phase or 0))/stages
-            if overall == 1 and label != "Completed":
-                overall = .999
-            total_note = f"installer stage {stage_index}/{stages}"
-        final_stage = not plan or plan[0] == plan[1]
-        final_part = part is None or part == 2
-        overall_eta = duration(eta) if final_stage and final_part and not plan else (
-            f"~{duration(eta)} + unmeasured later work" if eta is not None and eta > 0 else "later work unknown")
-        if finished and final_part and (not plan or label == "Completed"):
-            overall_eta = "0s"
+            complete = finished and label == "Completed"
+            confirmed = stages if complete else stage_index-1
+            overall = confirmed/stages
+            total_note = f"{confirmed}/{stages} stages confirmed"
+            if not complete:
+                total_note += f" · stage {stage_index}/{stages}"
+                estimate=lifecycle_eta(plan,eta,now)
+                if estimate is not None:
+                    overall_eta = f"~{duration(estimate)} (previous similar run)"
+                elif eta is not None and eta > 0:
+                    overall_eta = f"unknown (~{duration(eta)} current action + later work)"
+            else:
+                overall_eta = "0s"
+        elif eta is not None and eta > 0:
+            overall_eta = f"unknown (~{duration(eta)} current action)"
         width = self._columns()
         # Terminal escape strings are generated only here, not from child logs.
         # No wrapping: leave a column spare for terminal auto-wrap behaviour.
@@ -192,6 +225,7 @@ class View:
         # rather than leaving partially wrapped ANSI rows.
         if width < 24:
             self.log(f"{label}: {count:,} / {total if total is not None else '?'} · ETA {duration(eta)}")
+            self.log(f"Total: {total_note} · ETA {overall_eta}")
             self.last_count, self.last_time = count, now
             return
         width = width-1

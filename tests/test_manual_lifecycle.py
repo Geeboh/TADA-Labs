@@ -7,6 +7,7 @@ HTTP server/assets, startup subprocesses, and rollback are real.
 from contextlib import closing, redirect_stdout
 import fcntl
 import hashlib
+import json
 from io import StringIO
 from pathlib import Path
 import runpy
@@ -283,6 +284,23 @@ class ManualLifecycleTests(unittest.TestCase):
         self.assertTrue(callable(candidate["activate"].call_args.kwargs["switch_guard"]))
         self.assertIs(candidate["activate"].call_args.kwargs["recovery_launch"],self.scope["launch"])
         self.assertEqual(self.snapshot(),before)
+
+    def test_lifecycle_completion_after_installation_ownership_released(self):
+        events=[]
+        class Display:
+            enabled=True
+            def update(display,label,count,total,**kwargs):
+                if label=="Completed":
+                    with (self.base/"installation.lock").open("a") as witness:
+                        fcntl.flock(witness,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                    events.append("released")
+            def finish(display):
+                pass
+        with patch.dict(self.scope,{"terminal_view":lambda *args:Display()}):
+            self.successful("install",OLD)
+        self.assertEqual(events,["released"])
+        timing=json.loads((self.base/"terminal-timing-v1.json").read_text())
+        self.assertEqual(len(timing["seconds"]),5)
 
     def test_exact_separate_bootstrap_runs_new_materializer(self):
         # The production loader executes a separately sourced, exact Git
