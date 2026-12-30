@@ -30,7 +30,7 @@ def context(reader,epoch):
     # reference decoding, reconstruction or source metadata checks.
     code=[sha256(Path(p).read_bytes()).hexdigest() for p in (__file__,cold.__file__)]
     return _fingerprint("parquet-qualification-v1",reader.db.authority_id,epoch,
-                        reader.validator,sha256(reader.key).hexdigest(),code)
+                        reader.validator,bool(reader.db.cold_payloads),sha256(reader.key).hexdigest(),code)
 
 
 def queries(db,kind):
@@ -109,12 +109,17 @@ def _verify_hot(db,kind,cache,progress,pending,pool):
 
 
 def _page(db,reader,cache,ctx,kind,rows,progress,pool):
-    pending=[]; volume=0; unique=0
+    pending=[]; volume=0; unique=0; sealable=True
     for row in rows:
         ref=cold._ref(reader,kind,row[:13])
         if ref is not None:
             _,f=ref
             if f["validator"]!=reader.validator:
+                # Legacy validation needs actual segment/object re-verification
+                # on every pass. In prepared-only mode inventory is size-only;
+                # even a prior successful revalidation cannot certify that
+                # those file bytes are unchanged today. Do not issue a seal.
+                sealable=False
                 cold.make_record(kind,f["id"],f["meta"],cold.reconstruct(f,reader._object(f)))
             progress.advance(reused=int(f["validator"]==reader.validator))
         else:
@@ -130,7 +135,7 @@ def _page(db,reader,cache,ctx,kind,rows,progress,pool):
                 volume+=size
         unique+=int(kind=="trials" or row[4] is None)
     _verify_hot(db,kind,cache,progress,pending,pool)
-    return unique
+    return unique,sealable
 
 
 def _scan(db,reader,cache,ctx,inventory,kind,pool):
@@ -173,11 +178,12 @@ def _scan(db,reader,cache,ctx,inventory,kind,pool):
         if not all(isinstance(row[-1],str) and cold.HEX.fullmatch(row[-1]) for row in rows):
             raise ValueError("Invalid Parquet partition digest")
         digest=sha256("".join(row[-1] for row in rows).encode("ascii")).hexdigest()
-        distinct=_page(db,reader,cache,ctx,kind,rows,progress,pool)
+        distinct,sealable=_page(db,reader,cache,ctx,kind,rows,progress,pool)
         actual=partition_fingerprint(ctx,inventory,len(rows),end,distinct,digest)
         if warm and actual!=fp:
             raise ValueError("Parquet partition changed within verification snapshot")
-        cache.save(proof_kind,[(str(start),actual)])
+        if sealable:
+            cache.save(proof_kind,[(str(start),actual)])
         unique+=distinct
         last=end
         verified_partitions+=1
@@ -208,7 +214,7 @@ def verify(db,reader,cache,epoch):
         if workers>1:
             try:
                 pool=stack.enter_context(ProcessPoolExecutor(max_workers=workers,mp_context=get_context("spawn")))
-            except OSError:
+            except (OSError,NotImplementedError):
                 v.report("Parallel evidence workers unavailable; using serial verification")
         for kind in cold.SPECS:
             count,hits=_scan(db,reader,cache,ctx,inventory,kind,pool)

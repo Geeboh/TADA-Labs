@@ -92,3 +92,27 @@ sublinear proof would require a separately qualified transactional partition
 root maintained at mutation time, or independently attested immutable
 storage; neither is inferred from metadata or introduced here. This avoids
 repeated transfer/decoding, not all physical reads. No production migration.
+
+## Adversarial review correction
+
+Prepared-only Parquet inventory uses existing size-only checks. An older
+validator initially requires exact archived-object revalidation; sealing
+that partition would otherwise hide a later same-size file mutation. The
+independent review blocked the first candidate. The corrected verifier never
+seals a partition containing a stale-validator reference (even when cold
+segments are currently hashed), and binds prepared/compacted mode into the
+proof context. Regression tests corrupt a same-size prepared file after a
+successful stale-validator check and require rejection on the next pass.
+
+The SQL hash prefix is also bounded by the existing 16 MiB hot byte budget,
+in addition to 512 metadata rows. An individual row may use its existing
+maximum. An explicit materialized prefix prevents hashing an entire
+pathological 512-row window of maximum-sized payloads before reporting.
+
+## Research transfer and stopping boundary
+
+Under STD-KTR-01 the measured fixture findings and negative thread-scaling
+result may inform all projects; receiving-project qualification is mandatory.
+No cross-repository deployment or frozen TADA release change is authorised.
+Stop optimisation iteration at this evidence boundary: production-volume
+measurement is the next dependency before any further performance claims.

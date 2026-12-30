@@ -139,6 +139,17 @@ class Checkpoints(unittest.TestCase):
             self.conn.execute("UPDATE proofs SET mac='invalid'")
         self.assertFalse(self.cache.hit("partition","0",fp))
 
+    def test_stale_reference_never_authorizes_partition_seal(self):
+        reader=SimpleNamespace(validator="new",_object=lambda f:b"payload")
+        ref={"validator":"old","id":"id","meta":[]}
+        row,_=trial(1)
+        with patch.object(cold,"_ref",return_value=("pointer",ref)), \
+             patch.object(cold,"make_record") as validate, \
+             patch.object(cold,"reconstruct",return_value="raw"):
+            self.assertEqual(q._page(None,reader,self.cache,"ctx","trials",[row],self.progress,None),(1,False))
+            self.assertEqual(validate.call_count,1)
+        self.assertEqual(self.progress.reused,0)
+
     def test_current_acknowledgement_checked_before_hot_reuse(self):
         row=(1,"receipt","checksum","bad-ack",None,"stamp",10,None,None,None,None,None,10,"a"*64)
         with self.assertRaisesRegex(ValueError,"acknowledgement"):
@@ -147,7 +158,9 @@ class Checkpoints(unittest.TestCase):
     def test_query_bound_current_hot_content_and_ordered_root(self):
         db=SimpleNamespace(schema="athena_native_0123456789abcdef0123456789abcdef",cold_payloads=False)
         leaf,summary=q.queries(db,"receipts")
-        self.assertIn("r.pointer IS NULL",leaf)
+        self.assertIn("t.ref_pointer IS NULL",leaf)
+        self.assertIn("qualified_window AS MATERIALIZED",leaf)
+        self.assertIn("hot_bytes<=",leaf)
         self.assertIn("pg_catalog.convert_to(h.record,'UTF8')",leaf)
         self.assertIn("t.rowid>%s ORDER BY t.rowid LIMIT %s",leaf)
         self.assertIn("string_agg(leaf,'' ORDER BY pos)",summary)

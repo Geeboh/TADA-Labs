@@ -261,8 +261,17 @@ class NativeDoctor(unittest.TestCase):
                 db.execute("INSERT INTO receipt_objects(key,sha256,record) VALUES(?,?,?)",(key,checksum,raw))
                 db.execute("INSERT INTO projected_receipts(key,sha256) VALUES(?,?)",(key,checksum))
         # Multiple partition pages exercise exact counts and the fresh tail.
-        with patch.object(cq,"PARTITION",8):
-            self.assertEqual(self.verify(),(12,36,24))
+        with patch.object(cq,"PARTITION",8), patch.object(cold,"CHUNK_BYTES",512):
+            # A prepared-reference prefix followed by hot records that each
+            # exceed this fixture budget must still make bounded progress.
+            original=cold._copy_payloads
+            batches=[]
+            def observe(db,kind,rows):
+                batches.append(len(rows))
+                yield from original(db,kind,rows)
+            with patch.object(cold,"_copy_payloads",side_effect=observe):
+                self.assertEqual(self.verify(),(12,36,24))
+            self.assertEqual(batches,[1]*24)
             with patch.object(cold,"_copy_payloads",side_effect=AssertionError("unchanged hot bytes transferred")):
                 self.assertEqual(self.verify(),(12,36,48))
             # Corrupt a derived checkpoint; authenticated per-row proofs may
@@ -290,6 +299,29 @@ class NativeDoctor(unittest.TestCase):
             self.assertEqual(self.verify()[:2],(12,36))
             self.assertEqual(self.verify(),(12,36,48))
             self.assertEqual(self.verify(full=True),(12,36,0))
+
+    def test_parquet_stale_validator_prepared_segment_not_sealed(self):
+        from athena import cold_storage as cold
+        self.seed(2)
+        cold.prepare(self.base)
+        with closing(ledger.connect(self.base)) as db:
+            self.assertFalse(db.cold_payloads)
+            directory=cold.root(self.base,db.authority_id)
+        changed_validator="f"*64
+        self.assertNotEqual(changed_validator,v.contract())
+        with patch.object(v,"contract",return_value=changed_validator):
+            self.assertEqual(self.verify(),(2,2,0))
+            # Stale-validator refs required a byte/object recheck above, and
+            # must require it again even if total size and SQL metadata match.
+            path=next(directory.glob("*.parquet"))
+            with path.open("r+b") as handle:
+                first=handle.read(1)
+                handle.seek(0)
+                handle.write(bytes([first[0]^1]))
+                handle.flush()
+                os.fsync(handle.fileno())
+            with self.assertRaises(ValueError):
+                self.verify()
 
     def test_parquet_hot_native_transfer_profile(self):
         from contextlib import nullcontext

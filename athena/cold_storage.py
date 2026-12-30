@@ -473,20 +473,30 @@ def _queries(db,kind,*,qualification=False):
     join+=f" LEFT JOIN LATERAL (SELECT stamp FROM {versions} WHERE kind='{kind}' AND identity=t.{idcol} OFFSET 0) v ON true"
     join+=f""" LEFT JOIN LATERAL (SELECT metadata,pointer,raw_bytes,mac FROM {target}.refs
         WHERE kind='{kind}' AND identity=t.{idcol} AND stamp=coalesce(v.stamp::text,'pristine') OFFSET 0) r ON true"""
-    extra=""
-    if qualification:
-        # Hash *actual* hot bytes, never a claimed digest. Archive refs retain
-        # the existing mutation-bound proof and file-integrity requirements.
-        limit=MAX_BYTES if kind=="trials" else journal.MAX_RECORD
-        join+=f""" LEFT JOIN LATERAL (
-          SELECT CASE WHEN t.raw_size BETWEEN 1 AND {limit}
-            THEN pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(h.{column},'UTF8')),'hex') END AS fingerprint
-          FROM {table} h WHERE h.rowid=t.rowid AND t.cold_pointer IS NULL AND r.pointer IS NULL OFFSET 0
-          ) qhash ON true"""
-        extra=",qhash.fingerprint"
     sql=(f"WITH source_window AS MATERIALIZED ({source}) SELECT {select},coalesce(v.stamp::text,'pristine'),"
-         "t.raw_size,t.cold_pointer,r.metadata,r.pointer,r.raw_bytes,r.mac,t.stored_size"+extra+" "
+         "t.raw_size,t.cold_pointer,r.metadata,r.pointer,r.raw_bytes,r.mac,t.stored_size "
          "FROM source_window t"+join+" ORDER BY t.rowid")
+    if qualification:
+        # Bound the server hash work by current *hot* bytes, not only row
+        # count. Materialize the selected prefix before hashing any payload.
+        # The first row may consume the existing single-record maximum.
+        limit=MAX_BYTES if kind=="trials" else journal.MAX_RECORD
+        columns=("pos,identity,a,b,c,stamp,raw_size,cold_pointer,ref_metadata,"
+                 "ref_pointer,ref_bytes,ref_mac,stored_size")
+        sql=f"""WITH metadata AS MATERIALIZED (SELECT * FROM ({sql}) AS m({columns})),
+          weighted AS MATERIALIZED (
+            SELECT *,sum(CASE WHEN cold_pointer IS NULL AND ref_pointer IS NULL
+              THEN greatest(0,raw_size) ELSE 0 END) OVER (ORDER BY pos) AS hot_bytes FROM metadata),
+          qualified_window AS MATERIALIZED (
+            SELECT {columns} FROM weighted
+            WHERE hot_bytes<={CHUNK_BYTES} OR pos=(SELECT min(pos) FROM weighted))
+          SELECT {",".join("t."+name for name in columns.split(","))},qhash.fingerprint
+          FROM qualified_window t LEFT JOIN LATERAL (
+            SELECT CASE WHEN t.raw_size BETWEEN 1 AND {limit}
+              THEN pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to(h.{column},'UTF8')),'hex') END AS fingerprint
+            FROM {table} h WHERE h.rowid=t.pos AND t.cold_pointer IS NULL AND t.ref_pointer IS NULL OFFSET 0
+          ) qhash ON true ORDER BY t.pos"""
+
     return sql
 
 
