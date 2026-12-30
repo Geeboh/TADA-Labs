@@ -78,3 +78,14 @@ The currently installed launcher stages an automatic upgrade. A first upgrade fr
 Keep the installation's `.runtime/athena/` directory intact. The engineering journal is `engineering.db`, with a dashboard projection in `engineering.json`, per-operation trace summaries, isolated worktrees and update or quarantine markers. The dashboard shows up to 64 recent investigations. An overdue heartbeat indicates last-known state. Inspect `dashboard.log` on the host for errors. Trace summaries omit exception messages, local variables and arguments. Detailed service logs may contain sensitive information.
 
 The public discovery library excludes this telemetry. The [unauthenticated LAN dashboard](ATHENA.md#lan-dashboard) exposes operational information to people who can reach it. OMP prompts use project code, synthetic cases, strategy choices and verification summaries. Approved repair branches and pull requests are public. Missing provider access, GitHub access or a required gate can leave a repair deferred, held or awaiting review while research continues.
+
+## Concurrency safety
+
+Apply [STD-CSE-01](STD-CSE-01.md) before changing concurrent or shared-state
+paths, including Engineering-generated candidates. Record ownership,
+linearization points, lock order, deterministic interleavings, failure and
+recovery evidence in the review. A passing benchmark or a readiness probe is
+not an ownership proof. Missing concurrency qualification for an affected
+boundary or an unresolved material race blocks admission. Retain and transfer
+the counterexample through META and STD-KTR-01; receiving projects retain
+their own qualification and admission authority.
