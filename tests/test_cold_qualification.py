@@ -87,21 +87,20 @@ class Checkpoints(unittest.TestCase):
             values=[]
             for row,raw in rows:
                 if row[0]>start:
-                    values.append((*row,sha256(v.packed(row)).hexdigest()))
+                    values.append(row[:13])
             return values[:limit]
         class Result:
             def __init__(self,data):self.data=data
             def fetchone(self):return self.data[0]
             def fetchall(self):return self.data
+            def __iter__(self):return iter(self.data)
         class Raw:
             def execute(self,sql,args=()):
                 if not args:
                     return Result([(len(rows),)])
-                window=page(*args)
-                if sql.startswith("SELECT count(*)"):
-                    return Result([(len(window),window[-1][0] if window else None,len(window),
-                                    sha256("".join(r[-1] for r in window).encode()).hexdigest() if window else None)])
-                return Result(window)
+                if sql.startswith("SELECT wanted.pos"):
+                    return Result([(r[0],r[6],r[13]) for r,_ in rows if r[0] in args[0]])
+                return Result(page(*args))
         db=SimpleNamespace(raw=Raw(),schema="athena_native_"+"a"*32,cold_payloads=False)
         copied=[]
         def copy(_db,_kind,batch):
@@ -157,14 +156,60 @@ class Checkpoints(unittest.TestCase):
 
     def test_query_bound_current_hot_content_and_ordered_root(self):
         db=SimpleNamespace(schema="athena_native_0123456789abcdef0123456789abcdef",cold_payloads=False)
-        leaf,summary=q.queries(db,"receipts")
-        self.assertIn("t.ref_pointer IS NULL",leaf)
-        self.assertIn("qualified_window AS MATERIALIZED",leaf)
-        self.assertIn("hot_bytes<=",leaf)
-        self.assertIn("pg_catalog.convert_to(h.record,'UTF8')",leaf)
-        self.assertIn("t.rowid>%s ORDER BY t.rowid LIMIT %s",leaf)
-        self.assertIn("string_agg(leaf,'' ORDER BY pos)",summary)
-        self.assertIn("FILTER (WHERE c IS NULL)",summary)
+        sql=q.query(db,"receipts")
+        self.assertNotIn("sha256",sql.rsplit("ORDER BY",1)[-1])
+        self.assertNotIn("qualified_window",sql)
+        self.assertIn("t.rowid>%s ORDER BY t.rowid LIMIT %s",sql)
+        self.assertIn("pg_catalog.convert_to(record,'UTF8')",q.hot_query("receipts"))
+        self.assertIn("unnest(%s::bigint[])",q.hot_query("receipts"))
+        db.cold_payloads=True
+        self.assertEqual(q.query(db,"receipts").count("AND t.cold_pointer IS NULL"),2)
+        row,_=trial(1)
+        self.assertNotEqual(q.root([row]),q.root([(*row[:-1],"f"*64)]))
+
+    def test_archive_only_windows_do_no_hot_queries_and_group_seals(self):
+        rows=[trial(i)[0][:13] for i in range(1,9)]
+        rows=[(*r[:7],"pointer",*r[8:]) for r in rows]
+        class Result:
+            def __init__(self,values):self.values=values
+            def fetchall(self):return self.values
+            def fetchone(self):return self.values[0]
+        class Raw:
+            def execute(self,sql,args=()):
+                if not args:return Result([(len(rows),)])
+                if sql.startswith("SELECT wanted.pos"):raise AssertionError("archive hash query")
+                return Result([r for r in rows if r[0]>args[0]][:args[1]])
+        reader=SimpleNamespace(validator="current")
+        db=SimpleNamespace(raw=Raw(),schema="athena_native_"+"a"*32,cold_payloads=True)
+        store=self.cache.save
+        sizes=[]
+        def observe(kind,items):
+            sizes.append(len(items));store(kind,items)
+        with patch.object(q,"PARTITION",2),patch.object(q,"SEAL_BATCH",3), \
+             patch.object(cold,"_ref",return_value=("pointer",{"validator":"current"})) as ref, \
+             patch.object(self.cache,"save",side_effect=observe) as save:
+            self.assertEqual(q._scan(db,reader,self.cache,"ctx","inv","trials",None),(8,8))
+            self.assertEqual(sizes,[3,1])
+            self.assertEqual(ref.call_count,8)
+            self.assertEqual(q._scan(db,reader,self.cache,"ctx","inv","trials",None),(8,8))
+            self.assertEqual(ref.call_count,8)
+
+    def test_missing_duplicate_size_mismatch_hot_hash_rejected(self):
+        row,_=trial(1)
+        for data in ([],[(1,row[6]+1,row[13])],[(1,row[6],row[13])]*2,[(2,row[6],row[13])]):
+            db=SimpleNamespace(raw=SimpleNamespace(execute=lambda *args:iter(data)))
+            with self.assertRaises(ValueError):
+                q._attach_hashes(db,"trials",[row[:13]],dict(hash_seconds=0.,hash_batches=0,hash_bytes=0))
+
+    def test_legacy_hot_namespace_only_for_exact_reviewed_contract(self):
+        reader=SimpleNamespace(db=SimpleNamespace(authority_id="a",cold_payloads=True),
+                               validator="b",key=b"x"*32)
+        ctx=q.hot_context(reader,"epoch","new")
+        self.assertNotEqual(ctx,"new")
+        self.assertNotEqual(ctx,q.hot_context(reader,"other","new"))
+        with patch.object(q,"hot_query",lambda kind:"changed"):
+            self.assertEqual(q.hot_context(reader,"epoch","new"),"new")
+
 
 
 if __name__=="__main__":

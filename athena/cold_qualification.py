@@ -9,6 +9,7 @@ from contextlib import ExitStack
 from hashlib import sha256
 from pathlib import Path
 from multiprocessing import get_context
+import time
 
 from . import cold_storage as cold, doctor_verify as v, result_journal as journal
 
@@ -17,8 +18,7 @@ from . import cold_storage as cold, doctor_verify as v, result_journal as journa
 PARTITION = 512
 MAX_WORKERS = 4
 PARALLEL_BYTES = 8 << 20
-COLUMNS = ("pos,identity,a,b,c,stamp,raw_size,cold_pointer,ref_metadata,ref_pointer,"
-           "ref_bytes,ref_mac,stored_size,hot_hash")
+SEAL_BATCH = 16
 
 
 def _fingerprint(*parts):
@@ -33,16 +33,80 @@ def context(reader,epoch):
                         reader.validator,bool(reader.db.cold_payloads),sha256(reader.key).hexdigest(),code)
 
 
-def queries(db,kind):
-    source=cold._queries(db,kind,qualification=True)
-    leaf=f"""SELECT q.*,pg_catalog.encode(pg_catalog.sha256(
-        pg_catalog.convert_to(row_to_json(q)::text,'UTF8')),'hex') AS leaf
-        FROM ({source}) AS q({COLUMNS})"""
-    unique="count(*)" if kind=="trials" else "count(*) FILTER (WHERE c IS NULL)"
-    summary=f"""SELECT count(*),max(pos),{unique},pg_catalog.encode(pg_catalog.sha256(
-        pg_catalog.convert_to(string_agg(leaf,'' ORDER BY pos),'UTF8')),'hex')
-        FROM ({leaf}) leaves"""
-    return leaf+" ORDER BY pos",summary
+def query(db,kind):
+    # Exactly one indexed metadata census per page, including on a cache miss.
+    # No SQL JSON serialization, window aggregation or hot-table rejoin.
+    return cold._queries(db,kind,qualification=True)
+
+
+def hot_query(kind):
+    table,_,column=cold.SPECS[kind]
+    # Parameterized unique rowid probes, restricted to actual hot identities.
+    # OFFSET 0 prevents a whole corpus hash/merge scan for a small batch.
+    return f"""SELECT wanted.pos,h.bytes,h.fingerprint FROM
+        unnest(%s::bigint[]) AS wanted(pos) JOIN LATERAL (
+          SELECT octet_length({column}) AS bytes,
+            pg_catalog.encode(pg_catalog.sha256(pg_catalog.convert_to({column},'UTF8')),'hex') AS fingerprint
+          FROM {table} WHERE rowid=wanted.pos OFFSET 0
+        ) h ON true ORDER BY wanted.pos"""
+
+
+def _windows(rows,kind):
+    """Split one metadata fetch by bytes without refetching overlapping rows."""
+    window=[]; volume=0
+    maximum=cold.MAX_BYTES if kind=="trials" else journal.MAX_RECORD
+    for row in rows:
+        size=0
+        if row[7] is None and row[9] is None:
+            size=row[6]
+            if type(size) is not int or not 0<size<=maximum:
+                raise ValueError("Invalid hot evidence length")
+        if window and volume+size>cold.CHUNK_BYTES:
+            yield window
+            window=[]; volume=0
+        window.append(row); volume+=size
+    if window:
+        yield window
+
+
+def _attach_hashes(db,kind,rows,metrics):
+    """Hash only truly hot rows in byte-bounded batches in the same snapshot."""
+    hashes={}
+    pending=[]; volume=0
+    maximum=cold.MAX_BYTES if kind=="trials" else journal.MAX_RECORD
+    def flush():
+        if not pending:
+            return
+        expected={row[0]:row[6] for row in pending}
+        started=time.monotonic()
+        for pos,size,fingerprint in db.raw.execute(hot_query(kind),(list(expected),)):
+            if (pos not in expected or size!=expected.pop(pos)
+                    or not isinstance(fingerprint,str) or not cold.HEX.fullmatch(fingerprint)):
+                raise ValueError("Hot evidence fingerprint inventory differs")
+            hashes[pos]=fingerprint
+        metrics["hash_seconds"]+=time.monotonic()-started
+        metrics["hash_batches"]+=1
+        metrics["hash_bytes"]+=sum(row[6] for row in pending)
+        if expected:
+            raise ValueError("Missing hot evidence fingerprint")
+    for row in rows:
+        if row[7] is not None or row[9] is not None:
+            continue
+        size=row[6]
+        if type(size) is not int or not 0<size<=maximum:
+            raise ValueError("Invalid hot evidence length")
+        if pending and volume+size>cold.CHUNK_BYTES:
+            flush()
+            pending=[]; volume=0
+        pending.append(row); volume+=size
+    flush()
+    return [(*row,hashes.get(row[0])) for row in rows]
+
+
+def root(rows):
+    # Canonical JSON framing is unambiguous and includes every metadata field
+    # and the actual current hot byte hash. Ordered rows bind positions.
+    return sha256(v.packed(rows)).hexdigest()
 
 
 def partition_fingerprint(ctx,inventory,count,last,unique,root):
@@ -138,61 +202,112 @@ def _page(db,reader,cache,ctx,kind,rows,progress,pool):
     return unique,sealable
 
 
-def _scan(db,reader,cache,ctx,inventory,kind,pool):
+def _scan(db,reader,cache,ctx,inventory,kind,pool,hot_ctx=None):
     table=cold.SPECS[kind][0]
     total=db.raw.execute("SELECT count(*) FROM "+table+
         (" WHERE state='done'" if kind=="trials" else "")).fetchone()[0]
     progress=v.Progress("Parquet qualification "+kind,total)
-    leaf,summary=queries(db,kind)
+    sql=query(db,kind)
     proof_kind="parquet-partition-"+kind
     last=unique=0
     reused_partitions=verified_partitions=0
-    while True:
-        start=last
-        # Existing key is only a planning hint. New partitions avoid a
-        # redundant hash scan; a matching authenticated seal is still needed.
-        warm=cache.has(proof_kind,str(start))
-        if warm:
-            n,end,distinct,root=db.raw.execute(summary,(start,PARTITION)).fetchone()
-            if not n:
+    seals=[]
+    metrics=dict(metadata_seconds=0.,hash_seconds=0.,root_seconds=0.,
+                 validation_seconds=0.,checkpoint_seconds=0.,metadata_pages=0,
+                 hash_batches=0,hash_bytes=0,checkpoint_batches=0)
+    def save():
+        if seals:
+            started=time.monotonic()
+            cache.save(proof_kind,seals)
+            metrics["checkpoint_seconds"]+=time.monotonic()-started
+            metrics["checkpoint_batches"]+=1
+            seals.clear()
+    try:
+        while True:
+            start=last
+            started=time.monotonic()
+            rows=db.raw.execute(sql,(start,PARTITION)).fetchall()
+            metrics["metadata_seconds"]+=time.monotonic()-started
+            if not rows:
                 break
-            if (type(n) is not int or not 0<n<=PARTITION or end<=start
-                    or not 0<=distinct<=n or not isinstance(root,str) or not cold.HEX.fullmatch(root)):
-                raise ValueError("Invalid Parquet partition summary")
-            fp=partition_fingerprint(ctx,inventory,n,end,distinct,root)
-            if cache.hit(proof_kind,str(start),fp):
+            metrics["metadata_pages"]+=1
+            end=rows[-1][0]
+            positions=[row[0] for row in rows]
+            if len(rows)>PARTITION or positions!=sorted(set(positions)) or positions[0]<=start:
+                raise ValueError("Invalid ordered Parquet partition inventory")
+            for window in _windows(rows,kind):
+                start=last
+                end=window[-1][0]
+                rows_with_hash=_attach_hashes(db,kind,window,metrics)
+                started=time.monotonic()
+                distinct=sum(kind=="trials" or row[4] is None for row in rows_with_hash)
+                fp=partition_fingerprint(ctx,inventory,len(rows_with_hash),end,distinct,root(rows_with_hash))
+                metrics["root_seconds"]+=time.monotonic()-started
+                started=time.monotonic()
+                if cache.hit(proof_kind,str(start),fp):
+                    progress.advance(count=len(rows_with_hash),reused=len(rows_with_hash))
+                    reused_partitions+=1
+                else:
+                    actual,sealable=_page(db,reader,cache,hot_ctx or ctx,kind,rows_with_hash,progress,pool)
+                    if actual!=distinct:
+                        raise ValueError("Parquet partition counts differ")
+                    if sealable:
+                        seals.append((str(start),fp))
+                    verified_partitions+=1
+                metrics["validation_seconds"]+=time.monotonic()-started
+                if len(seals)>=SEAL_BATCH:
+                    save()
                 unique+=distinct
                 last=end
-                progress.advance(count=n,reused=n)
-                reused_partitions+=1
-                continue
-        rows=db.raw.execute(leaf,(start,PARTITION)).fetchall()
-        if not rows:
-            if warm:
-                raise ValueError("Parquet partition disappeared within snapshot")
-            break
-        end=rows[-1][0]
-        positions=[row[0] for row in rows]
-        if len(rows)>PARTITION or positions!=sorted(set(positions)) or positions[0]<=start:
-            raise ValueError("Invalid ordered Parquet partition inventory")
-        if not all(isinstance(row[-1],str) and cold.HEX.fullmatch(row[-1]) for row in rows):
-            raise ValueError("Invalid Parquet partition digest")
-        digest=sha256("".join(row[-1] for row in rows).encode("ascii")).hexdigest()
-        distinct,sealable=_page(db,reader,cache,ctx,kind,rows,progress,pool)
-        actual=partition_fingerprint(ctx,inventory,len(rows),end,distinct,digest)
-        if warm and actual!=fp:
-            raise ValueError("Parquet partition changed within verification snapshot")
-        if sealable:
-            cache.save(proof_kind,[(str(start),actual)])
-        unique+=distinct
-        last=end
-        verified_partitions+=1
-    progress.emit()
-    v.report(f"Parquet {kind}: {reused_partitions:,} authenticated partitions reused; "
-             f"{verified_partitions:,} partitions reconciled")
-    if progress.count!=total:
-        raise ValueError("Cold evidence inventory changed")
-    return unique,progress.reused
+        if progress.count!=total:
+            raise ValueError("Cold evidence inventory changed")
+        save()
+        progress.emit()
+        v.report(f"Parquet {kind}: {reused_partitions:,} authenticated partitions reused; "
+                 f"{verified_partitions:,} partitions reconciled")
+        return unique,progress.reused
+    finally:
+        # No extra authority queries or payloads in telemetry. Pending seals
+        # are deliberately discarded on failure; hot batch proofs are durable.
+        v.report("Parquet "+kind+" profile: "+", ".join(
+            f"{name}={value:.3f}" if isinstance(value,float) else f"{name}={value}"
+            for name,value in metrics.items()))
+
+
+def hot_context(reader,epoch,current):
+    """Reuse PR97 hot proofs only for these exact equivalent reviewed paths.
+
+    The old partition roots are deliberately never reused. Current bytes,
+    validator, authority, mutation epoch, archive mode and key still bind
+    every hot proof; any future implementation change falls back to a new
+    namespace. No cache record is imported without the existing HMAC check.
+    """
+    import inspect
+    expected = {
+        "_fingerprint":"bce3c9aec6daa25b6737ab8094f400f5d9d48fe59b0c4e5355f09c6aa987adb8",
+        "query":"cfa6700a1ae7599b44b2e3a282ed6cbd25a68d5e1e86f9efd64608d0af8d548b",
+        "hot_query":"3fd083354d352005f323d518cf29a867bbbae539db1e40aa57cef81a1d207883",
+        "_windows":"1b4b38d955164dc049b87fa85db47657eed355b18db864e3175e8f57d5ca6819",
+        "_attach_hashes":"099803e3c59560734c1d898145c378145919d30d7c7d33db450526e3e94feb51",
+        "hot_fingerprint":"cdbdd7c1d6a9a21569695c0a9bf4cdd86327599f228513a0ef58cb7a18da7360",
+        "_validate":"9085f4996e56bf860b2a510e2244784024f19cb6034409f970ea7ea78ccd0f62",
+        "_verify_hot":"768432282b78a93bec27c61d3320493ffc996287bae013fdfffcd6f1fa906395",
+        "_page":"3a8411916feb61a30ced9b3d9d058e8d184702bd56f35fa9bc01f5e118910efc",
+        "_scan":"7faa74cdf826b6e9e43c8dc370f4f34461ad096648e180bedf460c3e538256a5",
+    }
+    if (sha256(Path(cold.__file__).read_bytes()).hexdigest()!=
+            "cd8ced901fd4920c96339c0f0fb38e8f87e682beccaa9b4790bee32695dd6d80"):
+        return current
+    try:
+        if any(sha256(inspect.getsource(globals()[name]).encode()).hexdigest()!=digest
+               for name,digest in expected.items()):
+            return current
+    except (OSError,TypeError,KeyError):
+        return current
+    return _fingerprint("parquet-qualification-v1",reader.db.authority_id,epoch,
+                        reader.validator,bool(reader.db.cold_payloads),sha256(reader.key).hexdigest(),[
+                            "01049083bb988a5d85589eb894ab875d0603311c1cdb7cb9f2a3fe7c4023eb01",
+                            "6bff8b7c6c9ad06922a728dbd1137d2d8b6b0d8b7ca02ebf6a82380d5fce7786"])
 
 
 def verify(db,reader,cache,epoch):
@@ -200,6 +315,7 @@ def verify(db,reader,cache,epoch):
     if not (getattr(db,"read_only",False) and getattr(db,"_snapshot",False)):
         raise ValueError("Partition qualification requires read-only snapshot")
     ctx=context(reader,epoch)
+    hot_ctx=hot_context(reader,epoch,ctx)
     # Include membership and contents of the current segment registry. A
     # registry addition conservatively invalidates earlier partition seals;
     # row-level proofs and existing archive references can still be reused.
@@ -217,7 +333,7 @@ def verify(db,reader,cache,epoch):
             except (OSError,NotImplementedError):
                 v.report("Parallel evidence workers unavailable; using serial verification")
         for kind in cold.SPECS:
-            count,hits=_scan(db,reader,cache,ctx,inventory,kind,pool)
+            count,hits=_scan(db,reader,cache,ctx,inventory,kind,pool,hot_ctx)
             counts.append(count)
             reused+=hits
     return *counts,reused

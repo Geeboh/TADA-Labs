@@ -1,6 +1,14 @@
 import unittest
 from athena import update_display as ui
 class Forecast(unittest.TestCase):
+    def test_initial_single_record_not_extrapolated(self):
+        a=ui.Action("Parquet qualification trials",0)
+        prior=dict(total=134458,reuse_rows=100000,reuse_seconds=10,new_rows=100,new_seconds=5,new_mib=1)
+        a.sample(1,134458,2,reused=1)
+        self.assertEqual(a.eta(2,prior),(None,"collecting rate sample"))
+        a.sample(512,134458,5,reused=512,recent=170)
+        self.assertIsNotNone(a.eta(5,prior)[0])
+
     def test_mixed_batch(self):
         a=ui.Action("Trial evidence",0)
         a.sample(100,200,10,reused=50,mib=10)
