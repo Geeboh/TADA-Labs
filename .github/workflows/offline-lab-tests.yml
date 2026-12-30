@@ -63,6 +63,27 @@ jobs:
         shell: bash -el {0}
         run: python -B -S -m unittest discover -s tests -v
 
+      - name: Qualify full installer scheduler and real filesystem ACL coverage
+        shell: bash -el {0}
+        env:
+          ATHENA_REQUIRE_POSIX_ACL: '1'
+        run: |
+          export ATHENA_QUALIFICATION_REPORT="$RUNNER_TEMP/athena-qualification.json"
+          python -B -S -m athena.qualification
+          python - <<'PYTHON'
+          import json, os
+          data = json.load(open(os.environ["ATHENA_QUALIFICATION_REPORT"]))
+          assert data["passed"] and not data["missing"]
+          assert len(data["tests"]) == data["expected"]
+          assert len({row["id"] for row in data["tests"]}) == data["expected"]
+          acl = next(row for row in data["tests"] if row["id"] ==
+              "test_managed_storage.EnvironmentLifecycle.test_inherited_acl_cannot_make_managed_generation_group_writable")
+          assert acl["outcome"] == "passed", acl
+          phases = acl["phases"]
+          assert phases["fsync_calls"] > 0 and 0 <= phases["fsync"] <= phases["fresh_environment"], phases
+          print("Real ACL timing:", phases)
+          PYTHON
+
       - name: Run LAB-001 unit tests
         shell: bash -el {0}
         run: (cd projects/LAB-001 && python -B -m unittest discover -v)

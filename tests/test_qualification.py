@@ -164,6 +164,17 @@ class Example(unittest.TestCase):
                 groups,_ = qualification.group_cases(group)
                 self.assertEqual(list(groups.values()),[list(group)])
 
+    def test_real_managed_storage_cases_split_and_acl_is_prioritised(self):
+        import test_managed_storage
+        cases=list(qualification.cases(unittest.defaultTestLoader.loadTestsFromModule(test_managed_storage)))
+        groups,count=qualification.group_cases(cases)
+        self.assertEqual(count,1)
+        self.assertEqual(set(groups),{case.id() for case in cases})
+        self.assertTrue(all(len(group)==1 for group in groups.values()))
+        # A fast result on a prior filesystem must not demote the host ACL check.
+        prior={case.id():.001 for case in cases}
+        self.assertEqual(qualification.schedule(groups,prior)[-1],qualification._ACL_CASE)
+
     def test_prior_wall_timings_drive_longest_first_and_no_tests_are_cached(self):
         module = """import unittest
 from pathlib import Path

@@ -65,6 +65,31 @@ class Forecast(unittest.TestCase):
         self.assertFalse(m.complete)
         m.event(dict(event='completed'))
         self.assertEqual(m.estimates(clock[0])[:2],(1.,0))
+    def test_sparse_page_estimate_is_frozen_and_explicitly_stale(self):
+        clock=[0.]
+        m=ui.Model(lambda:clock[0])
+        m.event(dict(event="stage",index=1,total=2,label="Evidence"))
+        m.event(dict(event="config",state="/tmp",key="fixture",history=None,fallback=[300,20]))
+        clock[0]=20
+        m.feed("ATHENA · Doctor · Parquet qualification trials 8,193/135,178 · 8,193 unchanged proofs · 0.0 MiB streamed · 299/s recent")
+        live=m.lines(140,24,"private",0)
+        self.assertNotIn("stale",live[2])
+        clock[0]=46
+        m.feed("ATHENA · Waiting for evidence progress · 26s since last reported progress · ETA unknown")
+        stalled=m.lines(140,24,"private",0)
+        self.assertIn(" (stale)",stalled[2])
+        self.assertEqual(stalled[2].removesuffix(" (stale)"),live[2])
+        self.assertIn("26s since last confirmed count"," ".join(stalled))
+        self.assertNotIn("ETA unknown"," ".join(stalled))
+        self.assertIsNone(m.estimates(clock[0])[2]) # live forecast remains unknown
+        clock[0]=48
+        m.feed("ATHENA · Doctor · Parquet qualification trials 16,385/135,178 · 16,385 unchanged proofs · 0.0 MiB streamed · 299/s recent")
+        recovered=m.lines(140,24,"private",0)
+        self.assertNotIn("stale",recovered[2])
+        self.assertNotIn("Waiting for evidence progress"," ".join(recovered))
+        m.event(dict(event="stage",index=2,total=2,label="Activation"))
+        self.assertNotIn("stale"," ".join(m.lines(140,24,"private",0)))
+
     def test_history_shape_and_invalid_record(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:

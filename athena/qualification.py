@@ -25,6 +25,24 @@ else:
 # fixtures and mocked Git operations. A new case or shared fixture disables
 # splitting for its whole module until independently reviewed.
 _SPLIT = {
+    "test_managed_storage.EnvironmentLifecycle": {
+        "test_owned_venv_idempotent_and_installer_selects_it",
+        "test_inherited_acl_cannot_make_managed_generation_group_writable",
+        "test_legacy_group_writable_environment_is_retained_but_never_selected",
+        "test_copied_template_group_write_removed_only_before_publication",
+        "test_fresh_generation_never_chmods_external_or_hardlinked_artifact",
+        "test_new_generation_permission_drift_fails_before_execution",
+        "test_external_link_and_acl_removal_failure_fail_closed",
+        "test_failed_new_generation_never_published",
+        "test_backup_exact_and_private_and_tamper_detected",
+        "test_pending_source_never_provisions_or_cuts_over",
+        "test_provisioning_receipt_private_and_reused",
+        "test_cli_setup_drains_and_verifies_before_launch_and_redacts_dsn",
+        "test_service_checks_do_not_modify_responsive_or_unsupported_cluster",
+    },
+    "test_managed_storage.ManagedPostgres": {
+        "test_managed_environment_provision_and_migrate",
+    },
     "test_relationship_lab.RelationshipTests": {
         "test_fixture_cache_retains_exact_synthetic_evidence_and_engine_identity",
         "test_search_and_full_retroactive_pass_per_admission_resume_and_late_completion",
@@ -58,6 +76,11 @@ _COST = {
     "test_cannot_qualify_on_replayed_or_changing_evidence": 12,
     "test_no_evidence_or_progress_committed_on_interrupted_scan": 10,
 }
+# Real-filesystem ACL qualification deliberately bypasses RAM scratch. A
+# fast cached observation is not a bound on the next host's sync latency.
+_ACL_CASE = ("test_managed_storage.EnvironmentLifecycle."
+             "test_inherited_acl_cannot_make_managed_generation_group_writable")
+_ACL_COST_FLOOR = 80
 _MEMORY_PER_WORKER = 192 << 20
 _ENV = ("ATHENA_QUALIFICATION_REPORT", "ATHENA_QUALIFICATION_HISTORY",
         "ATHENA_QUALIFICATION_WORKERS", "ATHENA_QUALIFICATION_TMPFS")
@@ -183,6 +206,8 @@ def history():
 
 def schedule(groups, observations):
     def cost(case):
+        if case.id() == _ACL_CASE:
+            return max(_ACL_COST_FLOOR,observations.get(case.id(),0))
         if case.id() in observations:
             return max(.001,observations[case.id()])
         return _COST.get(case.id().rsplit(".",1)[-1],.5)
@@ -282,6 +307,13 @@ def run_module(group, scratch):
             row = dict(id=test.id(),wall=max(0,end[0]-start[0]),cpu=max(0,end[1]-start[1]),
                        read_bytes=delta("read_bytes"),write_bytes=delta("write_bytes"),
                        read_chars=delta("rchar"),write_chars=delta("wchar"),outcome=outcome)
+            # A fixed set of optional phase observations from the real ACL
+            # fixture, not input to qualification or the watchdog.
+            if test.id() == _ACL_CASE:
+                phases = getattr(test,"qualification_phases",{})
+                row["phases"] = {k:v for k,v in phases.items()
+                                 if k in ("acl_probe","fresh_environment","reuse_environment","fsync","fsync_calls")
+                                 and type(v) in (int,float) and math.isfinite(v) and v>=0}
             if skip_category is not None:
                 row["skip_category"]=skip_category
             with (scratch/"metrics").open("a") as stream:
@@ -424,6 +456,12 @@ def qualify(*, suite_timeout=600):
                         del active[name]
                         rows=_read_metrics(scratch)
                         metrics.extend(rows)
+                        for row in rows:
+                            if row.get("id")==_ACL_CASE and row.get("phases"):
+                                phases=row["phases"]
+                                detail=" · ".join(f"{key}={value:.3f}s" if key!="fsync_calls" else
+                                                  f"{key}={value:.0f}" for key,value in phases.items())
+                                print(f"ATHENA · Real filesystem ACL qualification · {detail}",flush=True)
                         if process.exitcode or not (scratch/"result").exists():
                             view.finish()
                             # Preserve an actionable identity even if the
