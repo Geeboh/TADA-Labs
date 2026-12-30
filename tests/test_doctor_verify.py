@@ -1,6 +1,8 @@
 """Resumable, exact content proofs and progress-aware lifecycle qualification."""
 from contextlib import closing, redirect_stderr
 import io
+import fcntl
+import signal
 import json
 import os
 from pathlib import Path
@@ -34,6 +36,76 @@ class DoctorWatchdog(unittest.TestCase):
                 app["run_doctor"]([sys.executable,"-c","raise SystemExit(7)"],
                                    workspace.ROOT,stall_timeout=2)
 
+    def test_withdrawal_terminates_owned_child_and_helper(self):
+        app=runpy.run_path(str(workspace.ROOT/"athena-install"))
+        scope=app["run_doctor"].__globals__
+        with tempfile.TemporaryDirectory() as folder, redirect_stderr(io.StringIO()):
+            marker=Path(folder)/"pids"
+            child=("import os,sys,subprocess,time,signal,pathlib;"
+                   "helper=subprocess.Popen([sys.executable,'-c',"
+                   "'import signal,time;signal.signal(signal.SIGINT,signal.SIG_IGN);signal.signal(signal.SIGTERM,signal.SIG_IGN);time.sleep(60)']);"
+                   "pathlib.Path(sys.argv[1]).write_text(str(os.getpid())+' '+str(helper.pid));"
+                   "time.sleep(60)")
+            def cancelled():
+                return "fixture session withdrawn" if marker.exists() and len(marker.read_text().split())==2 else None
+            with patch.dict(scope,DOCTOR_CANCEL_POLL=.03):
+                with self.assertRaisesRegex(app["DoctorCancelled"],"fixture session withdrawn"):
+                    app["run_doctor"]([sys.executable,"-c",child,str(marker)],workspace.ROOT,
+                                      stall_timeout=10,cancel=cancelled)
+            self.assert_processes_gone(marker)
+
+    def assert_processes_gone(self,marker):
+        for pid in marker.read_text().split():
+            deadline=time.monotonic()+3
+            while time.monotonic()<deadline:
+                stat=Path("/proc")/pid/"stat"
+                try:
+                    state=stat.read_text().rsplit(")",1)[1].split()[0]
+                except FileNotFoundError:
+                    break
+                if state=="Z": break
+                time.sleep(.02)
+            else:
+                self.fail("Qualification process still running: "+pid)
+
+    def test_sigterm_supervisor_cleans_owned_doctor_group(self):
+        with tempfile.TemporaryDirectory() as folder:
+            marker=Path(folder)/"pids"
+            child=("import os,sys,pathlib,time;"
+                   "pathlib.Path(sys.argv[1]).write_text(str(os.getpid()));time.sleep(60)")
+            program=("import runpy,sys; app=runpy.run_path(sys.argv[1]);"
+                     "app['run_doctor']([sys.executable,'-c',sys.argv[2],sys.argv[3]],'.',stall_timeout=15)")
+            proc=subprocess.Popen([sys.executable,"-B","-c",program,str(workspace.ROOT/"athena-install"),
+                                   child,str(marker)],cwd=workspace.ROOT,stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL,start_new_session=True)
+            try:
+                deadline=time.monotonic()+5
+                while not marker.exists() or not marker.read_text().strip().isdigit():
+                    self.assertIsNone(proc.poll())
+                    self.assertLess(time.monotonic(),deadline)
+                    time.sleep(.02)
+                proc.send_signal(signal.SIGTERM)
+                self.assertNotEqual(proc.wait(timeout=8),0)
+                self.assert_processes_gone(marker)
+            finally:
+                if proc.poll() is None:
+                    proc.kill();proc.wait()
+
+    def test_candidate_qualification_lease_refuses_competing_automatic_scan(self):
+        app=runpy.run_path(str(workspace.ROOT/"athena-install"))
+        with tempfile.TemporaryDirectory() as folder:
+            base=Path(folder)
+            target=base/"target"/"athena-install"
+            target.parent.mkdir()
+            with (base/"candidate-qualification.lock").open("a") as owner:
+                fcntl.flock(owner,fcntl.LOCK_EX)
+                with self.assertRaisesRegex(app["DoctorCancelled"],"Another candidate"):
+                    app["candidate_doctor"](base,target,cancel=lambda:None)
+            # Same lease becomes available after the prior owner releases.
+            scope=app["candidate_doctor"].__globals__
+            with patch.dict(scope,{"_candidate_doctor":lambda *a,**kw:"qualified"}):
+                self.assertEqual(app["candidate_doctor"](base,target,cancel=lambda:None),"qualified")
+
     def test_portable_full_check_detects_changed_evidence(self):
         with tempfile.TemporaryDirectory() as folder, redirect_stderr(io.StringIO()):
             base=Path(folder)
@@ -64,6 +136,36 @@ class NativeDoctor(unittest.TestCase):
                     db.execute("DROP SCHEMA IF EXISTS "+postgres_ledger.quote(self.schema+suffix)+" CASCADE")
         self.addCleanup(cleanup)
         self.enterContext(redirect_stderr(io.StringIO()))
+
+    def test_cancel_active_read_only_postgres_query_releases_backend(self):
+        import psycopg
+        app=runpy.run_path(str(workspace.ROOT/"athena-install"))
+        scope=app["run_doctor"].__globals__
+        with tempfile.TemporaryDirectory() as folder, psycopg.connect(self.dsn,autocommit=True) as observer:
+            marker=Path(folder)/"backend"
+            script=("import os,sys,pathlib,psycopg;"
+                    "db=psycopg.connect(os.environ['ATHENA_TEST_POSTGRES_DSN'],autocommit=True);"
+                    "db.execute('BEGIN READ ONLY');"
+                    "pathlib.Path(sys.argv[1]).write_text(str(db.info.backend_pid));"
+                    "db.execute('SELECT pg_sleep(60)')")
+            def cancelled():
+                if not marker.exists() or not marker.read_text().isdigit():
+                    return None
+                row=observer.execute("SELECT state,wait_event FROM pg_stat_activity WHERE pid=%s",
+                                     (int(marker.read_text()),)).fetchone()
+                return "fixture query active" if row==("active","PgSleep") else None
+            with patch.dict(scope,DOCTOR_CANCEL_POLL=.05):
+                with self.assertRaisesRegex(app["DoctorCancelled"],"fixture query active"):
+                    app["run_doctor"]([sys.executable,"-B","-c",script,str(marker)],workspace.ROOT,
+                                      stall_timeout=12,cancel=cancelled)
+            pid=int(marker.read_text())
+            deadline=time.monotonic()+5
+            while time.monotonic()<deadline:
+                if observer.execute("SELECT 1 FROM pg_stat_activity WHERE pid=%s",(pid,)).fetchone() is None:
+                    break
+                time.sleep(.03)
+            else:
+                self.fail("Cancelled read-only backend did not exit")
 
     def receipt(self,i):
         body={"job":{"id":f"verifier-{i}","attempts":0},"engine":"fixture","runtime":"fixture",
