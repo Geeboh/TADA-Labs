@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Install from an existing Geeboh/TADA-Labs checkout. No checkout or system Python changes."""
 import argparse
+from contextlib import contextmanager
 import errno
 import fcntl
 import http.client
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -18,6 +20,7 @@ import secrets
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HERE = Path(__file__).resolve().parent
@@ -31,10 +34,123 @@ DRAIN_PROGRESS_SECONDS = 5
 FOREGROUND_DRAIN_TIMEOUT = 90
 MANAGED_DRAIN_TIMEOUT = 900
 INSTALLER_HANDOFF = 1
+UI_HEARTBEAT_SECONDS = 2.0
+UI_LIFECYCLE = "ATHENA_UI_LIFECYCLE"
+UI_TIMINGS = "ATHENA_UI_TIMINGS"
+UI_STAGE_STARTED = "ATHENA_UI_STAGE_STARTED"
+UI_METADATA = ("ATHENA_UI_STAGE","ATHENA_UI_RECEIPTS",UI_LIFECYCLE,UI_TIMINGS,UI_STAGE_STARTED)
+UI_TIMING_RECORD = "terminal-timing-v1.json"
+
+
+def timing_history(state, key, count):
+    """One bounded, optional observation, never a prerequisite for activation."""
+    try:
+        fd=os.open(state/UI_TIMING_RECORD,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,"rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                return None
+            raw=stream.read(4097)
+        if len(raw)>4096:
+            return None
+        value=json.loads(raw)
+        durations=value.get("seconds")
+        if (value.get("key")==key and isinstance(durations,list) and len(durations)==count
+                and all(type(item) in (int,float) and math.isfinite(item) and 0<=item<=86400
+                        for item in durations)):
+            return durations
+    except (OSError,ValueError,TypeError,AttributeError,OverflowError,RecursionError):
+        pass
+    return None
+
+
+def store_timing(state,key,durations):
+    try:
+        if all(math.isfinite(item) and 0<=item<=86400 for item in durations):
+            record(state,UI_TIMING_RECORD,json.dumps({"key":key,"seconds":durations}))
+    except (OSError,ValueError,TypeError,OverflowError):
+        # Timing history is reconstructible and may be lost. No authority,
+        # evidence, lifecycle marker or durability policy depends on it.
+        pass
+
+
+
+def ui_notice(message, *, heartbeat=False, new_line=False):
+    """Best effort, bounded notices on a pipe/TTY without changing its flags.
+
+    Opening the procfd creates our own open-file description; never set
+    O_NONBLOCK on the inherited stderr shared with other participants.
+    Drop an advisory pulse if a redirected file or terminal cannot accept it.
+    """
+    line=("\n" if new_line else "")+"ATHENA · "+message+"\n"
+    try:
+        try:
+            dest=sys.stderr.fileno()
+        except (AttributeError,OSError,ValueError):
+            # In-memory streams used by callers/tests; not a live kernel fd.
+            print(line,end="",file=sys.stderr,flush=True)
+            return True
+        initial=os.fstat(dest)
+        if stat.S_ISFIFO(initial.st_mode) or os.isatty(dest):
+            fd=os.open(f"/proc/self/fd/{dest}",os.O_WRONLY|os.O_NONBLOCK|os.O_CLOEXEC|os.O_NOCTTY)
+            try:
+                opened=os.fstat(fd)
+                if (initial.st_dev,initial.st_ino)!=(opened.st_dev,opened.st_ino):
+                    return
+                data=line.encode("utf8","replace")[:512]
+                return os.write(fd,data)==len(data)
+            finally:
+                os.close(fd)
+        elif not heartbeat:
+            # Ordinary stage announcements retain the redirected log contract.
+            print(line,end="",file=sys.stderr,flush=True)
+            return True
+    except (OSError,ValueError):
+        pass
+
+
+@contextmanager
+def ui_wait(label, *, announce=True):
+    """Pulse only around otherwise quiet waits, never render concurrent bars.
+
+    The owner still performs the original blocking operation and observes its
+    original result. No deadline or authority changes follow from the pulse.
+    """
+    if os.environ.get(UI_LIFECYCLE) != "1":
+        yield
+        return
+    started = time.monotonic()
+    if announce:
+        ui_notice(label)
+    stop = threading.Event()
+    def pulse():
+        while not stop.wait(UI_HEARTBEAT_SECONDS):
+            ui_notice(f"{label} · {time.monotonic()-started:.0f}s elapsed · ETA unknown",heartbeat=True)
+    thread = threading.Thread(target=pulse, daemon=True, name="athena-ui-wait")
+    try:
+        thread.start()
+    except RuntimeError:
+        yield
+        return
+    try:
+        yield
+    finally:
+        stop.set()
+        thread.join(timeout=.2)
+
+
+def installation_lock(lock):
+    """Same flock authority/ordering; expose contention before blocking."""
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        with ui_wait("Waiting for installation ownership (another lifecycle operation holds the lock)"):
+            fcntl.flock(lock, fcntl.LOCK_EX)
+
 
 
 def output(root, *args):
-    return subprocess.check_output(args, cwd=root, text=True, env=ENV).strip()
+    with ui_wait("Checking " + ("Git checkout" if args[0]=="git" else "GitGuard configuration"), announce=False):
+        return subprocess.check_output(args, cwd=root, text=True, env=ENV).strip()
 
 
 def git(root, *args):
@@ -77,15 +193,17 @@ def runtime_python(state,version,*,storage=None):
     environment=runpy.run_path(str(module))
     if storage is None:
         storage=(state/"ledger-backend.json").exists() or (state/"ledger-backend.json").is_symlink()
-    return str(environment["ensure"](state,storage)/"bin/python")
+    with ui_wait("Checking managed Python environment"):
+        return str(environment["ensure"](state,storage)/"bin/python")
 
 
 def qualify_stage(root, versions, stage, checks):
     interpreter=runtime_python(versions.parent,stage,storage=False)
     environment = dict(ENV, TMPDIR=str(stage))
-    environment.pop("ATHENA_UI_STAGE",None)
-    if "ATHENA_UI_STAGE" in os.environ:
-        environment["ATHENA_UI_STAGE"]=os.environ["ATHENA_UI_STAGE"]
+    for key in UI_METADATA:
+        environment.pop(key,None)
+        if key in os.environ:
+            environment[key]=os.environ[key]
     for key in ("ATHENA_QUALIFICATION_REPORT", "ATHENA_QUALIFICATION_HISTORY"):
         environment.pop(key, None)
     # Only the canonical installation may append operational history.
@@ -155,36 +273,39 @@ def materialize(root, versions, ref):
                 raise ValueError("Unexpected runtime entry")
             entries.append((meta.split()[2].encode(), name))
         # One Git process instead of one subprocess and pack lookup per file.
-        batch = subprocess.run(["git","cat-file","--batch"],cwd=root,env=ENV,check=True,
-                               input=b"".join(oid+b"\n" for oid,_ in entries),stdout=subprocess.PIPE).stdout
-        pos = 0
-        for oid, name in entries:
-            end = batch.index(b"\n",pos)
-            identity, kind, size = batch[pos:end].split()
-            pos = end+1+int(size)
-            if identity != oid or kind != b"blob" or batch[pos:pos+1]!=b"\n":
-                raise ValueError("Unexpected Git batch result")
-            target = stage / name
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(batch[end+1:pos])
-            pos += 1
-        if pos != len(batch):
-            raise ValueError("Incomplete Git batch")
-        (stage / "athena-install").chmod(0o700)
-        if not (stage / "tests/test_director.py").is_file():
-            raise ValueError("Missing director tests")
+        with ui_wait("Reading candidate Git objects"):
+            batch = subprocess.run(["git","cat-file","--batch"],cwd=root,env=ENV,check=True,
+                                   input=b"".join(oid+b"\n" for oid,_ in entries),stdout=subprocess.PIPE).stdout
+        with ui_wait("Materialising candidate source"):
+            pos = 0
+            for oid, name in entries:
+                end = batch.index(b"\n",pos)
+                identity, kind, size = batch[pos:end].split()
+                pos = end+1+int(size)
+                if identity != oid or kind != b"blob" or batch[pos:pos+1]!=b"\n":
+                    raise ValueError("Unexpected Git batch result")
+                target = stage / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(batch[end+1:pos])
+                pos += 1
+            if pos != len(batch):
+                raise ValueError("Incomplete Git batch")
+            (stage / "athena-install").chmod(0o700)
+            if not (stage / "tests/test_director.py").is_file():
+                raise ValueError("Missing director tests")
         checks = (["athena.qualification"] if (stage/"athena/qualification.py").is_file()
                   else ["unittest", "discover", "-s", "tests", "-v"])
         qualify_stage(root, versions, stage, checks)
-        if path.is_symlink():
-            raise ValueError("Linked runtime")
-        if path.exists():
-            def contents(parent):
-                return {p.relative_to(parent): p.read_bytes() for p in parent.rglob("*") if p.is_file()}
-            if contents(path) != contents(stage):
-                raise ValueError("Existing runtime differs from Git")
-        else:
-            stage.rename(path)
+        with ui_wait("Comparing and publishing immutable candidate"):
+            if path.is_symlink():
+                raise ValueError("Linked runtime")
+            if path.exists():
+                def contents(parent):
+                    return {p.relative_to(parent): p.read_bytes() for p in parent.rglob("*") if p.is_file()}
+                if contents(path) != contents(stage):
+                    raise ValueError("Existing runtime differs from Git")
+            else:
+                stage.rename(path)
     return path / "athena-install"
 
 
@@ -207,8 +328,9 @@ def stage_candidate(root, versions, ref, *, explicit_legacy=False):
     if not match:
         raise ValueError("Unexpected candidate installer entry")
     oid = match[1].encode("ascii")
-    batch = subprocess.run(["git","cat-file","--batch"],cwd=root,env=ENV,check=True,
-                           input=oid+b"\n",stdout=subprocess.PIPE).stdout
+    with ui_wait("Reading guarded candidate installer"):
+        batch = subprocess.run(["git","cat-file","--batch"],cwd=root,env=ENV,check=True,
+                               input=oid+b"\n",stdout=subprocess.PIPE).stdout
     header, sep, payload = batch.partition(b"\n")
     if (not sep or not payload.endswith(b"\n") or
             header != oid+b" blob "+str(len(payload)-1).encode("ascii")):
@@ -291,7 +413,8 @@ def run_doctor(command, root, *, stall_timeout=None, progress_protocol=False):
     successful qualification. Legacy candidates retain the fixed deadline.
     """
     if not progress_protocol and not (Path(root)/"athena"/"doctor_verify.py").is_file():
-        subprocess.run(command,cwd=root,check=True,timeout=600)
+        with ui_wait("Legacy evidence qualification"):
+            subprocess.run(command,cwd=root,check=True,timeout=600)
         return
     timeout=DOCTOR_STALL_TIMEOUT if stall_timeout is None else stall_timeout
     view=terminal_view(root)
@@ -310,11 +433,22 @@ def run_doctor(command, root, *, stall_timeout=None, progress_protocol=False):
                 if capture_stdout:
                     selector.register(child.stdout, selectors.EVENT_READ)
                 last=time.monotonic()
+                next_ui=last+UI_HEARTBEAT_SECONDS
                 pending=b""
                 stage="starting"
                 while selector.get_map() or child.poll() is None:
                     if time.monotonic()-last>timeout:
                         raise RuntimeError(f"Evidence verification made no progress for {timeout:g}s ({stage})")
+                    now=time.monotonic()
+                    if os.environ.get(UI_LIFECYCLE)=="1" and now>=next_ui:
+                        # A display pulse is NOT a Doctor progress event.
+                        live_rows=bool(view and view.rows)
+                        if ui_notice(f"Waiting for evidence progress · {now-last:.0f}s since last reported progress · ETA unknown",
+                                     heartbeat=True,new_line=live_rows) and live_rows:
+                            # The nonblocking notice retired the old frame.
+                            # Never clear lines belonging to this notice.
+                            view.rows=0
+                        next_ui=now+UI_HEARTBEAT_SECONDS
                     for key,_ in selector.select(timeout=.2):
                         chunk=os.read(key.fileobj.fileno(),8192)
                         if not chunk:
@@ -342,6 +476,7 @@ def run_doctor(command, root, *, stall_timeout=None, progress_protocol=False):
                             if line.startswith(DOCTOR_PREFIX):
                                 stage=line[len(DOCTOR_PREFIX):].decode("utf8","replace")[:200]
                                 last=time.monotonic()
+                                next_ui=last+UI_HEARTBEAT_SECONDS
                         if len(pending)>65536:
                             # Unexpected long error lines cannot accumulate
                             # unbounded memory or reset the progress watchdog.
@@ -637,14 +772,20 @@ def launch(version, state, address, *, supervised=False):
         child = subprocess.Popen(command,
                                  cwd=version, start_new_session=True, stdin=subprocess.DEVNULL,
                                  stdout=out, stderr=out,
-                                 env={k:v for k,v in os.environ.items() if k!="ATHENA_POSTGRES_DSN"})
+                                 env={k:v for k,v in os.environ.items() if k not in ("ATHENA_POSTGRES_DSN",*UI_METADATA)})
     try:
-        deadline = time.monotonic() + (SUPERVISED_STARTUP_TIMEOUT if supervised else STARTUP_TIMEOUT)
+        startup_started=time.monotonic()
+        next_ui=startup_started
+        deadline = startup_started + (SUPERVISED_STARTUP_TIMEOUT if supervised else STARTUP_TIMEOUT)
         with log.open("rb") as stream:
             stream.seek(offset)
             ready = False
             expected = f"http://{address}:{DASHBOARD_PORT}/"
             while time.monotonic() < deadline:
+                now=time.monotonic()
+                if os.environ.get(UI_LIFECYCLE)=="1" and now>=next_ui:
+                    ui_notice(f"Dashboard readiness · {now-startup_started:.0f}s elapsed · ETA unknown",heartbeat=True)
+                    next_ui=now+UI_HEARTBEAT_SECONDS
                 if child.poll() is not None:
                     raise RuntimeError(f"Dashboard startup failed. See {log}")
                 if not ready:
@@ -793,6 +934,8 @@ def activate(link, previous, current, target, state, options, mode, address,
             attempted_start = True
             launch(target.parent, state, address)
     except (Exception, KeyboardInterrupt) as error:
+        if os.environ.get(UI_LIFECYCLE)=="1":
+            ui_notice("Activation did not complete · recovering previous selection")
         # The previous-release pointer is not modified until startup succeeds.
         # Restore ownership even if restarting the old process subsequently fails.
         try:
@@ -885,8 +1028,46 @@ def _main(args):
         options.auto_update = False
     if options.network and cmd != "launch" and not options.start:
         parser.error("--lan and --local require --start when installing or updating")
+    starting = cmd == "launch" or getattr(options, "start", False)
+    display=terminal_view()
+    stages=(4+int(options.archive or options.parquet)+int(starting)
+            if cmd in ("install","update","rollback") else 3 if starting else 1)
+    index=0
+    # Timings are advisory and comparable only for the same lifecycle shape.
+    # Record under the existing installation owner, never under a new lock.
+    timing_key=f"{cmd}:{int(starting)}:{int(options.archive)}:{int(options.parquet)}"
+    stage_started=time.monotonic()
+    stage_durations=[]
+    def next_stage(label):
+        nonlocal index,stage_started
+        now=time.monotonic()
+        if index:
+            stage_durations.append(round(now-stage_started,3))
+        stage_started=now
+        os.environ[UI_STAGE_STARTED]=str(now)
+        index+=1
+        # Always propagate the plan; a child may be a TUI even if the current
+        # writer is plain. No stage metadata is consulted for authority.
+        os.environ["ATHENA_UI_STAGE"]=f"{index}/{stages}"
+        if display and display.enabled:
+            display.update(label,0,None)
+            display.finish()
+        else:
+            ui_notice(f"{label} · stage {index}/{stages} · ETA unknown")
+    def completed():
+        # Called after installation ownership has actually been released.
+        os.environ["ATHENA_UI_STAGE"]=f"{stages}/{stages}"
+        if display and display.enabled:
+            display.update("Completed",1,1,finished=True)
+        else:
+            ui_notice("Lifecycle completed · 100% · ETA 0s")
+    next_stage("Preflight and installation ownership")
     with (state / "installation.lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        installation_lock(lock)
+        if cmd in ("install","update","rollback","launch"):
+            estimate=timing_history(state,timing_key,stages)
+            if estimate is not None:
+                os.environ[UI_TIMINGS]=json.dumps(estimate)
         marker = state / "shutdown"
         if cmd == "shutdown":
             drain(state, None, stop=True)
@@ -916,24 +1097,8 @@ def _main(args):
         if preference.is_symlink():
             raise ValueError("Linked dashboard preference")
         mode = options.network or (preference.read_text().strip() if preference.is_file() else "local")
-        starting = cmd == "launch" or getattr(options, "start", False)
         target = current
         candidate_app = None
-        display=terminal_view()
-        stages=(3+int(options.archive or options.parquet)+int(starting)
-                if cmd in ("install","update","rollback") else 2 if starting else 1)
-        index=0
-        def next_stage(label):
-            nonlocal index
-            index+=1
-            if display and display.enabled:
-                os.environ["ATHENA_UI_STAGE"]=f"{index}/{stages}"
-                display.update(label,0,None)
-                display.finish()
-        def completed():
-            if display and display.enabled:
-                os.environ["ATHENA_UI_STAGE"]=f"{stages}/{stages}"
-                display.update("Completed",1,1,finished=True)
         if cmd in ("install", "update", "rollback"):
             next_stage("Fetch and release qualification")
             check(root)
@@ -946,15 +1111,17 @@ def _main(args):
                 if options.revision and not re.fullmatch("[0-9a-f]{40}", ref):
                     raise ValueError("Expected a full commit SHA")
                 print("ATHENA · Fetching guarded revisions",flush=True)
-                subprocess.run(["omp", "bash", "-c", "git fetch origin "
-                    "refs/heads/main:refs/remotes/origin/main "
-                    "refs/heads/research/fra-01:refs/remotes/origin/research/fra-01"],
-                    cwd=root, env=ENV, check=True)
+                with ui_wait("Fetching guarded revisions", announce=False):
+                    subprocess.run(["omp", "bash", "-c", "git fetch origin "
+                        "refs/heads/main:refs/remotes/origin/main "
+                        "refs/heads/research/fra-01:refs/remotes/origin/research/fra-01"],
+                        cwd=root, env=ENV, check=True)
             if cmd == "rollback":
                 target = materialize(root, versions, ref)
             else:
                 target, candidate_app = stage_candidate(root, versions, ref, explicit_legacy=bool(options.revision))
-            compatible(state, target)
+            with ui_wait("Checking storage compatibility"):
+                compatible(state, target)
             if options.archive or options.parquet:
                 parquet=options.parquet or (target.parent/"athena"/"cold_storage.py").is_file()
                 module="cold_storage.py" if parquet else "evidence_conversion.py"
@@ -964,15 +1131,18 @@ def _main(args):
                     raise ValueError("Offline conversion requires an existing ATHENA installation")
                 next_stage("Offline evidence preparation")
                 print("ATHENA · Stopping admission and draining for offline evidence conversion",flush=True)
-                subprocess.run([runtime_python(state,current.parent),"-B","-S","-m","athena","stop"],
-                               cwd=current.parent,check=True,timeout=120)
+                interpreter=runtime_python(state,current.parent)
+                with ui_wait("Stopping admission for offline conversion"):
+                    subprocess.run([interpreter,"-B","-S","-m","athena","stop"],
+                                   cwd=current.parent,check=True,timeout=120)
                 candidate_app["drain"](state,candidate_app["selected_address"](current.parent,mode))
                 candidate_app["run_doctor"]([candidate_app["runtime_python"](state,target.parent),
                     "-B","-S","-m","athena","storage","cold-prepare" if parquet else "archive-convert"],target.parent)
             next_stage("Compatibility and evidence qualification")
             print("ATHENA · Checking compatibility, branch pins and evidence",flush=True)
             if candidate_app is not None:
-                candidate_app["compatible"](state,target)
+                with ui_wait("Checking candidate compatibility"):
+                    candidate_app["compatible"](state,target)
                 candidate_app["candidate_doctor"](state,target,explicit_legacy=bool(options.revision))
             else:
                 candidate_doctor(state, target, explicit_legacy=cmd == "rollback" or bool(options.revision))
@@ -999,28 +1169,34 @@ def _main(args):
         # runtime still guards authority selection and restarts the old service.
         def select_guarded(state,link,selection):
             if selection == target and candidate_app is not None:
-                compatible(state,target)
-                candidate_app["compatible"](state,target)
+                with ui_wait("Rechecking activation compatibility"):
+                    compatible(state,target)
+                    candidate_app["compatible"](state,target)
             guarded_switch(state,link,selection,authority_version=current.parent if current else target.parent)
         next_stage("Activation and startup")
         if candidate_app is not None:
             candidate_app["activate"](LINK, previous, current, target, state, options, mode, address,
                                       restart_address=restart_address, switch_guard=select_guarded,
                                       recovery_launch=launch)
-            completed()
-            return
-        activate(None if cmd == "launch" else LINK, previous, current, target,
-                 state, options, mode, address, restart_address=restart_address,
-                 switch_guard=select_guarded)
-        completed()
+        else:
+            activate(None if cmd == "launch" else LINK, previous, current, target,
+                     state, options, mode, address, restart_address=restart_address,
+                     switch_guard=select_guarded)
+        stage_durations.append(round(time.monotonic()-stage_started,3))
+        if len(stage_durations)==stages:
+            store_timing(state,timing_key,stage_durations)
+    completed()
 
 
 def main(args):
     # Presentation metadata is process-local, bounded and never a lifecycle
     # decision. Restore it even on failure/interrupt and nested test calls.
-    keys=("ATHENA_UI_STAGE","ATHENA_UI_RECEIPTS")
+    keys=UI_METADATA
     previous={key:os.environ.pop(key,None) for key in keys}
     try:
+        if args and args[0] in ("install","update","rollback","launch","shutdown","uninstall"):
+            os.environ[UI_LIFECYCLE]="1"
+            ui_notice(f"{args[0].capitalize()} requested · checking prerequisites · ETA unknown")
         return _main(args)
     finally:
         for key,value in previous.items():
