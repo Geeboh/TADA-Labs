@@ -35,3 +35,9 @@ Read README.md, CHARTER.md, docs/PROJECT-REGISTRY.md, the active project's chart
   result parity and recovery in regression tests. No raw payload, credentials,
   query text or private host paths in exports. Shared/global database settings
   require separate operational qualification.
+
+- Apply [STD-POC-01](docs/STD-POC-01.md) to every material performance change:
+  inventory the affected system, profile, rank, optimise, independently
+  qualify, reprofile and repeat. Record measured and unmeasured paths,
+  negative findings and the stopping reason. Transfer lessons across projects
+  under STD-KTR-01 without cross-repository deployment or authority changes.
