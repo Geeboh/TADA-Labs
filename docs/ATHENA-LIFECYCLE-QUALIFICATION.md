@@ -173,3 +173,49 @@ above). Run ordinary `update --start`, not `--parquet`; completed Parquet
 preparation is retained and release qualification will still check the archive.
 Do not manually replace the launcher or skip the drain gate. Paged scans are
 linear in receipt identities; they are not a constant-time obligation index.
+
+## Installer drain ownership and STD-CSE-01
+
+Reported counterexample: the managed dashboard withdraws its URL and scheduler
+session before its HTTP socket closes (it is still draining the director).
+The installer must not infer a free port from the absence or value of either
+record. A speculative bind of the requested LAN endpoint failed with EADDRINUSE
+while that legitimate old owner was still running.
+
+The lifecycle lock order for participating callers is installation → dashboard
+→ director → ledger authority. The installer holds installation ownership
+through staging, drain, activation and readiness/recovery. The dashboard holds
+dashboard ownership until HTTP close and all supervised work joins. A
+standalone director or foreground dashboard admits under installation ownership
+before acquiring its own lock, checks that an installed runtime is still
+selected, then releases installation ownership so it can be drained. A managed child inherits the launcher's admission; the dashboard's
+supervised director inherits the dashboard's admission. Release selection
+holds dashboard and director exclusion from receipt checks through atomic link
+selection. Shutdown waits for dashboard ownership to end; an idle shutdown
+still publishes the shutdown marker. Progress records and metadata are
+advisory only; read once from an opened descriptor. Only the actual server bind
+under dashboard ownership determines whether the external port is available.
+
+Regression qualification uses a real socket and flock, explicitly withholding
+the URL or reporting a stale endpoint while the old owner is still listening,
+and events to control release. Also test foreground admission against an
+installer, independent director admission, active-dashboard selection
+rejection, synchronous shutdown, suspended stale-version admission,
+an already-requested drain after session withdrawal, and vanished/linked
+advisory records. Existing
+activation, rollback, receipt and evidence preservation tests remain mandatory.
+Older installed launchers retain their authority/rollback guard on the first
+transition (the fetched installer supplies the corrected drain). Legacy
+independently invoked runtimes and unrelated external processes cannot be
+fenced by a new runtime's advisory locks; external bind failures must remain
+errors, never cause another service to be killed. The fixture is not evidence
+that every live host or all future interleavings are race-free.
+
+Remaining coverage: the legacy first-step launcher and explicitly invoked
+older or unmanaged artifacts cannot enforce new admission fencing. The
+existing startup protocol uses a fresh log readiness line plus HTTP and
+child liveness, not an authenticated child-specific readiness channel.
+This scoped repair does not constitute a whole-repository concurrency
+audit; prioritize identity-bound startup/rollback and the evidence,
+scheduler, publication and analysis boundaries in subsequent STD-CSE-01
+assessments.
