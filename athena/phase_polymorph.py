@@ -217,7 +217,7 @@ def zip_size(expected):
         for k,v in expected.items():
             info=zipfile.ZipInfo(k+".bin")
             info.compress_type=zipfile.ZIP_DEFLATED
-            f.writestr(info,v)
+            f.writestr(info,v,compresslevel=9)
     with zipfile.ZipFile(stream) as f:
         if (sha(manifest)!=pin or set(f.namelist())!={k+".bin" for k in expected}
                 or not all(f.read(k+".bin")==v for k,v in expected.items())):
