@@ -145,3 +145,31 @@ director, opt-out and changed-head tests. The hosted/fixture qualification
 does not establish performance on the live 105,800-trial authority. A
 one-time fresh official bootstrap is required for a launcher that predates
 this protocol and cannot finish its own upgrade.
+
+
+## Corpus-scale activation receipt gate
+
+A live offline Parquet qualification verified 105,800 trials and 1,034,520
+receipts, yet the installed launcher's three-second statement deadline canceled
+its final receipt acknowledgement join. The same exact pinned guard passed
+in 6.31 seconds using a 60-second deadline (connection ~0.15s). This is an
+activation-policy defect, not evidence loss or a failed conversion.
+
+Activation still holds director exclusion and opens the installed authority's
+verified interpreter in a read-only repeatable-read transaction. For a new
+runtime, it checks the analysis marker and every receipt identity/digest in
+bounded ordered pages of 16,384 with indexed acknowledgement probes. No
+payload decoding, proof-cache trust, row updates or acknowledgement shortcuts.
+Legacy authorities retain their exact original predicate. The child uses a
+120-second per-statement safety bound and the parent's existing 180-second
+no-progress watchdog, reporting only completed stages/pages, elapsed time and
+sanitized failure class/SQLSTATE or the explicit pending-obligation message.
+No live PostgreSQL settings change. A real pending receipt or durable analysis
+still refuses activation; stalled, failed and interrupted checks fail closed.
+
+For a launcher predating this repair, use the exact reviewed installer blob
+from guarded fetched main as a one-time bootstrap (see the forward handoff
+above). Run ordinary `update --start`, not `--parquet`; completed Parquet
+preparation is retained and release qualification will still check the archive.
+Do not manually replace the launcher or skip the drain gate. Paged scans are
+linear in receipt identities; they are not a constant-time obligation index.
