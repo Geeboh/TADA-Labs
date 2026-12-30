@@ -113,6 +113,29 @@ class Native(unittest.TestCase):
     def stage(self,job,result):
         return j.stage(self.journal,"trial",job,self.engine,result)
 
+    def test_large_receipt_batch_exact_readback_and_conflict_rollback(self):
+        def item(i):
+            body={"job":{"id":f"fresh-{i}","attempts":0},"engine":"fixture",
+                  "runtime":"fixture","result":{"values":str(i)*(1<<20)}}
+            key=j.task_key("trial",body["job"])
+            checksum=j.digest(j.encode([1,key,body]))
+            return key,checksum,j.encode(dict(version=1,key=key,body=body,sha256=checksum))
+        items=list(map(item,range(8)))
+        first=items[0]
+        with patch.object(n,"load",wraps=n.load) as load:
+            n.store(self.db,items)
+            load.assert_called_once_with(self.db,[x[0] for x in items],lock=True)
+        n.store(self.db,items)
+        self.assertEqual(n.load(self.db,[x[0] for x in items]),
+                         {key:(sha,raw.decode("ascii")) for key,sha,raw in items})
+        changed=j.decode_record(first[2])
+        changed["body"]["result"]["values"]="z"*(1<<20)
+        changed["sha256"]=j.digest(j.encode([1,first[0],changed["body"]]))
+        fourth=item(9)
+        with self.assertRaises(j.JournalError):
+            n.store(self.db,[fourth,*items[1:7],(first[0],changed["sha256"],j.encode(changed))])
+        self.assertNotIn(fourth[0],n.load(self.db,[fourth[0]]))
+
     def test_replay_after_durable_inbox_before_ack_and_after_primary(self):
         one,result1=self.claim()
         two,result2=self.claim()
