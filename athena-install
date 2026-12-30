@@ -587,10 +587,10 @@ def _run_doctor(command, root, *, stall_timeout=None, check_cancel):
 def candidate_doctor(state,target,*,explicit_legacy=False,cancel=None):
     """One candidate evidence scan per runtime; manual installation has priority."""
     path=state/"candidate-qualification.lock"
-    fd=os.open(path,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_CLOEXEC,0o600)
+    fd=os.open(path,os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW|os.O_NONBLOCK|os.O_CLOEXEC,0o600)
     try:
         info=os.fstat(fd)
-        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_nlink!=1 or info.st_mode&0o022:
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid() or info.st_nlink!=1 or info.st_mode&0o077:
             raise ValueError("Unsafe candidate qualification lock")
         if cancel is not None:
             reason=cancel()

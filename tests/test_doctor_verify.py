@@ -97,7 +97,9 @@ class DoctorWatchdog(unittest.TestCase):
             base=Path(folder)
             target=base/"target"/"athena-install"
             target.parent.mkdir()
-            with (base/"candidate-qualification.lock").open("a") as owner:
+            lock=base/"candidate-qualification.lock"
+            lock.touch(mode=0o600)
+            with lock.open("a") as owner:
                 fcntl.flock(owner,fcntl.LOCK_EX)
                 with self.assertRaisesRegex(app["DoctorCancelled"],"Another candidate"):
                     app["candidate_doctor"](base,target,cancel=lambda:None)
@@ -105,6 +107,9 @@ class DoctorWatchdog(unittest.TestCase):
             scope=app["candidate_doctor"].__globals__
             with patch.dict(scope,{"_candidate_doctor":lambda *a,**kw:"qualified"}):
                 self.assertEqual(app["candidate_doctor"](base,target,cancel=lambda:None),"qualified")
+            lock.chmod(0o644)
+            with self.assertRaisesRegex(ValueError,"Unsafe candidate qualification lock"):
+                app["candidate_doctor"](base,target,cancel=lambda:None)
 
     def test_portable_full_check_detects_changed_evidence(self):
         with tempfile.TemporaryDirectory() as folder, redirect_stderr(io.StringIO()):
