@@ -346,3 +346,30 @@ A full archive verification/recovery still precedes scientific admission.
 `athena storage indexes --receipt-queue` is an opt-in acceleration of native
 receipt lookup (drain first); ordinary activation retains the current choice.
 See [STD-ORS-01](STD-ORS-01.md) for tradeoffs and qualification.
+
+### Terminal update progress
+
+In an interactive terminal, installation, update qualification, evidence
+verification and managed drain show a compact live action bar and an overall
+stage bar, with recent and average work rates, elapsed time, and estimated
+remaining time. The overall bar counts installer stages equally; it is not
+a time-weighted prediction. The action ETA uses observed work per second.
+For the overall ETA, ATHENA reports the known estimate plus unknown later
+work rather than pretending to know the cost of unmeasured stages. Receipt
+acknowledgement drain can use the preceding verified snapshot count as an
+explicitly approximate denominator; it stops estimating if the count is
+exceeded. It never uses that estimate to skip a check, and no extra corpus
+scan is introduced for presentation.
+
+Plain progress lines remain the default for redirected logs, pipes and
+non-capable terminals. To explicitly retain them in an interactive terminal:
+
+```sh
+ATHENA_PROGRESS=plain athena update --start
+```
+
+The first upgrade from an older launcher can show the candidate's new
+qualification/doctor display while the older caller still prints some
+legacy lifecycle lines. Subsequent updates use the full installer stage
+display. No evidence or activation criteria are changed by terminal
+progress, and a failure is never displayed as successful activation.

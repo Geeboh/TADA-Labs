@@ -83,6 +83,9 @@ def runtime_python(state,version,*,storage=None):
 def qualify_stage(root, versions, stage, checks):
     interpreter=runtime_python(versions.parent,stage,storage=False)
     environment = dict(ENV, TMPDIR=str(stage))
+    environment.pop("ATHENA_UI_STAGE",None)
+    if "ATHENA_UI_STAGE" in os.environ:
+        environment["ATHENA_UI_STAGE"]=os.environ["ATHENA_UI_STAGE"]
     for key in ("ATHENA_QUALIFICATION_REPORT", "ATHENA_QUALIFICATION_HISTORY"):
         environment.pop(key, None)
     # Only the canonical installation may append operational history.
@@ -264,6 +267,22 @@ DOCTOR_STALL_TIMEOUT = 180
 DOCTOR_PREFIX = "ATHENA · Doctor · ".encode("utf8")
 
 
+def terminal_view(root=None):
+    try:
+        if (not sys.stderr.isatty() or os.environ.get("TERM","") in ("","dumb")
+                or os.environ.get("ATHENA_PROGRESS","").lower()=="plain"):
+            return None
+        for directory in (HERE, root):
+            if directory is not None:
+                path=Path(directory)/"athena"/"terminal_progress.py"
+                if path.is_file():
+                    return runpy.run_path(str(path))["View"]()
+    except Exception:
+        # Optional decoration is never a reason to fail qualification.
+        pass
+    return None
+
+
 def run_doctor(command, root, *, stall_timeout=None, progress_protocol=False):
     """Allow arbitrarily large *progressing* audits, stop stalled children.
 
@@ -275,11 +294,21 @@ def run_doctor(command, root, *, stall_timeout=None, progress_protocol=False):
         subprocess.run(command,cwd=root,check=True,timeout=600)
         return
     timeout=DOCTOR_STALL_TIMEOUT if stall_timeout is None else stall_timeout
+    view=terminal_view(root)
+    interactive=bool(view and view.enabled)
+    # In a real terminal, both child streams go through the same display owner;
+    # clear the live rows before forwarding JSON/errors. Redirected logs keep
+    # the original stdout contract and byte-for-byte progress lines.
+    capture_stdout=interactive and sys.stdout.isatty()
     # Spawn in a separate process group to reap any hung branch-pin helpers.
-    with subprocess.Popen(command,cwd=root,stderr=subprocess.PIPE,start_new_session=True) as child:
+    with subprocess.Popen(command,cwd=root,stderr=subprocess.PIPE,
+                          stdout=subprocess.PIPE if capture_stdout else None,
+                          start_new_session=True) as child:
         try:
             with selectors.DefaultSelector() as selector:
                 selector.register(child.stderr, selectors.EVENT_READ)
+                if capture_stdout:
+                    selector.register(child.stdout, selectors.EVENT_READ)
                 last=time.monotonic()
                 pending=b""
                 stage="starting"
@@ -291,23 +320,45 @@ def run_doctor(command, root, *, stall_timeout=None, progress_protocol=False):
                         if not chunk:
                             selector.unregister(key.fileobj)
                             continue
+                        if capture_stdout and key.fileobj is child.stdout:
+                            # Ordinary stdout may contain partial lines. Retire
+                            # the redraw before forwarding it; never erase it.
+                            view.finish()
+                            view.enabled=False
+                            try:
+                                sys.stdout.buffer.write(chunk)
+                                sys.stdout.buffer.flush()
+                            except (OSError,ValueError,AttributeError):
+                                pass
+                            continue
                         pending+=chunk
                         while b"\n" in pending:
                             line,pending=pending.split(b"\n",1)
-                            print(line.decode("utf8","replace"),file=sys.stderr,flush=True)
+                            decoded=line.decode("utf8","replace")
+                            if interactive:
+                                view.feed(decoded)
+                            else:
+                                print(decoded,file=sys.stderr,flush=True)
                             if line.startswith(DOCTOR_PREFIX):
                                 stage=line[len(DOCTOR_PREFIX):].decode("utf8","replace")[:200]
                                 last=time.monotonic()
                         if len(pending)>65536:
                             # Unexpected long error lines cannot accumulate
                             # unbounded memory or reset the progress watchdog.
+                            if interactive:
+                                view.clear()
                             print(pending.decode("utf8","replace"),file=sys.stderr,flush=True)
                             pending=b""
                 if pending:
+                    if interactive:
+                        view.clear()
                     print(pending.decode("utf8","replace"),file=sys.stderr,flush=True)
                 code=child.wait()
                 if code:
                     raise subprocess.CalledProcessError(code,command)
+                if interactive and view.receipt_total is not None:
+                    # Earlier snapshot count is only an ETA estimate for drain.
+                    os.environ["ATHENA_UI_RECEIPTS"]=str(view.receipt_total)
         except BaseException:
             # Also terminate helpers that inherited stderr after their parent
             # exited. The process group belongs exclusively to this child.
@@ -325,6 +376,9 @@ def run_doctor(command, root, *, stall_timeout=None, progress_protocol=False):
                 pass
             child.wait()
             raise
+        finally:
+            if interactive:
+                view.finish()
 
 
 def candidate_doctor(state, target, *, explicit_legacy=False):
@@ -504,25 +558,35 @@ def drain(state, address, *, managed=False, stop=False):
         # updates allow the configured worker bound plus shutdown overhead.
         deadline = None if managed else start + (MANAGED_DRAIN_TIMEOUT if managed_session else FOREGROUND_DRAIN_TIMEOUT)
         next_progress = start
-        while True:
-            try:
-                fcntl.flock(running, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                print(f"ATHENA · Dashboard drained in {time.monotonic()-start:.1f}s", flush=True)
-                return
-            except BlockingIOError:
-                now = time.monotonic()
-                if deadline is not None and now >= deadline:
-                    raise RuntimeError("Dashboard still active. Wait for its safe drain or close the foreground session; no version was switched.")
-                if now >= next_progress:
-                    # Avoid opening a new native session on every progress
-                    # tick when the dashboard already reports fresh details.
-                    detail = drain_stages(state, request)
-                    if not detail:
-                        detail = ("waiting for dashboard acknowledgement"
-                                  if now-start < .1 else drain_status(state))
-                    print(f"ATHENA · Draining · {now-start:.0f}s · {detail}", flush=True)
-                    next_progress = now + DRAIN_PROGRESS_SECONDS
-                time.sleep(.2)
+        view=terminal_view()
+        try:
+            while True:
+                try:
+                    fcntl.flock(running, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    if view and view.enabled:
+                        view.update("Dashboard drain",1,1,finished=True)
+                    print(f"ATHENA · Dashboard drained in {time.monotonic()-start:.1f}s", flush=True)
+                    return
+                except BlockingIOError:
+                    now = time.monotonic()
+                    if deadline is not None and now >= deadline:
+                        raise RuntimeError("Dashboard still active. Wait for its safe drain or close the foreground session; no version was switched.")
+                    if now >= next_progress:
+                        # Avoid opening a new native session on every progress
+                        # tick when the dashboard already reports fresh details.
+                        detail = drain_stages(state, request)
+                        if not detail:
+                            detail = ("waiting for dashboard acknowledgement"
+                                      if now-start < .1 else drain_status(state))
+                        if view and view.enabled:
+                            view.update("Dashboard drain",0,None,detail=f"{now-start:.0f}s elapsed · {detail}")
+                        else:
+                            print(f"ATHENA · Draining · {now-start:.0f}s · {detail}", flush=True)
+                        next_progress = now + DRAIN_PROGRESS_SECONDS
+                    time.sleep(.2)
+        finally:
+            if view:
+                view.finish()
 
 
 def dashboard_responds(address, timeout):
@@ -769,7 +833,7 @@ def activate(link, previous, current, target, state, options, mode, address,
         print(f"Installed {target.parent.name} at {link}")
 
 
-def main(args):
+def _main(args):
     if sys.version_info < (3, 12):
         raise ValueError("Use Python 3.12 or newer")
     cmd = args[0] if args else "help"
@@ -855,7 +919,23 @@ def main(args):
         starting = cmd == "launch" or getattr(options, "start", False)
         target = current
         candidate_app = None
+        display=terminal_view()
+        stages=(3+int(options.archive or options.parquet)+int(starting)
+                if cmd in ("install","update","rollback") else 2 if starting else 1)
+        index=0
+        def next_stage(label):
+            nonlocal index
+            index+=1
+            if display and display.enabled:
+                os.environ["ATHENA_UI_STAGE"]=f"{index}/{stages}"
+                display.update(label,0,None)
+                display.finish()
+        def completed():
+            if display and display.enabled:
+                os.environ["ATHENA_UI_STAGE"]=f"{stages}/{stages}"
+                display.update("Completed",1,1,finished=True)
         if cmd in ("install", "update", "rollback"):
+            next_stage("Fetch and release qualification")
             check(root)
             if cmd == "rollback":
                 if not previous.is_symlink() or previous.resolve().parent.parent != versions:
@@ -882,12 +962,14 @@ def main(args):
                     raise ValueError("Selected release does not support offline evidence conversion")
                 if not current:
                     raise ValueError("Offline conversion requires an existing ATHENA installation")
+                next_stage("Offline evidence preparation")
                 print("ATHENA · Stopping admission and draining for offline evidence conversion",flush=True)
                 subprocess.run([runtime_python(state,current.parent),"-B","-S","-m","athena","stop"],
                                cwd=current.parent,check=True,timeout=120)
                 candidate_app["drain"](state,candidate_app["selected_address"](current.parent,mode))
                 candidate_app["run_doctor"]([candidate_app["runtime_python"](state,target.parent),
                     "-B","-S","-m","athena","storage","cold-prepare" if parquet else "archive-convert"],target.parent)
+            next_stage("Compatibility and evidence qualification")
             print("ATHENA · Checking compatibility, branch pins and evidence",flush=True)
             if candidate_app is not None:
                 candidate_app["compatible"](state,target)
@@ -899,6 +981,7 @@ def main(args):
         address = None
         restart_address = None
         if starting:
+            next_stage("Dashboard drain")
             select = candidate_app["selected_address"] if candidate_app is not None else selected_address
             address = select(target.parent, mode)
             # The old running service may use a different network preference
@@ -919,14 +1002,32 @@ def main(args):
                 compatible(state,target)
                 candidate_app["compatible"](state,target)
             guarded_switch(state,link,selection,authority_version=current.parent if current else target.parent)
+        next_stage("Activation and startup")
         if candidate_app is not None:
             candidate_app["activate"](LINK, previous, current, target, state, options, mode, address,
                                       restart_address=restart_address, switch_guard=select_guarded,
                                       recovery_launch=launch)
+            completed()
             return
         activate(None if cmd == "launch" else LINK, previous, current, target,
                  state, options, mode, address, restart_address=restart_address,
                  switch_guard=select_guarded)
+        completed()
+
+
+def main(args):
+    # Presentation metadata is process-local, bounded and never a lifecycle
+    # decision. Restore it even on failure/interrupt and nested test calls.
+    keys=("ATHENA_UI_STAGE","ATHENA_UI_RECEIPTS")
+    previous={key:os.environ.pop(key,None) for key in keys}
+    try:
+        return _main(args)
+    finally:
+        for key,value in previous.items():
+            if value is None:
+                os.environ.pop(key,None)
+            else:
+                os.environ[key]=value
 
 
 if __name__ == "__main__":

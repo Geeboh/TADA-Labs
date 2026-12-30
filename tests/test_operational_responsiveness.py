@@ -1,5 +1,6 @@
 """HTTP availability is not scientific readiness, even during blocked reads."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from http.client import HTTPConnection
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -19,6 +20,12 @@ class OperationalResponsiveness(unittest.TestCase):
         self.base=Path(self.enterContext(TemporaryDirectory()))
         ledger.initialize(self.base).close()
         self.ops=Operations()
+        # For the installation-fence test, own the real exclusive lock before
+        # starting the HTTP status sampler, which also probes that lock. A
+        # nonblocking acquisition racing the sampler is not the scenario.
+        self.installation_guard=self.enterContext(ExitStack())
+        if self._testMethodName=="test_installation_fences_early_controls_and_keeps_http_available":
+            self.installation_guard.enter_context(workspace.exclusive(self.base,"installation"))
         self.http=self.enterContext(web.server(self.base,0,lambda:None,operations=self.ops))
         thread=Thread(target=self.http.serve_forever,args=(.01,),daemon=True)
         thread.start()
@@ -90,11 +97,13 @@ class OperationalResponsiveness(unittest.TestCase):
 
     def test_installation_fences_early_controls_and_keeps_http_available(self):
         self.ops.mark("Recovering durable receipts")
-        with workspace.exclusive(self.base,"installation"):
+        try:
             self.eventually(lambda: self.get("/api/operations")[1].get("settings_current"))
             self.assertEqual(self.get("/api/control",{"mode":"stopped"})[0],503)
             state=self.eventually(lambda: (p if (p:=self.get("/api/operations")[1])["settings_current"] and not p["control_available"] else None))
             self.assertEqual(state["lifecycle"]["state"],"starting")
+        finally:
+            self.installation_guard.close()
         self.eventually(lambda: self.get("/api/operations")[1].get("control_available"))
         self.assertEqual(self.get("/api/control",{"mode":"paused"})[0],200)
 
