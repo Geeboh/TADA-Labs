@@ -1,6 +1,7 @@
 """Bounded, read-only performance samples. Never export arbitrary text."""
 from contextlib import closing, suppress
 import json
+import fcntl
 import math
 import os
 import re
@@ -72,6 +73,27 @@ def _metrics(data, names):
     return result
 
 
+def _director_active(base):
+    # Probe the existing director lock only; never create a file or block.
+    try:
+        fd=os.open(base/"director.lock",os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        try:
+            info=os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.getuid():
+                return None
+            try:
+                fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            return False
+        finally:
+            os.close(fd)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+
+
 def _supervision(db):
     # Read a single existing sample by primary key, never a status rebuild or
     # the potentially very large research, evidence and journal tables.
@@ -86,6 +108,7 @@ def _supervision(db):
     stamp = _metrics(data, ("time",)).get("time")
     if stamp and time.time() >= stamp:
         result["age_seconds"] = round(time.time()-stamp, 3)
+    result["status"]="recent" if result.get("age_seconds",float("inf"))<20 else "stale" if stamp else "unconfirmed"
     if isinstance(data.get("tuning"), dict):
         from . import adaptive
         result["tuning"] = adaptive._public(data["tuning"])
@@ -241,6 +264,83 @@ def capture(base, db):
     return sample
 
 
+
+# Restarts and rolling census boundaries invalidate naïve counter deltas.
+# Only numeric, fixed-schema evidence/learning metrics leave this observer.
+_LEARNING_COUNTS=("trial_done","trial_digest_checked","trial_unrecoverable",
+    "trial_summary_reused","trial_negative","study_done","study_replayed",
+    "study_proof_reused","study_unrecoverable","study_missing_report",
+    "frame_loss_equation_holds","transfer_links","transfer_completed","transfer_accepted",
+    "ungrouped","review_accepted","review_rejected")
+
+
+def _learning(base):
+    from . import knowledge_learning as learning
+    try:
+        with os.fdopen(os.open(base/learning.FILE,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb") as f:
+            info=os.fstat(f.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_size>learning.MAX_BYTES:
+                return {"status":"unavailable"}
+            raw=f.read(learning.MAX_BYTES+1)
+        if len(raw)>learning.MAX_BYTES:
+            return {"status":"unavailable"}
+        state=json.loads(raw)
+        if state.get("version")!=1:
+            return {"status":"unavailable"}
+        scan=state["scan"]
+        step=state.get("last_step") or {}
+        result={"status":"available",**_metrics(state,("cycles","nominated")),
+                "scan":_metrics(scan,("cycle","source","cursor","upper","elapsed")),
+                "scan_counts":_metrics(scan.get("counts"),_LEARNING_COUNTS),
+                "last_step":_metrics(step,("at","rows","budget","seconds","study_replayed","study_proof_reused"))}
+        stamp=_metrics(step,("at",)).get("at")
+        if stamp is not None and 0<=time.time()-stamp:
+            result["step_age_seconds"]=round(time.time()-stamp,3)
+        previous=state.get("previous")
+        if isinstance(previous,dict):
+            result["last_complete_counts"]=_metrics(previous.get("counts"),_LEARNING_COUNTS)
+        scores=_metrics(state.get("scores"),("n","loss","baseline","correct","excluded","ties"))
+        n=scores.get("n",0)
+        result["forecast"]=_metrics(scores,("n","excluded","ties"))
+        if n and all(k in scores for k in ("loss","baseline","correct")):
+            result["forecast"].update(brier=round(scores["loss"]/n,6),
+                baseline_brier=round(scores["baseline"]/n,6),
+                accuracy=round(scores["correct"]/n,6))
+        return result
+    except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError):
+        return {"status":"unavailable"}
+
+
+def _assessment(samples):
+    fresh=[x for x in samples if x.get("supervision",{}).get("status")=="fresh"]
+    out={"fresh_scheduler_samples":len(fresh),"samples":len(samples),
+         "execution_observed":bool(fresh)}
+    if fresh:
+        last=fresh[-1]["supervision"]
+        out["latest_fresh_rates"]=last.get("observed_rates",{})
+        out["latest_fresh_worker_slots"]=last.get("worker_slots")
+        out["latest_fresh_queued_studies"]=last.get("queued")
+    if len(samples)>1:
+        a,b=samples[0].get("learning",{}),samples[-1].get("learning",{})
+        elapsed=samples[-1]["elapsed_seconds"]-samples[0]["elapsed_seconds"]
+        if a.get("status")==b.get("status")=="available" and elapsed>0:
+            out["learning_interval_seconds"]=round(elapsed,3)
+            if "cycles" in a and "cycles" in b and b["cycles"]>=a["cycles"]:
+                out["learning_passes_completed"]=b["cycles"]-a["cycles"]
+            # Compare counters only within a single uninterrupted census.
+            x,y=a.get("scan",{}),b.get("scan",{})
+            if ("cycle" in x and x.get("cycle")==y.get("cycle") and
+                    "cursor" in x and "cursor" in y and "source" in x and
+                    (x["source"],x["cursor"])<=(y.get("source",-1),y["cursor"])):
+                c,d=a.get("scan_counts",{}),b.get("scan_counts",{})
+                out["learning_count_deltas"]={k:d.get(k,0)-c.get(k,0) for k in _LEARNING_COUNTS
+                    if k in d and d[k]>=c.get(k,0)}
+            first=a.get("last_step",{}).get("at")
+            last=b.get("last_step",{}).get("at")
+            if first is not None and last is not None:
+                out["learning_step_advanced"]=last>first
+    return out
+
 def series(base, seconds=30):
     """No installation, control, queue, or status paths. Release between reads."""
     samples = []
@@ -255,6 +355,8 @@ def series(base, seconds=30):
         samples.append(sample)
         if base is None:
             continue
+        if offset==0 or offset==seconds:
+            sample["learning"]=_learning(base)
         with suppress(Exception):
             active = _shutdown(base)
             if active:
@@ -281,13 +383,24 @@ def series(base, seconds=30):
                 sample["supervision"] = {"status": "unavailable"}
                 with suppress(Exception):
                     sample["supervision"] = _supervision(db)
+                    active=_director_active(base)
+                    sample["supervision"]["director_active"]=active
+                    if sample["supervision"].get("status")=="recent":
+                        sample["supervision"]["status"]=("fresh" if active is True and
+                            "worker_slots" in sample["supervision"] and "worker_count" in sample["supervision"]
+                            else "inactive" if active is False else "unconfirmed")
+                if offset==0 and getattr(db,"parquet_ready",False):
+                    with suppress(Exception):
+                        from . import cold_storage
+                        tier=cold_storage.tier_status(base,db)
+                        sample["archive_tier"]={k:tier[k] for k in ("external","filesystem","free_bytes","cold_payloads")}
                 _postgres(sample, db)
         except Exception:
             # Driver messages may contain DSNs, schema names or SQL.
             sample["ledger"] = "unavailable"
         finally:
             sample["read_ms"] = round((time.monotonic()-began)*1000, 2)
-    result = dict(format=1, samples=samples)
+    result = dict(format=1, samples=samples, assessment=_assessment(samples))
     revision=workspace.ROOT.name
     if not re.fullmatch(r"[0-9a-f]{40}",revision):
         with suppress(Exception):
