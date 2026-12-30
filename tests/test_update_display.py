@@ -116,6 +116,29 @@ s.close()
         self.assertIn(b'diagnostic output',logs[0])
         self.assertIn(b'child diagnostic',logs[0])
         self.assertNotIn(b'ATHENA-UI-',logs[0])
+    def test_failed_qualification_restores_actual_diagnostics(self):
+        code,out,logs=self.run_pty('''import sys
+from athena.update_display import open_capture
+s=open_capture(); assert s
+s.start()
+s.event('stage',index=1,total=2,label='Release qualification')
+print('FAIL: test_subsecond_action_eta_never_rounds_to_zero',file=sys.stderr,flush=True)
+for i in range(30): print('trace frame %d' % i,file=sys.stderr,flush=True)
+print("AssertionError: expected unknown ETA",file=sys.stderr,flush=True)
+print('ATHENA · CalledProcessError: qualification failed',file=sys.stderr,flush=True)
+s.close()
+raise SystemExit(1)
+''')
+        self.assertEqual(code,1)
+        restored=out.split(b'\x1b[?1049l')[-1]
+        self.assertIn(b'Recent failure diagnostics',restored)
+        self.assertIn(b'FAIL: test_subsecond_action_eta_never_rounds_to_zero',restored)
+        self.assertIn(b'AssertionError: expected unknown ETA',restored)
+        self.assertIn(b'CalledProcessError',restored)
+        self.assertNotIn(b'Completed',restored)
+        self.assertNotIn(b'trace frame 0',restored)
+        self.assertIn(b'trace frame 0',logs[0])
+
     def test_unread_terminal_preserves_exit(self):
         code,out,logs=self.run_pty('''import os
 from athena.update_display import open_capture

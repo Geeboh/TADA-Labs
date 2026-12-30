@@ -22,6 +22,14 @@ ROOT=Path(__file__).resolve().parents[1]
 
 
 class TerminalProgressTests(unittest.TestCase):
+    def setUp(self):
+        # Also isolate direct unittest discovery, outside the forked runner.
+        # Each historical/stage test below installs its own explicit fixture.
+        self.enterContext(patch.dict(os.environ, {
+            key: value for key,value in os.environ.items()
+            if not key.startswith("ATHENA_UI_")
+        },clear=True))
+
     def test_plain_mode_preserves_original_protocol(self):
         out=io.StringIO()
         v=t.View(out)

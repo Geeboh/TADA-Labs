@@ -241,9 +241,13 @@ def run_module(group, scratch):
     signal.signal(signal.SIGTERM,signal.SIG_DFL)
     os.nice(5)
     tempfile.tempdir = os.environ["TMPDIR"] = str(scratch)
-    # Nested installer/runner tests must not replace the install's telemetry.
-    for name in _ENV:
-        os.environ.pop(name,None)
+    # The parent renderer retains the live lifecycle/timing metadata. Test
+    # processes and their descendants must not inherit it: otherwise tests
+    # depend on a real installation's history, stages and receipt counters.
+    # Clear the entire private UI namespace so future UI settings are isolated.
+    for name in tuple(os.environ):
+        if name in _ENV or name.startswith("ATHENA_UI_"):
+            os.environ.pop(name,None)
 
     class Progress(unittest.TextTestResult):
         skipped_cases = 0
@@ -418,10 +422,20 @@ def qualify(*, suite_timeout=600):
                             continue
                         process.join()
                         del active[name]
-                        metrics.extend(_read_metrics(scratch))
+                        rows=_read_metrics(scratch)
+                        metrics.extend(rows)
                         if process.exitcode or not (scratch/"result").exists():
+                            view.finish()
+                            # Preserve an actionable identity even if the
+                            # bounded traceback tail omits the unittest header.
+                            failed=[row["id"] for row in rows
+                                    if isinstance(row,dict) and isinstance(row.get("id"),str)
+                                    and row.get("outcome") in ("failed","error","unexpected success")]
+                            for test_id in failed[:4]:
+                                print(f"ATHENA · Failed check: {test_id}",file=sys.stderr,flush=True)
+                            if not failed:
+                                print(f"ATHENA · Failed check: {_current(scratch,name)}",file=sys.stderr,flush=True)
                             if (scratch/"log").is_file():
-                                view.finish()
                                 print((scratch/"log").read_text(errors="replace")[-5000:],file=sys.stderr)
                             raise RuntimeError(f"Installation stopped in {name}")
                         checked, omitted = json.loads((scratch/"result").read_text())
