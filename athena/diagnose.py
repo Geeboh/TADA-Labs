@@ -301,7 +301,8 @@ def _learning(base):
                 "scan":_metrics(scan,("cycle","source","cursor","upper","elapsed")),
                 "scan_counts":_metrics(scan.get("counts"),_LEARNING_COUNTS),
                 "last_step":_metrics(step,("at","rows","budget","seconds","study_replayed","study_proof_reused",
-                    "batch_rows","fetch_seconds","replay_seconds","scan_seconds","forecast_seconds"))}
+                    "batch_rows","fetch_seconds","replay_seconds","scan_seconds","forecast_seconds",
+                    "load_seconds","connect_seconds","proof_open_seconds","proof_close_seconds","challenge_seconds"))}
         stamp=_metrics(step,("at",)).get("at")
         if stamp is not None and 0<=time.time()-stamp:
             result["step_age_seconds"]=round(time.time()-stamp,3)
@@ -318,6 +319,41 @@ def _learning(base):
         return result
     except (OSError,ValueError,KeyError,TypeError,AttributeError,RecursionError):
         return {"status":"unavailable"}
+
+
+
+def _observer_intervals(base, since):
+    """Export bounded existing observer samples, not query text or events."""
+    import sqlite3
+    path=base/"instrument.db"
+    if path.is_symlink() or not path.is_file():
+        return []
+    out=[]
+    with closing(sqlite3.connect(path.absolute().as_uri()+"?mode=ro",uri=True,timeout=.15)) as db:
+        db.execute("PRAGMA query_only=ON")
+        rows=db.execute("SELECT sample,departments FROM measurements WHERE time>=? ORDER BY rowid DESC LIMIT 24",
+                        (since,)).fetchall()
+    for raw,parts in reversed(rows):
+        if len(raw)>128<<10 or len(parts)>256<<10:
+            continue
+        sample=json.loads(raw)
+        data=_metrics(sample,("time","period","requests","httpMs","httpP95","httpP99",
+                              "slow_query_threshold_ms","slow_query_dropped","stage_dropped"))
+        sites=[]
+        for site in sample.get("slow_query_sites",[])[:32]:
+            name=site.get("site")
+            if isinstance(name,str) and re.fullmatch(r"athena\.[a-z_]+:[0-9]{1,6}",name):
+                sites.append(dict(site=name,**_metrics(site,("calls","errors","total_ms","p95"))))
+        data["slow_query_sites"]=sites
+        data["stages"]=[dict(name=row["name"],**_metrics(row,("calls","errors","ms","p95","p99")))
+                        for row in json.loads(parts) if row.get("name") in
+                        ("HTTP operations","Learning state serialization","Learning state publication",
+                         "Historical learning","Discovery lead batch","Discovery reservoir refill",
+                         "Reservoir speculative grammar","Research admission","Historical learning scheduler",
+                         "Receipt decode and validate","Receipt insert","Receipt exact readback","Receipt durable commit",
+                         "Batch discovery merit")]
+        out.append(data)
+    return out
 
 
 def _assessment(samples):
@@ -410,6 +446,9 @@ def series(base, seconds=30):
         finally:
             sample["read_ms"] = round((time.monotonic()-began)*1000, 2)
     result = dict(format=1, samples=samples, assessment=_assessment(samples))
+    if base:
+        with suppress(Exception):
+            result["observer_intervals"]=_observer_intervals(base,time.time()-seconds-5)
     revision=workspace.ROOT.name
     if not re.fullmatch(r"[0-9a-f]{40}",revision):
         with suppress(Exception):

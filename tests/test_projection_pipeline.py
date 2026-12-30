@@ -164,6 +164,14 @@ class Pipeline(unittest.TestCase):
              patch.object(knowledge_learning,"step",side_effect=census):
             r.learn_history(16)
         r.history_census.clear()
+        def large_census(*args,**kwargs):
+            self.assertTrue(r.history_census.is_set())
+            self.assertTrue(kwargs.get("census_only"))
+        with patch.object(ledger,"connect",return_value=Connection()), \
+             patch.object(dispatch.discovery_frontier,"history_step"), \
+             patch.object(knowledge_learning,"step",side_effect=large_census):
+            r.learn_history(64,census_only=True)
+        r.history_census.clear()
         with patch.object(ledger,"connect",return_value=Connection()), \
              patch.object(dispatch.discovery_frontier,"history_step"), \
              patch.object(knowledge_learning,"step",side_effect=lambda *a:self.assertFalse(r.history_census.is_set())):

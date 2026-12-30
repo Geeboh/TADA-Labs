@@ -130,6 +130,11 @@ class AnalyticsTests(unittest.TestCase):
         actual=scan(True)
         self.assertEqual(actual.pop("trial_summary_reused"),197)
         self.assertEqual(actual,scan(False))
+        # The miss with a current source identity is now usable on the next
+        # snapshot; the removed identity must still fall back to raw data.
+        again=scan(True)
+        self.assertEqual(again.pop("trial_summary_reused"),199)
+        self.assertEqual(again,scan(False))
         # Null lab with an omitted packet field is malformed, even if
         # claimed digest and the stringified row identity happen to match.
         packet=dict(case=1,outcome="Negative")

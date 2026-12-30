@@ -355,7 +355,11 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
                 return self.wfile.write(rules_html)
             if self.path == "/api/operations":
                 # HTTP availability and director readiness are distinct.
-                return self.reply(200,**operational_state())
+                began=time.perf_counter()
+                try:
+                    return self.reply(200,**operational_state())
+                finally:
+                    instrument.emit_stage("HTTP operations",time.perf_counter()-began)
             if self.path == "/api/status":
                 if operations and operations.snapshot()["state"]=="starting":
                     return self.reply(503,error="Scientific recovery in progress")

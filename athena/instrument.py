@@ -13,6 +13,8 @@ _buffer = deque(maxlen=8192)
 _lost = 0
 _stage_buffer = deque(maxlen=8192)
 _stage_lost = 0
+_query_buffer = deque(maxlen=4096)
+_query_lost = 0
 
 
 def heartbeat():
@@ -35,6 +37,14 @@ def emit_stage(name, seconds, *, error=False):
     _stage_buffer.append((name,seconds*1000,error))
 
 
+def emit_query(site, seconds, *, error=False):
+    """Slow ledger calls only, fixed installed call-site, no SQL or binds."""
+    global _query_lost
+    if len(_query_buffer)==_query_buffer.maxlen:
+        _query_lost+=1
+    _query_buffer.append((site,seconds*1000,error))
+
+
 def measured(name, *, http=False):
     def decorate(fn):
         @wraps(fn)
@@ -50,12 +60,16 @@ def measured(name, *, http=False):
     return decorate
 
 
+def _percentile(data, q):
+    return round(sorted(data)[math.ceil(q*len(data))-1], 3) if data else None
+
+
 def _p95(data):
     return round(sorted(data)[math.ceil(.95*len(data))-1], 3) if data else None
 
 
 def drain():
-    global _lost, _stage_lost
+    global _lost, _stage_lost, _query_lost
     now = time.monotonic()
     values = defaultdict(list)
     failed = defaultdict(int)
@@ -79,10 +93,23 @@ def drain():
         values[name].append(ms)
         failed[name] += fault
     stage_dropped, _stage_lost = _stage_lost, 0
-    departments = [dict(name=k, calls=len(v), errors=failed[k], ms=round(sum(v)/len(v), 3), p95=_p95(v))
+    queries=defaultdict(list)
+    query_errors=defaultdict(int)
+    for _ in range(len(_query_buffer)):
+        name,ms,error=_query_buffer.popleft()
+        queries[name].append(ms)
+        query_errors[name]+=error
+    query_dropped,_query_lost=_query_lost,0
+    # Top 32 by interval total, not lifetime cumulative time. Names are
+    # bounded installed call sites; never export SQL or caller-supplied data.
+    query_sites=[dict(site=k,calls=len(v),errors=query_errors[k],total_ms=round(sum(v),3),p95=_p95(v))
+                 for k,v in sorted(queries.items(),key=lambda pair:sum(pair[1]),reverse=True)[:32]]
+    departments = [dict(name=k, calls=len(v), errors=failed[k], ms=round(sum(v)/len(v), 3), p95=_p95(v),p99=_percentile(v,.99))
                    for k,v in values.items()]
     return dict(transactions=len(sql), retries=retries, contention=busy, errors=errors, dropped=dropped, stage_dropped=stage_dropped,
                 jobs=jobs, requests=len(http), httpMs=round(sum(http)/len(http),3) if http else None,
+                httpP95=_p95(http),httpP99=_percentile(http,.99),
+                slow_query_sites=query_sites,slow_query_dropped=query_dropped,slow_query_threshold_ms=2,
                 p95=_p95(sql), lag=round(now-_pulse, 2) if _pulse else None,
                 uptime=int(now-_start)), departments
 

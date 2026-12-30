@@ -120,6 +120,22 @@ class Operations(unittest.TestCase):
         self.assertEqual(result["dropped"],0)
         self.assertGreater(result["stage_dropped"],0)
 
+    def test_query_detail_bounded_and_http_tail_separate(self):
+        instrument.drain()
+        instrument.emit("request",.001,http=True)
+        instrument.emit("request",.2,http=True)
+        for _ in range(4200):
+            instrument.emit_query("athena.work_queue:10",.003)
+        instrument.emit_query("athena.ledger:20",.1,error=True)
+        summary,departments=instrument.drain()
+        self.assertEqual(summary["requests"],2)
+        self.assertEqual(summary["httpP99"],200.0)
+        self.assertGreater(summary["slow_query_dropped"],0)
+        self.assertEqual(summary["dropped"],0)
+        sites={site["site"]:site for site in summary["slow_query_sites"]}
+        self.assertEqual(sites["athena.ledger:20"]["errors"],1)
+        self.assertEqual(sites["athena.work_queue:10"]["calls"],4095)
+
     def test_progress_displays_recent_rate_separately(self):
         with patch.object(doctor_verify,"report") as report, patch.object(doctor_verify.time,"monotonic",side_effect=[0,0,4,4,8,8]):
             p=doctor_verify.Progress("fixture",1000)
