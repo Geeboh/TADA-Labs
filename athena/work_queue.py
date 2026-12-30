@@ -59,6 +59,8 @@ def _job_values(topic,params,parent=None,*,kind="phase",spec=None):
         programme,title,metric,_ = phase.TOPICS[topic]
         owner = phase.owner_lab(topic)
         question = title
+        if topic in phase.phase_polymorph.TOPICS:
+            question += " · "+", ".join(phase.phase_polymorph.original_ids(topic))+" · STD-KTR-01: "+phase.TOPICS[topic][3]
         if params:
             from .investigations import describe
             question = describe(topic,params)

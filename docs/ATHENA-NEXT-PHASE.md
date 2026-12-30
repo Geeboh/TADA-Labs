@@ -95,3 +95,10 @@ RAD-14, BIT-06/11, URO-13/20/116/134. The finite initial study wave is
 seeded after DATA witnesses; every older root remains. Measured positive,
 equal and adverse relationships feed additional bounded grammar questions.
 No new lab identity or production admission.
+
+## POLYMORPH — IDEA-059
+
+[Owner-approved A–P register and runnable studies](IDEA-059-POLYMORPH.md)
+coordinate passive cross-format representations, shared payloads, portable
+reference decoders, selective access and partial-failure tradeoffs. Uses
+existing research slots and branches; no new lab ID or release admission.

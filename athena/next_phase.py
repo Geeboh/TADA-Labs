@@ -14,7 +14,7 @@ import zlib
 
 from . import maintenance, memory_research, qualification_study as q, workspace as w
 from .deep_dive import _save_json
-from . import phase_database, phase_resources, phase_math, phase_storage, phase_knowledge, phase_atlas, phase_geometry
+from . import phase_database, phase_resources, phase_math, phase_storage, phase_knowledge, phase_atlas, phase_geometry, phase_polymorph
 
 TOPICS = {
     "exact-reuse": ("CE", "Eliminate repeated exact computation", "compute", "STD-KTR-01: ATHENA, TADA"),
@@ -28,7 +28,7 @@ TOPICS = {
     "local-recovery": ("ER", "Eliminate unrelated recovery work", "touched", "SISYPHUS, PHOENIX"),
 }
 LEGACY_TOPICS = dict(TOPICS)
-EXTENSIONS = (phase_database, phase_math, phase_storage, phase_resources, phase_atlas, phase_geometry)
+EXTENSIONS = (phase_database, phase_math, phase_storage, phase_resources, phase_atlas, phase_geometry, phase_polymorph)
 for module in EXTENSIONS:
     TOPICS.update(module.TOPICS)
 
@@ -187,6 +187,11 @@ def compare(topic, arms):
     try:
         if topic not in TOPICS or [a["arm"] for a in arms]!=list("ABBA"):
             return rejected("Incomplete matched comparison")
+        polymorph = topic in phase_polymorph.TOPICS
+        if polymorph and not phase_polymorph.consistent(topic, arms):
+            return rejected("POLYMORPH contract or deterministic observation changed")
+        if not polymorph and any(a.get("profile")==phase_polymorph.PROFILE for a in arms):
+            return rejected("Mismatched POLYMORPH comparison")
         geometry = topic in phase_geometry.TOPICS
         if geometry and not phase_geometry.consistent(topic, arms):
             return rejected("Geometry contract or deterministic observation changed")
@@ -221,9 +226,24 @@ def compare(topic, arms):
         known=[k for k in COSTS if all(a["cost"][k] is not None for a in arms)]
         worse=[k for k in known if any((arms[j]["cost"][k]<arms[i]["cost"][k] if k=="R" else
                   arms[j]["cost"][k]>arms[i]["cost"][k]) for i,j in ((0,1),(3,2)))]
-        if geometry:
+        if geometry or polymorph:
             worse += [k for k in work_keys if all(a["work"][k] is not None for a in arms)
                       and any(arms[j]["work"][k]>arms[i]["work"][k] for i,j in ((0,1),(3,2)))]
+        if polymorph:
+            # The aggregate is not evidence of universality. Report held-out
+            # costs and all adverse/tied fixtures separately from timings.
+            detail_key = {"Bs":"stored","touched":"touched","compute":"compute","unrecovered":"unrecovered"}[metric]
+            cases = {name:[arms[j]["details"][name][detail_key] for j in (0,1)]
+                     for name in arms[0]["details"]}
+            held = [v for name,v in cases.items() if name.startswith("held-out")]
+            held_base, held_candidate = [sum(v[i] for v in held) for i in (0,1)]
+            support = min(gains)>0 and held_base>held_candidate
+            return dict(supported=support,gain=min(gains),metric=metric,
+                        reason=("Repeatable structural saving on synthetic and held-out fixtures; receiving qualification required"
+                                if support else "No repeatable saving including held-out fixtures"),
+                        tradeoffs=worse,unknown=[k for k in COSTS if k not in known],
+                        dominates_known=False,case_values=cases,
+                        held_out_values=[held_base,held_candidate])
         return dict(supported=min(gains)>0,gain=min(gains),metric=metric,
                     reason="Repeatable structural saving; receiving qualification required" if min(gains)>0 else "No repeatable structural saving",
                     tradeoffs=worse,unknown=[k for k in COSTS if k not in known],
@@ -246,6 +266,8 @@ def history(base):
 
 
 def owner_lab(topic):
+    if topic in phase_polymorph.TOPICS:
+        return phase_polymorph.OWNERS.get(topic)
     programme=TOPICS[topic][0]
     return {"ASI":"LAB-004","ARGUS":"LAB-005"}.get(programme)
 
@@ -319,7 +341,8 @@ def evidence(base,verified_pins=None):
         if not d["supported"] or not r.get("id") or r.get("decision")!=d:
             continue
         if (topic in phase_atlas.TOPICS and
-                r.get("implementation_revision", r["revision"]) != r["revision"]):
+                r.get("implementation_revision", r["revision"]) != r["revision"]
+                or topic in phase_polymorph.TOPICS and r.get("implementation_revision") != r["revision"]):
             continue
         lab=owner_lab(topic)
         if lab:
@@ -336,6 +359,12 @@ def evidence(base,verified_pins=None):
             contract=phase_knowledge.applicability_contract(r,topic,d,owner=lab or TOPICS[topic][0],recipient=TOPICS[topic][3])
         except (ValueError,TypeError,KeyError):
             continue
+        if topic in phase_polymorph.TOPICS:
+            contract["original_research_ids"] += phase_polymorph.original_ids(topic)
+            contract["candidate_recipients"] = TOPICS[topic][3].split(" / ")
+            contract["counterexamples"] = [
+                f"{name}: candidate {v[1]}, baseline {v[0]} ({d['metric']})"
+                for name,v in d["case_values"].items() if v[1]>=v[0]]
         result.append(dict(programme=TOPICS[topic][0],topic=topic,time=r["time"],revision=r["revision"],
             evidence_id=r["id"],decision=d,transfer=TOPICS[topic][3],standard="STD-KTR-01",contract=contract,
             applicability=dict(domain=scope,limits=limits,source=first["source"],implementation_revision=r.get("implementation_revision") or r["revision"],
@@ -375,12 +404,27 @@ def dashboard(base,pin_status=None):
         pins[lab_id]=dict(pin=lab,status=status,verified_at=observed.get("time") if verified else None)
     for topic,(programme,title,metric,_) in TOPICS.items():
         last=next((r for r in rows if r["topic"]==topic
-                   and (topic not in phase_atlas.TOPICS or r.get("revision")==w.ROOT.name)),{})
+                   and (topic not in phase_atlas.TOPICS and topic not in phase_polymorph.TOPICS or r.get("revision")==w.ROOT.name)),{})
         lab_id=owner_lab(topic)
         status=pins.get(lab_id,{}).get("status","Pinned")
         disposition=("Supported pilot" if last.get("decision",{}).get("supported") else "Not supported / deferred") if last else "Queued"
         agenda.append(dict(topic=topic,programme=programme,title=title,metric=metric,
                            status=status if status!="Pinned" else disposition,latest=last.get("time"),reason=last.get("decision",{}).get("reason")))
+        if topic in phase_polymorph.TOPICS:
+            item=agenda[-1]
+            item.update(original_research_ids=phase_polymorph.original_ids(topic),
+                        recipients=TOPICS[topic][3].split(" / "),
+                        qualification="Independent recipient qualification required")
+            if last:
+                checked=compare(topic,last.get("arms",[]))
+                if ("gain" in checked and checked==last["decision"]
+                        and last.get("implementation_revision")==last["revision"]):
+                    item.update(case_values=checked["case_values"],held_out_values=checked["held_out_values"],
+                                reason=checked["reason"])
+                    if status=="Pinned":
+                        item["status"]="Supported pilot" if checked["supported"] else "Negative / mixed pilot retained"
+                else:
+                    item.update(status="Incomplete or inconsistent",reason="Comparison or revision mismatch")
         if topic in phase_atlas.TOPICS:
             # Keep the last per-topic cost visible after it ages out of the
             # 16-study detail picker. Only display a validated matched result.

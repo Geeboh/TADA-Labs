@@ -25,6 +25,7 @@ Approved research does not mean the selected codec, data format, software implem
 | ATHENA-META | [Institutional research](ATHENA-INTELLIGENCE.md) | Studies past research decisions and tests forecasts against future outcomes on `improvement/athena-meta`. |
 | ATHENA-RESEARCH | [Technical and scientific methodology research](ATHENA-RESEARCH.md) | Dedicated autonomous programme register and disposable comparative technical studies, including database architecture and performance and [adaptive memory-first execution (STD-MFE-01)](STD-MFE-01.md). |
 | ATHENA-ENGINEERING | [Operational repair and verification](ATHENA-ENGINEERING.md) | Extends ATHENA-META with isolated source repair studies, independent review, guarded releases and local regression monitoring. |
+| POLYMORPH | [IDEA-059 — Multi-Interpretation Information Architecture](IDEA-059-POLYMORPH.md) | Owner-approved A–P; nine bounded synthetic topics in existing ATHENA-RESEARCH and labs. Registration, execution, independent qualification and adoption are separate. |
 | ATHENA | Research methodology | Isolated side lab for reversible scheduling policy changes. |
 
 Institutional register: see [next-phase research](ATHENA-NEXT-PHASE.md) for CE, ASI, UKR, ER and RA; existing laboratory IDs and scope are unchanged.
