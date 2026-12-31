@@ -148,6 +148,35 @@ class ProofJournal(unittest.TestCase):
             with self.open():
                 pass
 
+    def test_observed_load_reports_completed_cache_bytes_not_idle_time(self):
+        with self.open(memory=2048,profile=False) as cache:
+            cache.save("trial",[(str(i),"fp") for i in range(100)])
+        path=next(self.root.glob("*.proofs"))
+        size=path.stat().st_size
+        with patch.object(v,"report") as messages:
+            with self.open(memory=2048) as cache:
+                self.assertTrue(cache.hit("trial","0","fp"))
+                self.assertEqual(cache.count("trial"),100)
+            lines=[x.args[0] for x in messages.call_args_list]
+            self.assertIn(f"Loading proof journal index: {size:,}/{size:,} bytes processed",lines)
+        with patch.object(v,"report") as messages:
+            with self.open(memory=2048,profile=False) as cache:
+                self.assertTrue(cache.hit("trial","0","fp"))
+            self.assertFalse(messages.called)
+        clock=[0.]
+        with patch.object(j.time,"monotonic",lambda:clock[0]),patch.object(v,"report") as messages:
+            work=j._Work("fixture","bytes",enabled=True,total=2)
+            clock[0]=200
+            work.advance(0)
+            self.assertEqual(messages.call_count,1)
+            work.advance(1)
+            self.assertEqual(messages.call_count,2)
+            clock[0]=400
+            work.advance(0)
+            self.assertEqual(messages.call_count,2)
+            work.advance(1)
+            self.assertEqual(messages.call_count,3)
+
     def test_disk_index_exact_and_corrupt_routing_is_a_miss(self):
         from athena import proof_index
         with self.open(memory=2048) as cache:

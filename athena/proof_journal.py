@@ -32,10 +32,52 @@ def _version(fd):
     return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
 
 
+class _Work:
+    """Report completed cache maintenance work, never an idle heartbeat.
+
+    These counts describe inspected bytes/rows, not authenticated evidence.
+    A blocked read, fsync, SQLite query or index operation emits nothing.
+    """
+    def __init__(self,label,unit,*,enabled,total=None):
+        self.label,self.unit,self.enabled,self.total=label,unit,enabled,total
+        self.done=self.reported=0
+        self.last=time.monotonic()
+        if enabled:
+            self._emit()
+
+    def _emit(self):
+        from . import doctor_verify as v
+        total=f"/{self.total:,}" if self.total is not None else ""
+        v.report(f"{self.label}: {self.done:,}{total} {self.unit} processed")
+        self.reported=self.done
+        self.last=time.monotonic()
+
+    def advance(self,n):
+        if self.enabled:
+            self.done+=n
+            if self.done>self.reported and time.monotonic()-self.last>=2:
+                self._emit()
+
+    def finish(self):
+        if self.enabled and self.done>self.reported:
+            self._emit()
+
+
+def _count_lines(source,size,observe):
+    work=_Work("Counting proof journal records","bytes",enabled=observe,total=size)
+    lines=0
+    for block in iter(lambda:source.read(1<<20),b""):
+        lines+=block.count(b"\n")
+        work.advance(len(block))
+    work.finish()
+    return lines
+
+
 class JournalProofs:
-    def __init__(self, fd, secret, authority, *, memory=MAX_MEMORY, disk=MAX_DISK, memo=None, path=None):
+    def __init__(self, fd, secret, authority, *, memory=MAX_MEMORY, disk=MAX_DISK, memo=None, path=None, observe=False):
         self.fd, self.secret, self.authority = fd, secret, authority
         self.memory, self.disk, self.path = memory, disk, path
+        self.observe=observe
         self.disabled = False
         self.index = OrderedDict()
         self.counts = {}
@@ -64,10 +106,11 @@ class JournalProofs:
                 from . import proof_index
                 with os.fdopen(os.dup(fd),"rb") as source:
                     source.seek(0)
-                    lines=sum(block.count(b"\n") for block in iter(lambda:source.read(1<<20),b""))
+                    lines=_count_lines(source,size,self.observe)
                 self.disk_index=proof_index.Index(fd,lines+1,path.parent if path else None)
             except OSError:
                 self.disk_index_failed=True
+        work=_Work("Loading proof journal index","bytes",enabled=self.observe,total=size)
         with os.fdopen(os.dup(fd),"rb") as source:
             source.seek(0)
             offset=0
@@ -78,6 +121,7 @@ class JournalProofs:
                     self.close_index()
                     raise ValueError("Oversized proof journal entry")
                 if not line.strip():
+                    work.advance(len(line))
                     continue
                 try:
                     if not line.endswith(b"\n"):
@@ -95,6 +139,8 @@ class JournalProofs:
                     self.metrics["loaded"]+=1
                 except (ValueError,TypeError,UnicodeError,RecursionError):
                     self.metrics["rejected"]+=1
+                work.advance(len(line))
+        work.finish()
         self.metrics["load_seconds"]=time.monotonic()-t
 
     def _disk(self):
@@ -108,10 +154,12 @@ class JournalProofs:
             # Independent descriptor avoids changing the append position.
             with os.fdopen(os.dup(self.fd),"rb") as source:
                 source.seek(0)
-                total=sum(block.count(b"\n") for block in iter(lambda:source.read(1<<20),b""))
+                size=os.fstat(self.fd).st_size
+                total=_count_lines(source,size,self.observe)
                 index=proof_index.Index(self.fd,total+1,self.path.parent if self.path else None)
                 source.seek(0)
                 offset=0
+                work=_Work("Rebuilding proof routing index","bytes",enabled=self.observe,total=size)
                 for line in iter(lambda:source.readline(MAX_LINE+1),b""):
                     if len(line)>MAX_LINE:
                         raise ValueError("Oversized proof journal entry")
@@ -122,6 +170,8 @@ class JournalProofs:
                     except (ValueError,TypeError,UnicodeError,RecursionError):
                         pass
                     offset+=len(line)
+                    work.advance(len(line))
+                work.finish()
             self.disk_index=index
         except (OSError,ValueError):
             if index is not None:
@@ -266,12 +316,15 @@ class JournalProofs:
                         source.readline(MAX_LINE+1)
                     else:
                         source.seek(0)
+                    work=_Work("Compacting derived proof journal","bytes",enabled=self.observe,total=end-source.tell())
                     for line in iter(lambda:source.readline(MAX_LINE+1),b""):
                         try:
                             if len(line)<=MAX_LINE and line.endswith(b"\n") and self.valid(*json.loads(line)):
                                 stream.write(line)
                         except (ValueError,TypeError,UnicodeError,RecursionError):
-                            continue
+                            pass
+                        work.advance(len(line))
+                    work.finish()
                 for line in self.pending:
                     if stream.tell()+len(line)<=self.disk:
                         stream.write(line)
@@ -387,7 +440,7 @@ def open_journal(directory,secret,authority,legacy,*,memory=MAX_MEMORY,disk=MAX_
                 _memo[1][4].close()
             _memo=None
         try:
-            cache=JournalProofs(fd,secret,authority,memory=memory,disk=disk,memo=memo,path=path)
+            cache=JournalProofs(fd,secret,authority,memory=memory,disk=disk,memo=memo,path=path,observe=profile)
         except BaseException:
             if memo is not None and memo[4] is not None:
                 memo[4].close()
@@ -426,13 +479,16 @@ def open_journal(directory,secret,authority,legacy,*,memory=MAX_MEMORY,disk=MAX_
                     if any((directory/(legacy+suffix)).exists() or (directory/(legacy+suffix)).is_symlink()
                            for suffix in ("-journal","-wal","-shm")):
                         raise ValueError("Legacy proof cache requires recovery")
+                    work=_Work("Importing legacy derived proofs","rows",enabled=profile)
                     with closing(sqlite3.connect(old.absolute().as_uri()+"?mode=ro&immutable=1",uri=True)) as db:
                         for kind,identity,fp,checked,mac in db.execute(
                             "SELECT kind,identity,fingerprint,checked,mac FROM proofs WHERE authority=?",(authority,)):
                             if cache.valid(kind,identity,fp,checked,mac):
                                 cache.add(kind,identity,fp,checked,mac)
+                            work.advance(1)
                             if cache.disabled:
                                 break
+                    work.finish()
                     cache.flush()
                 except (OSError, ValueError, sqlite3.Error):
                     v.report("Legacy proof import unavailable; missing proofs will be rechecked")

@@ -201,6 +201,52 @@ class Checkpoints(unittest.TestCase):
             with self.assertRaises(ValueError):
                 q._attach_hashes(db,"trials",[row[:13]],dict(hash_seconds=0.,hash_batches=0,hash_bytes=0))
 
+    def test_exact_progress_only_source_aliases_preserve_proof_context(self):
+        from athena import proof_compat
+        reader=SimpleNamespace(db=SimpleNamespace(authority_id="a",cold_payloads=True),
+                               validator="b",key=b"x"*32)
+        old=["66c6c4153e6f5245428424d787d1fbd2b4ae9e7c8354471b5444c5e706f8e908",
+             "cd8ced901fd4920c96339c0f0fb38e8f87e682beccaa9b4790bee32695dd6d80"]
+        self.assertEqual(q.context(reader,"epoch"),q._fingerprint("parquet-qualification-v1",
+            "a","epoch","b",True,sha256(reader.key).hexdigest(),old))
+        path=self.base/"cold_storage.py"
+        changed=Path(cold.__file__).read_bytes()+b"\n# changed after review"
+        path.write_bytes(changed)
+        self.assertEqual(proof_compat.source_digest(path),sha256(changed).hexdigest())
+
+    def test_read_only_archive_inventory_reports_only_completed_checks(self):
+        clock=[0.]
+        reader=cold.Reader.__new__(cold.Reader)
+        reader.directory=self.base
+        reader.pending=None
+        reader.inventory={}
+        for n in range(3):
+            raw=bytes([n])*128
+            digest=sha256(raw).hexdigest()
+            path=self.base/(digest+".parquet")
+            path.write_bytes(raw)
+            path.chmod(0o600)
+            reader.inventory[digest]=(len(raw),1,len(raw))
+        reader.manifests=lambda **kw:reader.inventory
+        original=reader.check_file
+        def check(file,**kwargs):
+            result=original(file,**kwargs)
+            clock[0]+=3
+            return result
+        reader.check_file=check
+        with patch.object(v,"report") as messages,patch.object(v.time,"monotonic",lambda:clock[0]):
+            self.assertEqual(reader.check_inventory(full=True,observe=True),3)
+            lines=[x.args[0] for x in messages.call_args_list]
+            for n in range(4):
+                self.assertTrue(any(f"Parquet startup segments {n}/3" in line for line in lines),lines)
+            self.assertIn("Reading Parquet segment registry",lines)
+        last=next(reversed(reader.inventory))
+        (self.base/(last+".parquet")).write_bytes(b"x"*128)
+        with patch.object(v,"report") as messages,patch.object(v.time,"monotonic",lambda:clock[0]):
+            with self.assertRaisesRegex(ValueError,"segment hash differs"):
+                reader.check_inventory(full=True,observe=True)
+            self.assertFalse(any("Parquet startup segments 3/3" in x.args[0] for x in messages.call_args_list))
+
     def test_legacy_hot_namespace_only_for_exact_reviewed_contract(self):
         reader=SimpleNamespace(db=SimpleNamespace(authority_id="a",cold_payloads=True),
                                validator="b",key=b"x"*32)
