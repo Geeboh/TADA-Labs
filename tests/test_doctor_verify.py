@@ -263,10 +263,13 @@ class NativeDoctor(unittest.TestCase):
         trial_count,receipt_count,reused=self.verify()
         self.assertEqual((trial_count,receipt_count),(260,260))
         self.assertGreaterEqual(reused,260+128)
-        path=self.base/"doctor-proofs-v1"/"proofs.db"
-        with closing(sqlite3.connect(path)) as cache,cache:
-            cache.execute("UPDATE proofs SET mac=? WHERE kind='trials' AND identity='verify-0'",("0"*64,))
-            cache.execute("UPDATE proofs SET checked=0 WHERE kind='trials' AND identity='verify-1'")
+        from test_proof_journal import rewrite_proofs
+        def corrupt(row):
+            if row[:2]==["trials","verify-0"]:
+                row[4]="0"*64
+            if row[:2]==["trials","verify-1"]:
+                row[3]=0
+        rewrite_proofs(self.base/"doctor-proofs-v1",corrupt)
         self.assertEqual(self.verify(),(260,260,518))
         self.assertEqual(self.verify(),(260,260,520))
 
@@ -383,8 +386,11 @@ class NativeDoctor(unittest.TestCase):
                 self.assertEqual(self.verify(),(12,36,48))
             # Corrupt a derived checkpoint; authenticated per-row proofs may
             # still avoid downloading the current identical hot bytes.
-            with closing(sqlite3.connect(self.base/"doctor-proofs-v1"/"proofs.db")) as cache,cache:
-                cache.execute("UPDATE proofs SET mac='bad' WHERE kind='parquet-partition-receipts'")
+            from test_proof_journal import rewrite_proofs
+            def corrupt(row):
+                if row[0]=="parquet-partition-receipts":
+                    row[4]="bad"
+            rewrite_proofs(self.base/"doctor-proofs-v1",corrupt)
             self.assertEqual(self.verify(),(12,36,48))
             key,checksum,raw=self.receipt(35)
             with closing(ledger.connect(self.base,read_only=True)) as reader:

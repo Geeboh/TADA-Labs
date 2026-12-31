@@ -4,13 +4,12 @@ Only successful full structural replays can be recorded. The fingerprint is
 computed from every current replay input; changes, expiry, corruption, a
 different engine or an unavailable cache require an actual replay.
 """
-from contextlib import contextmanager, closing
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import inspect
 import os
 from pathlib import Path
-import sqlite3
 import stat
 import sys
 import time
@@ -51,43 +50,22 @@ def open_cache(base, db, validator):
                 os.fsync(stream.fileno())
         if len(key)!=32:
             raise ValueError("Unsafe learning proof key")
-        path=root/"replay.db"
-        os.close(proofs._safe_fd(path,os.O_CREAT|os.O_RDWR))
-        for suffix in ("-journal","-wal","-shm"):
-            side=root/("replay.db"+suffix)
-            if side.exists() or side.is_symlink():
-                os.close(proofs._safe_fd(side,os.O_RDONLY))
-        with closing(sqlite3.connect(path,timeout=.05)) as local:
-            local.execute("PRAGMA journal_mode=DELETE")
-            # Disposable derived results only; no change to authority durability.
-            local.execute("PRAGMA synchronous=FULL")
-            page=local.execute("PRAGMA page_size").fetchone()[0]
-            local.execute(f"PRAGMA max_page_count={MAX_BYTES//page}")
-            with local:
-                local.execute("""CREATE TABLE IF NOT EXISTS proofs(
-                    authority TEXT NOT NULL,kind TEXT NOT NULL,identity TEXT NOT NULL,
-                    fingerprint TEXT NOT NULL,checked INTEGER NOT NULL,mac TEXT NOT NULL,
-                    PRIMARY KEY(authority,kind,identity)) WITHOUT ROWID""")
-                local.execute("CREATE INDEX IF NOT EXISTS age ON proofs(checked)")
-            namespace=hashlib.sha256(proofs.packed([
-                "learning-replay-v1",getattr(db,"schema",None),getattr(db,"authority_id",None),
-                getattr(db,"source_sha256",None),sys.version,list(sys.version_info),
-                zlib.ZLIB_VERSION,zlib.ZLIB_RUNTIME_VERSION,
-                hashlib.sha256(Path(discovery.__file__).read_bytes()).hexdigest(),
-                inspect.getsource(validator),inspect.getsource(Replay.fingerprint),
-                inspect.getsource(proofs.Proofs.hit),inspect.getsource(proofs.Proofs.mac)])).hexdigest()
-            cache=Replay(LearningProofs(local,key,namespace))
+        namespace=hashlib.sha256(proofs.packed([
+            "learning-replay-v1",getattr(db,"schema",None),getattr(db,"authority_id",None),
+            getattr(db,"source_sha256",None),sys.version,list(sys.version_info),
+            zlib.ZLIB_VERSION,zlib.ZLIB_RUNTIME_VERSION,
+            hashlib.sha256(Path(discovery.__file__).read_bytes()).hexdigest(),
+            inspect.getsource(validator),inspect.getsource(Replay.fingerprint),
+            inspect.getsource(proofs.Proofs.hit),inspect.getsource(proofs.Proofs.mac)])).hexdigest()
+        from . import proof_journal
+        with proof_journal.open_journal(root,key,namespace,"replay.db",memory=MAX_BYTES//4,disk=MAX_BYTES,profile=False,remember=True) as local:
+            cache=Replay(local)
             try:
                 yield cache
             finally:
                 cache.flush()
     finally:
         os.close(lock)
-
-
-class LearningProofs(proofs.Proofs):
-    def disable(self):
-        self.disabled=True
 
 
 class Replay:
@@ -109,21 +87,5 @@ class Replay:
     def flush(self):
         if not self.pending or self.proof.disabled:
             return
-        # Reclaim only old derived proofs. Keep work bounded in every step.
-        try:
-            # Prune and authenticate new proofs in ONE SQLite transaction
-            # with the original FULL durability. No second commit/fsync group.
-            now=int(time.time())
-            with self.proof.db:
-                self.proof.db.execute("""DELETE FROM proofs WHERE (authority,kind,identity) IN
-                    (SELECT authority,kind,identity FROM proofs WHERE checked<? ORDER BY checked LIMIT 512)""",
-                    (now-proofs.MAX_AGE,))
-                self.proof.db.executemany("""INSERT INTO proofs VALUES(?,?,?,?,?,?)
-                    ON CONFLICT(authority,kind,identity) DO UPDATE SET
-                    fingerprint=excluded.fingerprint,checked=excluded.checked,mac=excluded.mac""",
-                    [(self.proof.authority,"replay",key,fp,now,self.proof.mac("replay",key,fp,now))
-                     for key,fp in self.pending])
-        except sqlite3.Error:
-            self.proof.disable()
-            return
+        self.proof.save("replay",self.pending)
         self.pending.clear()

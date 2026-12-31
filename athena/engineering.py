@@ -41,17 +41,23 @@ def rollback_request(base,current):
 
 
 def revision_record(base,current,stage):
-    if not (base/DATABASE).is_file():
+    from . import backend
+    if backend.name(base)!="postgresql" and not (base/DATABASE).is_file():
         return
+    selected=None
     with closing(intelligence.readonly(base,DATABASE)) as db:
-        for row, in db.execute("SELECT record FROM jobs WHERE stage=?",(stage,)):
+        for row, in db.execute("SELECT record FROM jobs WHERE stage=? ORDER BY updated DESC,id",(stage,)):
             job = json.loads(row)
             if (job.get("merged")==current and updates.SHA.fullmatch(job["base"])
                     and job.get("approved")==job.get("head") and updates.SHA.fullmatch(job["head"])
                     and job["path"] in (lab.POLICY,*diagnosis._TARGETS)):
                 runtime = job.get("runtime",job["base"])
                 if updates.SHA.fullmatch(runtime):
-                    return dict(base=runtime,parent=job["base"],merged=current,path=job["path"])
+                    candidate=dict(base=runtime,parent=job["base"],merged=current,path=job["path"])
+                    if selected is not None and selected!=candidate:
+                        raise ValueError("Conflicting engineering rollback authority")
+                    selected=candidate
+    return selected
 
 
 def quarantined(root,base,sha):
@@ -65,6 +71,11 @@ def quarantined(root,base,sha):
 
 
 def journal(base):
+    from . import backend, history_native, history_authority
+    if backend.name(base)=="postgresql":
+        return history_native.HistorySession(base)
+    if history_authority.read(base)["phase"]!="legacy":
+        raise ValueError("Legacy history is not authoritative")
     path = base/DATABASE
     if path.is_symlink():
         raise ValueError("Linked engineering history")

@@ -324,13 +324,12 @@ def _learning(base):
 
 def _observer_intervals(base, since):
     """Export bounded existing observer samples, not query text or events."""
-    import sqlite3
+    from . import backend, intelligence
     path=base/"instrument.db"
-    if path.is_symlink() or not path.is_file():
+    if backend.name(base)!="postgresql" and (path.is_symlink() or not path.is_file()):
         return []
     out=[]
-    with closing(sqlite3.connect(path.absolute().as_uri()+"?mode=ro",uri=True,timeout=.15)) as db:
-        db.execute("PRAGMA query_only=ON")
+    with closing(intelligence.readonly(base,"instrument.db")) as db:
         rows=db.execute("SELECT sample,departments FROM measurements WHERE time>=? ORDER BY rowid DESC LIMIT 24",
                         (since,)).fetchall()
     for raw,parts in reversed(rows):

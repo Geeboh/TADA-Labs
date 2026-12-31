@@ -29,7 +29,7 @@ def migrate(base,dsn,*,backup_confirmed=False,prepare=None):
     base=Path(base)
     backend.driver(base)
     with (workspace.exclusive(base,"installation"),workspace.exclusive(base,"dashboard"),
-          workspace.exclusive(base),backend.transition(base),
+          workspace.exclusive(base),workspace.exclusive(base,"engineering"),backend.transition(base),
           resilience.admission(base/"control-admission.lock",priority=True,deadline=time.monotonic()+20)):
         cfg=backend.configuration(base)
         if cfg["backend"]=="postgresql":
@@ -257,7 +257,7 @@ def rollback(base,*,backup_confirmed=False):
     base=Path(base)
     backend.driver(base)
     with (workspace.exclusive(base,"installation"),workspace.exclusive(base,"dashboard"),
-          workspace.exclusive(base),backend.transition(base),
+          workspace.exclusive(base),workspace.exclusive(base,"engineering"),backend.transition(base),
           resilience.admission(base/"control-admission.lock",priority=True,deadline=time.monotonic()+20)):
         cfg=backend.configuration(base)
         if cfg["backend"]!="postgresql": raise ValueError("PostgreSQL is not authoritative")
@@ -293,6 +293,12 @@ def rollback(base,*,backup_confirmed=False):
                 frozen=destination/"pre-cutover.db"
                 os.link(old,frozen,follow_symlinks=False)
                 result_journal.sync_directory(destination)
+            # Joint reverse transfer: a previous runtime must not resume
+            # against stale operational history when the science ledger is
+            # restored. Keep both native catalogs and every original file.
+            from . import history_native, history_authority
+            if history_authority.read(base)["phase"]!="legacy":
+                history_native.transition_locked(base,db,cfg,False)
             # Record the verified replacement before replacing anything.
             # While this phase is present all ordinary readers fail closed.
             cfg.update(phase="rollback-prepared",rollback_sha256=storage_transition.qualified_snapshot(fresh),

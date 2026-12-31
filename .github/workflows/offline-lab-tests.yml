@@ -135,6 +135,8 @@ jobs:
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_storage_transition.py -v
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_postgres_ledger.py -v
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_operational_storage.py -v
+          "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_history_native.py -v
+          "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_sqlite_architecture.py -v
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_managed_storage.py -v
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_receipt_schema.py -v
           "$RUNNER_TEMP/athena-storage/bin/python" -B -m unittest discover -s tests -p test_direct_receipts.py -v
@@ -173,3 +175,4 @@ jobs:
           ATHENA_SCALE_FIXTURE: '1'
         run: |
           "$RUNNER_TEMP/athena-scale/bin/python" -B scripts/qualify-parquet-scale.py
+          "$RUNNER_TEMP/athena-scale/bin/python" -B scripts/qualify-proof-journal.py

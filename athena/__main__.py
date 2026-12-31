@@ -29,7 +29,7 @@ def cli():
     diagnostics.add_argument("--seconds", type=int, choices=range(121), default=30, metavar="0-120",
                              help="sample every five seconds for this long, or 0 for a snapshot")
     storage=subs.add_parser("storage",help="inspect or transfer the stopped ledger authority")
-    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts","indexes","profile","archive-convert","archive-audit","cold-prepare","cold-reclaim","cold-restore","cold-audit","cold-relocate","cold-plan"])
+    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts","indexes","profile","archive-convert","archive-audit","cold-prepare","cold-reclaim","cold-restore","cold-audit","cold-relocate","cold-plan","history-migrate","history-export"])
     storage.add_argument("--sample",type=int,choices=range(1,4097),default=None,metavar="1-4096",
                          help="profile only: maximum completed trial rows (default 512)")
     storage.add_argument("--backup-confirmed",action="store_true")
@@ -286,6 +286,14 @@ def main():
     base = workspace.home()
     if cmd=="storage":
         from . import backend, operational_storage
+        if args.action in ("history-migrate","history-export"):
+            from . import history_native
+            workspace.guard(workspace.ROOT)
+            if args.start:
+                raise ValueError("Operational history transfer requires a stopped runtime")
+            operation=history_native.migrate if args.action=="history-migrate" else history_native.export
+            show(operation(base,backup_confirmed=args.backup_confirmed))
+            return
         if args.action.startswith("cold-"):
             from . import cold_storage,doctor_verify
             workspace.guard(workspace.ROOT)
@@ -437,6 +445,8 @@ def main():
     if cmd == "dashboard":
         # Win admission before touching the ledger or publishing an endpoint.
         with workspace.dashboard_owner(base, args.managed), drain.session(base):
+            from . import history_native
+            history_native.require_production(base,workspace.ROOT)
             with closing(ledger.initialize(base)) as db:
                 ledger.settings(db)
                 dashboard(base, args, shutdown)

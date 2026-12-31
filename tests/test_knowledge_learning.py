@@ -2,7 +2,6 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
-import sqlite3
 from unittest.mock import patch
 import time
 import unittest
@@ -101,13 +100,12 @@ class KnowledgeLearning(unittest.TestCase):
         with self.db:
             self.db.execute("UPDATE discovery_measurements SET control=? WHERE job=?",
                             (json.dumps(d.measure(p,"A")[0]),identity))
-        with closing(sqlite3.connect(self.base/learning_proofs.NAME/"replay.db")) as cache,cache:
-            cache.execute("UPDATE proofs SET mac='bad'")
+        from test_proof_journal import rewrite_proofs
+        rewrite_proofs(self.base/learning_proofs.NAME,lambda row:row.__setitem__(4,"bad"))
         with patch.object(d,"measure",wraps=d.measure) as measured:
             self.cycle()
             self.assertGreaterEqual(measured.call_count,2)
-        with closing(sqlite3.connect(self.base/learning_proofs.NAME/"replay.db")) as cache,cache:
-            cache.execute("UPDATE proofs SET checked=0")
+        rewrite_proofs(self.base/learning_proofs.NAME,lambda row:row.__setitem__(3,0))
         with patch.object(d,"measure",wraps=d.measure) as measured:
             self.cycle()
             self.assertGreaterEqual(measured.call_count,2)

@@ -853,7 +853,91 @@ def dashboard_operational(address, timeout, *, supervised=False):
     finally:
         connection.close()
 
+def history_capable(version):
+    return all((version/"athena"/name).is_file() for name in ("history_native.py","history_authority.py"))
+
+
+def history_switch(state, version, native, dashboard, director):
+    """Transfer history under the caller's still-held lifecycle lock OFDs."""
+    if not history_capable(version):
+        raise ValueError("No qualified operational history transfer runtime")
+    # The older installer may be the caller of our runpy candidate. Recover
+    # its actual still-open installation lock OFD; do not reacquire by path
+    # or trust an environment variable claiming ownership.
+    info=(state/"installation.lock").lstat()
+    installation=None
+    for entry in Path("/proc/self/fd").iterdir():
+        try:
+            fd=int(entry.name)
+            held=os.fstat(fd)
+            if (held.st_dev,held.st_ino)!=(info.st_dev,info.st_ino):
+                continue
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            installation=os.dup(fd)
+            break
+        except (OSError,ValueError):
+            continue
+    if installation is None:
+        raise ValueError("Operational history transfer requires installation ownership")
+    try:
+        command=[runtime_python(state,version),"-B","-S","-c",
+             "from athena.history_native import installer_transition; from pathlib import Path; import sys; "
+             "installer_transition(Path(sys.argv[1]),sys.argv[2]=='native',int(sys.argv[3]),int(sys.argv[4]),int(sys.argv[5]))",
+             str(state),"native" if native else "legacy",str(installation),str(dashboard.fileno()),str(director.fileno())]
+        with ui_wait("Transferring operational history",announce=False):
+            subprocess.run(command,cwd=version,check=True,pass_fds=(installation,dashboard.fileno(),director.fileno()))
+    finally:
+        os.close(installation)
+
+
+def launch_history(state,version,native):
+    with (state/"dashboard.lock").open("a") as dashboard,(state/"director.lock").open("a") as director:
+        fcntl.flock(dashboard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        fcntl.flock(director,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        history_switch(state,version,native,dashboard,director)
+
+
+class HistoryRecoveryRequired(BaseException):
+    """Fatal handoff barrier for older callers whose Exception handler
+    would otherwise select and start a history-incompatible runtime.
+    Only used if verified reverse transfer itself fails.
+    """
+
+
+def history_present(state):
+    return any(p.exists() or p.is_symlink() for p in (state/"operational-history.json",state/"operational-history-ever"))
+
+
 def launch(version, state, address, *, supervised=False):
+    # The first transition from a pre-history updater occurs here: the
+    # candidate launcher runs after the older caller has drained and selected
+    # it. Its failure path must return history before that caller restores
+    # the old executable, which does not understand the new marker.
+    capable=history_capable(version)
+    if capable:
+        if not (state/"ledger-backend.json").is_file():
+            raise ValueError("Installed production requires PostgreSQL; use storage setup before launch")
+        try:
+            launch_history(state,version,True)
+            return _launch_dashboard(version,state,address,supervised=supervised)
+        except BaseException as startup:
+            # Do not leave an older runtime with a stale SQLite history. If
+            # transfer back fails, the physical fences remain fail-closed.
+            if history_present(state):
+                try:
+                    launch_history(state,version,False)
+                except BaseException as recovery:
+                    raise HistoryRecoveryRequired("Operational history recovery required; retain selected runtime and recover before restarting") from recovery
+            raise
+    # This wrapper also handles rollback launches from the new installer.
+    if history_present(state):
+        if not history_capable(HERE):
+            raise ValueError("Operational history rollback requires a qualified transfer runtime")
+        launch_history(state,HERE,False)
+    return _launch_dashboard(version,state,address,supervised=supervised)
+
+
+def _launch_dashboard(version, state, address, *, supervised=False):
     log = state / "dashboard.log"
     if log.is_symlink():
         raise ValueError("Linked log file")
@@ -1003,7 +1087,22 @@ def guarded_switch(state, link, target, *, authority_version=None):
             except BlockingIOError as exc:
                 raise RuntimeError("Director still active; drain the pinned runtime before switching releases") from exc
             require_drained_journal(state,authority_version=authority_version)
-            switch(link,target)
+            old=link.resolve().parent if link.is_symlink() else None
+            transfer_version=None
+            # Forward transfer is after selection, before dashboard startup.
+            # Reverse transfer is before selecting the legacy executable.
+            if not history_capable(target.parent) and history_present(state):
+                version=authority_version or HERE
+                if not history_capable(version):
+                    version=HERE
+                history_switch(state,version,False,dashboard,lock)
+                transfer_version=version
+            try:
+                switch(link,target)
+            except BaseException:
+                if transfer_version is not None:
+                    history_switch(state,transfer_version,old is not None and history_capable(old),dashboard,lock)
+                raise
 
 
 def activate(link, previous, current, target, state, options, mode, address,
