@@ -269,28 +269,38 @@ def materialize(root, versions, ref):
         stage.mkdir(mode=0o700)
         print(f"ATHENA · Staging {sha[:12]}", flush=True)
         entries = []
-        for entry in git(root, "ls-tree", "-r", sha, "--", "athena", "athena-install",
-                         "docs/athena-library", "tests").splitlines():
+        # Research documents are qualification dependencies, not just the
+        # rendered library. Include the entire source documentation namespace;
+        # exclude unrelated project data, scripts and other repository assets.
+        for entry in git(root, "ls-tree", "-r", "-z", sha, "--", "athena",
+                         "athena-install", "docs", "tests").split("\0"):
+            if not entry:
+                continue
             meta, name = entry.split("\t", 1)
             if (not meta.startswith(("100644 blob ", "100755 blob ")) or ".." in Path(name).parts
                     or Path(name).is_absolute()):
                 raise ValueError("Unexpected runtime entry")
-            entries.append((meta.split()[2].encode(), name))
+            entries.append((meta.split()[2].encode(), name, meta.split()[0]))
         # One Git process instead of one subprocess and pack lookup per file.
         with ui_wait("Reading candidate Git objects"):
             batch = subprocess.run(["git","cat-file","--batch"],cwd=root,env=ENV,check=True,
-                                   input=b"".join(oid+b"\n" for oid,_ in entries),stdout=subprocess.PIPE).stdout
+                                   input=b"".join(oid+b"\n" for oid,_,_ in entries),stdout=subprocess.PIPE).stdout
         with ui_wait("Materialising candidate source"):
             pos = 0
-            for oid, name in entries:
+            for oid, name, mode in entries:
                 end = batch.index(b"\n",pos)
                 identity, kind, size = batch[pos:end].split()
                 pos = end+1+int(size)
                 if identity != oid or kind != b"blob" or batch[pos:pos+1]!=b"\n":
                     raise ValueError("Unexpected Git batch result")
+                body = batch[end+1:pos]
+                if hashlib.sha1(b"blob "+str(len(body)).encode("ascii")+b"\0"+body).hexdigest().encode("ascii") != oid:
+                    raise ValueError("Candidate Git object differs from its identity")
                 target = stage / name
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes(batch[end+1:pos])
+                target.write_bytes(body)
+                if mode == "100755":
+                    target.chmod(0o700)
                 pos += 1
             if pos != len(batch):
                 raise ValueError("Incomplete Git batch")

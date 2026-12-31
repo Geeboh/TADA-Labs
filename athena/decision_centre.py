@@ -81,6 +81,14 @@ def assess(row, snapshot, current):
 
 def briefing(row):
     s = row["scope"]
+    if row.get("submission"):
+        return dict(question=s["question"], plain_english=["Newly submitted research question; no historical evidence is claimed."],
+                    motivation=row["reason"], method="One explicitly approved bounded no-tool model session proposes testable hypotheses.",
+                    validation="Specify matched controls, negative results, falsifiers, provenance, and independent receiving qualification under STD-KTR-01 and STD-KSE-01.",
+                    evidence="Unverified submitted text, not an accepted observation.",
+                    limits="No trial or transfer admission, code execution, or production change.",
+                    technical=dict(scope=deepcopy(s), resource_policy=deepcopy(row["settings"]),
+                                   revision=row["revision"], approval=deepcopy(row.get("approval"))))
     labs = s.get("labs", [s["lab"]])
     cross = len(labs) > 1
     return dict(

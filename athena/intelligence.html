@@ -575,7 +575,7 @@ function diveDraft(item){
 }
 function diveEligible(item){
   const a=item.assessment;
-  return item.status==="Proposed" && !item.report_conflict && !!(a?.eligible&&Date.now()/1000-a.snapshot>=0&&Date.now()/1000-a.snapshot<=3600);
+  return item.status==="Proposed" && !item.report_conflict && (item.submission || !!(a?.eligible&&Date.now()/1000-a.snapshot>=0&&Date.now()/1000-a.snapshot<=3600));
 }
 async function diveAction(item,action,draft,reason="",batch=false){
   if(divePending[item.id]||diveBatch&&!batch)return false;
@@ -604,6 +604,7 @@ async function diveAction(item,action,draft,reason="",batch=false){
 }
 function diveMerit(item){
   const a=item.assessment;
+  if(item.submission)return note("New science submission. No historical evidence asserted; approval authorizes only a bounded no-tool planning session.");
   if(!a)return empty("Waiting for a current scientific reassessment. Historical counts are not a current recommendation.");
   const fresh=Date.now()/1000-a.snapshot>=0&&Date.now()/1000-a.snapshot<=3600;
   const counts=a.counts||{},delta=a.delta||{},baseline=a.baseline||item.scope||{};
@@ -652,7 +653,7 @@ function diveCard(item,d,selectionChanged=()=>{}){
   const card=el("article","dive-card",row(el("span","tag",item.status),note(sc.labs?.join(" · ")||sc.lab||"")),
     el("h4","",sc.question||"Science opportunity"),note(item.reason||""),
     metrics([["Trials",num(sc.done)],["Positive",num(sc.positive)],["Negative",num(sc.negative)],["Finding families",num(sc.findings)]]),
-    el("p","sub","Evidence observed "+stamp(item.snapshot)+" UTC · Example: ",trial(sc.example)),
+    item.submission?note("Submitted science · "+item.submission):el("p","sub","Evidence observed "+stamp(item.snapshot)+" UTC · Example: ",trial(sc.example)),
     diveSpecification(item),diveMerit(item),diveHistory(item));
   card.id="open-proposal";
   const draft=diveDraft(item);
@@ -914,7 +915,7 @@ function departmentResearchView(root){
     table("Transfer register",["Question","Discovery ID","Domain","Limits","Recipients","Status"],
       (n.transfers||[]).map(r=>[r.topic,r.contract?.discovery_id||r.evidence_id,r.applicability?.domain,[].concat(r.applicability?.limits||[]).join(" · "),r.transfer,r.contract?.recipient_status||r.applicability?.status]),[2,3,4,5])));
   const inventory=data.institutional||{},productivity=data.productivity||{},method=productivity.methods||{};
-  root.append(panel("Institutional inventory",note("Private generated read-only snapshot · "+stamp(inventory.generated)),
+  root.append(panel("Institutional inventory",note("Private generated read-only snapshot · "+stamp(inventory.generated)),anchor("#submit","Live submitted research register →"),
     metrics([["Programmes",num((inventory.programmes||[]).length)],["Research identities",num((inventory.directions||[]).length)]]),
     table("Authoritative source snapshots",["Source","Revision","Status","SHA-256"],(inventory.source_status||[]).map(r=>[r.path,r.revision,r.status,r.sha256]),[0,3]),
     table("Laboratory and institutional register",["Identity","Programme","Disposition","Branch","Blocker"],(inventory.programmes||[]).map(r=>[r.id,r.name,r.mode,r.branch,r.blocker]),[1,4]),
@@ -1050,8 +1051,50 @@ function synthesisView(root){
     note("Retrospective deep-dive recommendations remain in Research decisions; their recorded approvals are unchanged."),
     anchor("#decisions","Open Research decisions")));
 }
+let intakeDraft="",intakeMessage="",intakeRows=null,intakeCursor="",intakeNext=null,intakeBusy=false;
+async function intakeCall(payload){
+  if(intakeBusy)return;
+  intakeBusy=true;intakeMessage="Saving…";draw();
+  try{
+    const response=await fetch("/api/science",{method:"POST",headers:{"Content-Type":"application/json","X-Athena":"__TOKEN__"},body:JSON.stringify(payload)});
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||"Science submission failed");
+    intakeMessage=payload.nominate?"Nominated for owner review. Open Research decisions.":(result.result.created?"Submitted: ":"Already submitted: ")+result.result.id;
+    if(!payload.nominate)intakeDraft="";
+    intakeRows=null;intakeCursor="";
+  }catch(error){intakeMessage=error.message||"Submission unavailable"}
+  finally{intakeBusy=false;draw()}
+}
+async function intakeLoad(cursor=""){
+  if(intakeBusy)return;
+  intakeBusy=true;draw();
+  try{
+    const response=await fetch("/api/science?after="+encodeURIComponent(cursor),{cache:"no-store"});
+    const page=await response.json();
+    if(!response.ok)throw new Error(page.error||"Inbox unavailable");
+    intakeRows=page.items;intakeCursor=cursor;intakeNext=page.next;
+  }catch(error){intakeMessage=error.message||"Inbox unavailable"}
+  finally{intakeBusy=false;draw()}
+}
+function intakeView(root){
+  const field=el("textarea");field.id="science-intake-text";field.rows=5;field.maxLength=1200;field.value=intakeDraft;
+  field.oninput=()=>{intakeDraft=field.value};
+  const submit=el("button","","Submit science");submit.disabled=intakeBusy;submit.onclick=()=>intakeCall({text:intakeDraft});
+  const load=el("button","","Refresh inbox");load.disabled=intakeBusy;load.onclick=()=>intakeLoad("");
+  root.append(panel("Submit new science",note("Propose a research question or paste a source URL. Submissions are private unverified research, not executable code. Maximum 1,200 UTF-8 bytes."),
+    el("label","","Research question",field),row(submit,load),note(intakeMessage),anchor("#decisions","Open Research decisions")));
+  if(intakeRows){
+    root.append(panel("Submitted research",...intakeRows.map(item=>{
+      const nominate=el("button","","Nominate for review");nominate.disabled=intakeBusy;
+      nominate.onclick=()=>intakeCall({nominate:item.id});
+      return el("article","dive-card",el("p","",item.text),note(item.id),nominate);
+    })));
+    const next=el("button","","Next page");next.disabled=intakeBusy||!intakeNext;next.onclick=()=>intakeLoad(intakeNext);
+    root.append(next);
+  }
+}
 const tabs=[
-  ["research","Research",researchView],["exchange","Cross-lab flow",exchangeView],["lineage","Lineage",lineageView],
+  ["research","Research",researchView],["submit","Submit science",intakeView],["exchange","Cross-lab flow",exchangeView],["lineage","Lineage",lineageView],
   ["compare","Lab profiles",compareView],["health","System health",runtimeView],["meta","ATHENA-META",metaView],["synthesis","Knowledge & Discoveries",synthesisView],["ab","A/B study",abView],["athena-research","ATHENA-RESEARCH",departmentResearchView],["decisions","Research decisions",decisionCentreView],["representations","FRA-01",representationView],["engineering","Engineering",engineeringView]
 ];
 function viewKey(){return tabs.find(t=>t[0]===location.hash.slice(1))||tabs[0]}
@@ -1065,7 +1108,7 @@ function draw(){
     if(a.hash==="#"+key)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");
   }
   const root=$("view");root.replaceChildren();
-  if(!data.generated&&key!=="health"&&key!=="engineering"&&key!=="athena-research"&&key!=="representations"&&key!=="decisions"&&key!=="synthesis")root.append(empty("Waiting for ATHENA’s first research snapshot."));else render(root);
+  if(!data.generated&&key!=="health"&&key!=="engineering"&&key!=="athena-research"&&key!=="representations"&&key!=="decisions"&&key!=="synthesis"&&key!=="submit")root.append(empty("Waiting for ATHENA’s first research snapshot."));else render(root);
   for(const n of root.querySelectorAll(".scroll")){
     if(positions.has(n.dataset.scroll))n.scrollTo(...positions.get(n.dataset.scroll));
   }

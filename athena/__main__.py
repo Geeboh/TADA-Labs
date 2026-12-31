@@ -43,6 +43,14 @@ def cli():
                          help="indexes only: deactivate rebuildable native receipt worklist while drained")
     storage.add_argument("--start",action="store_true",help="launch after successful managed setup, receipt or index activation")
     site = subs.add_parser("pages", help="inspect the GitHub Pages publisher")
+    inbox = subs.add_parser("research", help="submit and nominate new science without an engine update")
+    intake = inbox.add_subparsers(dest="research_action", required=True)
+    intake.add_parser("submit").add_argument("text")
+    intake.add_parser("import-issue").add_argument("number", type=int)
+    listing = intake.add_parser("list")
+    listing.add_argument("--after", default="")
+    listing.add_argument("--limit", type=int, default=30)
+    intake.add_parser("nominate").add_argument("id")
     subs.add_parser("updates", help="inspect managed software updates")
     subs.add_parser("rules", help="show the mathematical rules supported by current experiments").add_argument(
         "--replay", type=int, metavar="GENERATION", help="repeat a relationship lab search and its checks")
@@ -284,6 +292,20 @@ def main():
                          allow_nan=False, separators=(",", ":")))
         return
     base = workspace.home()
+    if cmd=="research":
+        from . import science_intake, deep_dive
+        action = args.research_action
+        if action == "list":
+            show(science_intake.list_page(base,args.after,args.limit))
+        elif action == "import-issue":
+            show(science_intake.import_issue(base,args.number))
+        elif action == "submit":
+            with workspace.exclusive(base,"installation"):
+                show(science_intake.submit(base,args.text))
+        else:
+            with workspace.exclusive(base,"installation"):
+                show(deep_dive.nominate(base,args.id))
+        return
     if cmd=="storage":
         from . import backend, operational_storage
         if args.action in ("history-migrate","history-export"):

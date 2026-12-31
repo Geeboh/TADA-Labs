@@ -274,6 +274,18 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
                 self.headers_for(200, "text/html", len(dashboard))
                 return self.wfile.write(dashboard)
             route, _, query = self.path.partition("?")
+            if route == "/api/science":
+                from . import science_intake
+                from urllib.parse import parse_qs
+                try:
+                    options=parse_qs(query,strict_parsing=True) if query else {}
+                    if set(options)-{"after"} or any(len(v)!=1 for v in options.values()):
+                        raise ValueError("Invalid science page")
+                    return self.reply(200,**science_intake.list_page(base,options.get("after",[""])[0]))
+                except (ValueError,RecursionError):
+                    return self.reply(400,error="Invalid science inbox request")
+                except (OSError,RuntimeError):
+                    return self.reply(503,error="Science inbox unavailable")
             if route == "/api/studies":
                 # The lab controls stay available if a study report is bad.
                 # Keep raw arms, session credentials and private paths out.
@@ -403,7 +415,7 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
         def do_POST(self):
             if not self.allowed() or self.headers.get_all("X-Athena") != [token]:
                 return self.reply(403, error="Reload the dashboard at its printed URL")
-            if self.path not in ("/api/control","/api/deep-dives"):
+            if self.path not in ("/api/control","/api/deep-dives","/api/science"):
                 return self.reply(404, error="Unknown control")
             if (len(self.headers.get_all("Content-Type", [])) != 1
                     or self.headers.get_content_type() != "application/json"):
@@ -419,6 +431,21 @@ def server(base: Path, port: int, start_callback, *, lan=None, study_scheduler=N
                 change = json.loads(body.decode("utf8"))
             except (ValueError, RecursionError) as exc:
                 return self.reply(400, error=str(exc))
+            if self.path=="/api/science":
+                from . import science_intake, deep_dive
+                try:
+                    with workspace.exclusive(base,"installation"):
+                        if isinstance(change,dict) and set(change)=={"text"}:
+                            result=science_intake.submit(base,change["text"],channel="api")
+                        elif isinstance(change,dict) and set(change)=={"nominate"}:
+                            result=deep_dive.nominate(base,change["nominate"])
+                        else:
+                            raise ValueError("Submit text or nominate an exact submission ID")
+                except (ValueError,RecursionError) as exc:
+                    return self.reply(400,error=str(exc))
+                except (OSError,RuntimeError):
+                    return self.reply(503,error="Science inbox unavailable; safe to retry")
+                return self.reply(200,ok=True,result=result)
             if self.path=="/api/deep-dives":
                 from . import deep_dive
                 try:

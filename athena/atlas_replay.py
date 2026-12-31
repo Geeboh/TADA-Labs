@@ -7,10 +7,10 @@ import sys
 import time
 import zlib
 
-from . import next_phase as n, phase_atlas as atlas, workspace as w
 
 
 def sources():
+    from . import next_phase as n, phase_atlas as atlas, workspace as w
     files = [m.__file__ for m in (*atlas.MODULES, atlas, n, n.phase_knowledge, n.phase_geometry, n.phase_polymorph)]
     from pathlib import Path
     result = {}
@@ -21,26 +21,12 @@ def sources():
 
 
 def qualified_software(root, historical_raw):
-    """Preserve the immutable offline book; qualify a separately pinned engine."""
-    historical=json.loads(historical_raw)["software"]
-    manifest=json.loads((root/"docs/representation/uro-engine-replay.json").read_bytes())
-    if manifest["historical_evidence_sha256"]!=hashlib.sha256(historical_raw).hexdigest():
-        raise ValueError("Replay manifest names different evidence")
-    software=manifest["software"]
-    additions={"athena/phase_geometry.py","athena/phase_polymorph.py"}
-    changes={"athena/next_phase.py","athena/atlas_replay.py","athena/phase_knowledge.py"}
-    if set(software)!=set(historical)|additions:
-        raise ValueError("Replay source set changed")
-    if any(software[k]!=historical[k] for k in historical.keys()-changes):
-        raise ValueError("Historical replay kernel changed")
-    for name,identity in software.items():
-        body=(root/name).read_bytes()
-        if identity!=dict(bytes=len(body),sha256=hashlib.sha256(body).hexdigest()):
-            raise ValueError("Source differs from qualified replay engine at "+name)
-    return software
+    from .replay_snapshot import qualified_software as check
+    return check(root, historical_raw)
 
 
 def measure(topic, lock):
+    from . import next_phase as n, phase_atlas as atlas, workspace as w
     arms = []
     for arm in "ABBA":
         cmd = [sys.executable,"-B","-S",str(w.ROOT/"athena/deep_dive_guard.py"),
@@ -66,6 +52,7 @@ def measure(topic, lock):
 
 
 def replay(topics, lock):
+    from . import phase_atlas as atlas
     before = sources()
     try:
         rows = {k:measure(k, lock) for k in topics}
@@ -81,6 +68,11 @@ def replay(topics, lock):
 
 
 def main():
+    from . import workspace as w
+    if "--check" in sys.argv[1:]:
+        from . import replay_snapshot
+        return replay_snapshot.run(w.ROOT, w.home(), sys.argv[1:])
+    from . import phase_atlas as atlas
     parser = argparse.ArgumentParser(description=__doc__)
     select = parser.add_mutually_exclusive_group()
     select.add_argument("--topic",choices=sorted(atlas.TOPICS))
@@ -94,32 +86,7 @@ def main():
     base = w.home()
     with w.exclusive(base,"next-phase-research"),w.exclusive(base,"qualification-study") as lock:
         result = replay([args.topic] if args.topic else topics, lock)
-    if args.check:
-        folder = w.ROOT / "docs/representation"
-        historical = (folder/"uro/evidence.json").read_bytes()
-        current = json.loads(historical)
-        software = qualified_software(w.ROOT,historical)
-        expected = dict(current,software=software)
-        if not uro:
-            # Keep the original evidence immutable. Verify its study rows under
-            # the separately recorded, current engine and unchanged v1 kernels.
-            original = (folder/"v1/evidence.json").read_bytes()
-            if hashlib.sha256(original).hexdigest() != "eaffd077edc6bf69b983d6073637fa236856355fda0435310fbff0e727588755":
-                raise SystemExit("Original evidence changed")
-            expected = json.loads(original)
-            for module in atlas.ORIGINAL:
-                name = module.__name__.replace(".", "/") + ".py"
-                if expected["software"][name] != current["software"][name]:
-                    raise SystemExit("Original kernel changed: "+name)
-            expected["software"] = software
-            print("Checking frozen v1 results with the URO edition engine")
-        if args.topic:
-            expected["studies"] = {args.topic:expected["studies"][args.topic]}
-        if expected != result:
-            raise SystemExit("Replay differs. Check source identities, zlib version and structural results.")
-        print(f"Matched {len(result['studies'])} synthetic comparisons in ABBA order")
-    else:
-        print(json.dumps(result,indent=2,sort_keys=True,ensure_ascii=False,allow_nan=False))
+    print(json.dumps(result,indent=2,sort_keys=True,ensure_ascii=False,allow_nan=False))
 
 
 if __name__ == "__main__":
