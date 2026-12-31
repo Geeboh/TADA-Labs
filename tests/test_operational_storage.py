@@ -499,7 +499,7 @@ else:
                         renewed=monitor.tick(overdue)
                     self.assertEqual(renewed.bytes_read,sum(info[0] for info in archive.inventory.values()))
                     self.assertEqual(renewed.segments,admission.segments)
-                    self.assertGreater(renewed.next_scrub,admission.next_scrub)
+                    self.assertGreater(renewed.next_scrub,__import__("time").monotonic())
                 engine=research.engine()
                 journal=result_journal.Journal(base)
                 def measurement(job):
