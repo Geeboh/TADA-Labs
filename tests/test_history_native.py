@@ -145,6 +145,8 @@ class NativeHistory(unittest.TestCase):
                 # No file-backed SQLite call is allowed on the live native
                 # paths (including authority verification and query readers).
                 with patch.object(sqlite3,"connect",side_effect=AssertionError("SQLite opened")):
+                    with self.assertRaisesRegex(ValueError,"Conflicting telemetry sample identity"):
+                        intelligence._store(base,sample,[],[],None)
                     intelligence._store(base,next_sample,[],[],None)
                     intelligence._store(base,next_sample,[],[],None)
                     with closing(intelligence.readonly(base,"instrument.db")) as db:

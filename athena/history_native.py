@@ -100,6 +100,9 @@ def create(base, db, cfg, *, name=None):
             raw.execute("SELECT setval(pg_get_serial_sequence(%s,'rowid'),greatest(coalesce((SELECT max(rowid) FROM "+sink.table(table)+"),0),1),coalesce((SELECT max(rowid) FROM "+sink.table(table)+"),0)>0)",(sink.table(table),))
         raw.execute(f"CREATE TABLE {q}.manifest (authority text PRIMARY KEY, source text NOT NULL, inventory text NOT NULL, catalog text NOT NULL)")
         raw.execute(f"CREATE TABLE {q}.sample_receipts (time double precision PRIMARY KEY, digest text NOT NULL)")
+        # Legacy samples lack authenticated event/scan associations. Reserve
+        # imported identities; an ambiguous replay must fail without incrementing.
+        raw.execute(f"INSERT INTO {q}.sample_receipts SELECT DISTINCT time,'legacy' FROM {q}.measurements WHERE time IS NOT NULL")
         catalog=postgres_ledger.catalog_hash(raw,name)
         raw.execute(f"INSERT INTO {q}.manifest VALUES (%s,%s,%s,%s)",(cfg["authority_id"],cfg["source_sha256"],json.dumps(manifests,sort_keys=True),catalog))
     return manifests
