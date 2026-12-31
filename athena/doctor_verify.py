@@ -399,6 +399,9 @@ def verify(base, db, *, full=False, cached=True):
         return _check(db, None, full=True)
     if not full and hasattr(db,"raw"):
         from . import evidence_conversion
+        from . import workspace
+        if (workspace.ROOT.parent==base/"versions" and evidence_conversion.generation(db)):
+            raise ValueError("Legacy evidence archive requires guarded Parquet preparation before production update; preserve the original archive for offline recovery")
         result=evidence_conversion.qualify(base,db)
         if result is not None:
             return result

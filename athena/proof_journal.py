@@ -10,6 +10,7 @@ import hmac
 import json
 import os
 import re
+import shutil
 import sqlite3
 import sys
 import tempfile
@@ -40,6 +41,8 @@ class JournalProofs:
         self.counts = {}
         self.used = self.pending_bytes = 0
         self.evicted = 0
+        self.disk_index = None
+        self.disk_index_failed = False
         self.pending = []
         self.last = time.monotonic()
         self.metrics = dict(load_seconds=0., import_seconds=0., lookup_seconds=0.,
@@ -50,13 +53,29 @@ class JournalProofs:
         if size>disk:
             raise ValueError("Proof journal exceeds bounded disk budget")
         if memo is not None:
-            self.index,self.counts,self.used,self.evicted=memo
+            self.index,self.counts,self.used,self.evicted,self.disk_index=memo
             self._evict()
             self.metrics["load_seconds"]=time.monotonic()-t
             return
+        # Build routing in the first parse for journals likely to exceed
+        # object memory accounting, avoiding a second JSON pass on a miss.
+        if size>memory//4 and size:
+            try:
+                from . import proof_index
+                with os.fdopen(os.dup(fd),"rb") as source:
+                    source.seek(0)
+                    lines=sum(block.count(b"\n") for block in iter(lambda:source.read(1<<20),b""))
+                self.disk_index=proof_index.Index(fd,lines+1,path.parent if path else None)
+            except OSError:
+                self.disk_index_failed=True
         with os.fdopen(os.dup(fd),"rb") as source:
+            source.seek(0)
+            offset=0
             for line in iter(lambda:source.readline(MAX_LINE+1),b""):
+                start=offset
+                offset+=len(line)
                 if len(line)>MAX_LINE:
+                    self.close_index()
                     raise ValueError("Oversized proof journal entry")
                 if not line.strip():
                     continue
@@ -67,10 +86,68 @@ class JournalProofs:
                     if not self._shape(kind,identity,fp,checked,mac):
                         raise ValueError("Invalid proof entry")
                     self._index(kind,identity,fp,checked,mac)
+                    if self.disk_index is not None:
+                        try:
+                            self.disk_index.put(kind,identity,start,len(line))
+                        except OSError:
+                            self.close_index()
+                            self.disk_index_failed=True
                     self.metrics["loaded"]+=1
                 except (ValueError,TypeError,UnicodeError,RecursionError):
                     self.metrics["rejected"]+=1
         self.metrics["load_seconds"]=time.monotonic()-t
+
+    def _disk(self):
+        if self.disk_index is not None or self.disk_index_failed or not self.evicted:
+            return self.disk_index
+        from . import proof_index
+        start=time.monotonic()
+        index=None
+        try:
+            # Count physical lines (not merely the retained memory subset).
+            # Independent descriptor avoids changing the append position.
+            with os.fdopen(os.dup(self.fd),"rb") as source:
+                source.seek(0)
+                total=sum(block.count(b"\n") for block in iter(lambda:source.read(1<<20),b""))
+                index=proof_index.Index(self.fd,total+1,self.path.parent if self.path else None)
+                source.seek(0)
+                offset=0
+                for line in iter(lambda:source.readline(MAX_LINE+1),b""):
+                    if len(line)>MAX_LINE:
+                        raise ValueError("Oversized proof journal entry")
+                    try:
+                        row=json.loads(line)
+                        if line.endswith(b"\n") and self._shape(*row):
+                            index.put(row[0],row[1],offset,len(line))
+                    except (ValueError,TypeError,UnicodeError,RecursionError):
+                        pass
+                    offset+=len(line)
+            self.disk_index=index
+        except (OSError,ValueError):
+            if index is not None:
+                index.close()
+            self.disk_index_failed=True
+        self.metrics["disk_index_seconds"]=time.monotonic()-start
+        return self.disk_index
+
+    def _lookup(self,kind,identity):
+        row=self.index.get((kind,identity))
+        if row is not None:
+            return row
+        disk=self._disk()
+        if disk is None:
+            return None
+        try:
+            raw=disk.get(kind,identity)
+            if raw is None:
+                return None
+            item=json.loads(raw)
+            if self._shape(*item) and item[:2]==[kind,identity]:
+                return tuple(item[2:])
+        except (OSError,ValueError,TypeError,UnicodeError,RecursionError):
+            self.close_index()
+            self.disk_index_failed=True
+        return None
 
     def mac(self, kind, identity, fingerprint, checked):
         from . import doctor_verify as v
@@ -125,17 +202,20 @@ class JournalProofs:
         try:
             if self.disabled:
                 return False
-            row=self.index.get((kind,identity))
+            row=self._lookup(kind,identity)
             return bool(row is not None and row[0]==fingerprint and self.valid(kind,identity,*row))
         finally:
             self.metrics["lookups"]+=1
             self.metrics["lookup_seconds"]+=time.monotonic()-start
 
     def has(self,kind,identity):
-        return not self.disabled and (kind,identity) in self.index
+        return not self.disabled and self._lookup(kind,identity) is not None
 
     def count(self,kind):
-        return 0 if self.disabled else self.counts.get(kind,0)
+        if self.disabled:
+            return 0
+        disk=self._disk()
+        return max(self.counts.get(kind,0),disk.counts.get(kind,0) if disk else 0)
 
     def add(self,kind,identity,fp,checked,mac):
         from . import doctor_verify as v
@@ -172,23 +252,29 @@ class JournalProofs:
         try:
             started=time.monotonic()
             size=0
-            # Select newest entries, then write them in chronological
-            # order so a future smaller memory budget evicts oldest first.
-            selected=[]
-            for key in reversed(self.index):
-                kind,identity=key
-                fp,checked,mac=self.index[key]
-                if not self.valid(kind,identity,fp,checked,mac):
-                    continue
-                line=v.packed([kind,identity,fp,checked,mac])+b"\n"
-                if size+len(line)>self.disk//2:
-                    break
-                selected.append(key)
-                size+=len(line)
+            # Stream the physical journal in chronological order. The
+            # latest authenticated record for a key wins. Keep a bounded
+            # recent physical suffix; pending validated entries are newest.
+            # This does not depend on the RAM cache or discard its evictions.
             with os.fdopen(os.dup(fd),"wb") as stream:
-                for kind,identity in reversed(selected):
-                    fp,checked,mac=self.index[(kind,identity)]
-                    stream.write(v.packed([kind,identity,fp,checked,mac])+b"\n")
+                pending_bytes=sum(map(len,self.pending))
+                budget=max(0,self.disk//2-pending_bytes)
+                with os.fdopen(os.dup(self.fd),"rb") as source:
+                    end=os.fstat(self.fd).st_size
+                    if end>budget:
+                        source.seek(end-budget)
+                        source.readline(MAX_LINE+1)
+                    else:
+                        source.seek(0)
+                    for line in iter(lambda:source.readline(MAX_LINE+1),b""):
+                        try:
+                            if len(line)<=MAX_LINE and line.endswith(b"\n") and self.valid(*json.loads(line)):
+                                stream.write(line)
+                        except (ValueError,TypeError,UnicodeError,RecursionError):
+                            continue
+                for line in self.pending:
+                    if stream.tell()+len(line)<=self.disk:
+                        stream.write(line)
                 stream.flush()
                 self.metrics["write_seconds"]+=time.monotonic()-started
                 syncing=time.monotonic()
@@ -199,6 +285,7 @@ class JournalProofs:
             current=self.path.lstat()
             if (before.st_dev,before.st_ino)!=(current.st_dev,current.st_ino):
                 raise OSError("Proof journal replaced externally")
+            self.close_index()
             os.replace(tmp,self.path)
             published=True
             new=v._safe_fd(self.path,os.O_RDWR|os.O_APPEND)
@@ -213,10 +300,23 @@ class JournalProofs:
             if not published:
                 os.unlink(tmp)
 
+    def close_index(self):
+        if self.disk_index is not None:
+            self.disk_index.close()
+            self.disk_index=None
+        self.disk_index_failed=False
+
     def flush(self):
         if not self.pending or self.disabled:
             return
         try:
+            from .result_journal import RESERVE
+            if self.path is not None:
+                needed=self.pending_bytes+1
+                if os.fstat(self.fd).st_size+needed>self.disk:
+                    needed+=self.disk//2
+                if shutil.disk_usage(self.path.parent).free<RESERVE+needed:
+                    raise OSError("Proof checkpoint would consume receipt reserve")
             if os.fstat(self.fd).st_size+self.pending_bytes+1>self.disk:
                 self.compact()
                 # Pending entries were already inserted into the index; the
@@ -229,6 +329,7 @@ class JournalProofs:
                 return
             # Leading delimiter isolates an interrupted earlier tail; all
             # completed records have individual MACs and original expiry.
+            offset=os.fstat(self.fd).st_size+1
             body=b"\n"+b"".join(self.pending)
             t=time.monotonic()
             remaining=memoryview(body)
@@ -241,6 +342,14 @@ class JournalProofs:
             t=time.monotonic()
             os.fsync(self.fd)
             self.metrics["sync_seconds"]+=time.monotonic()-t
+            if self.disk_index is not None:
+                try:
+                    for line in self.pending:
+                        row=json.loads(line)
+                        self.disk_index.put(row[0],row[1],offset,len(line))
+                        offset+=len(line)
+                except (OSError,ValueError):
+                    self.close_index()
             self.metrics["writes"]+=len(self.pending)
             self.metrics["batches"]+=1
             self.pending.clear()
@@ -273,13 +382,16 @@ def open_journal(directory,secret,authority,legacy,*,memory=MAX_MEMORY,disk=MAX_
         memo=None
         if remember and _memo is not None:
             if _memo[0]==stamp:
-                prior=_memo[1]
-                # If the index evicted entries at a smaller budget, recover
-                # them when headroom materially returns; don't reread on jitter.
-                if not (prior[3] and memory>_memo[2]*1.25):
-                    memo=prior
+                memo=_memo[1]
+            elif _memo[1][4] is not None:
+                _memo[1][4].close()
             _memo=None
-        cache=JournalProofs(fd,secret,authority,memory=memory,disk=disk,memo=memo,path=path)
+        try:
+            cache=JournalProofs(fd,secret,authority,memory=memory,disk=disk,memo=memo,path=path)
+        except BaseException:
+            if memo is not None and memo[4] is not None:
+                memo[4].close()
+            raise
         # Bound disposable namespace retention and abandoned compaction
         # scratch under the existing exclusive lock, including after death.
         siblings=[]
@@ -329,11 +441,14 @@ def open_journal(directory,secret,authority,legacy,*,memory=MAX_MEMORY,disk=MAX_
             yield cache
         finally:
             cache.flush()
-            if remember and not cache.disabled:
+            if remember and not cache.disabled and not cache.metrics.get("compactions"):
                 _memo=((str(path),_version(cache.fd),authority,secret,disk),
-                       (cache.index,cache.counts,cache.used,cache.evicted),memory)
+                       (cache.index,cache.counts,cache.used,cache.evicted,cache.disk_index),memory)
+                cache.disk_index=None
             if profile:
                 v.report("Proof journal profile: "+", ".join(
                     f"{k}={x:.3f}" if isinstance(x,float) else f"{k}={x}" for k,x in cache.metrics.items()))
     finally:
+        if cache is not None:
+            cache.close_index()
         os.close(cache.fd if cache is not None else fd)

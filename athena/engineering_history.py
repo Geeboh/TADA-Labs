@@ -27,11 +27,15 @@ def _service(base, now):
     tails, disconnects = [], []
     try:
         with closing(readonly(base, "instrument.db")) as db:
-            for stamp, tx, retries, busy, tail, departments in db.execute("""
-                SELECT time,json_extract(sample,'$.transactions'),json_extract(sample,'$.retries'),
-                       json_extract(sample,'$.contention'),json_extract(sample,'$.p95'),departments
-                FROM measurements WHERE time BETWEEN ? AND ? AND json_valid(sample)""",
+            for stamp, raw, departments in db.execute("""
+                SELECT time,sample,departments
+                FROM measurements WHERE time BETWEEN ? AND ?""",
                 (now - 7*86400, now)):
+                try:
+                    sample=json.loads(raw)
+                    tx,retries,busy,tail=(sample.get(k) for k in ("transactions","retries","contention","p95"))
+                except (ValueError,TypeError,AttributeError):
+                    continue
                 covered[int(stamp//WINDOW)].add(int(stamp//60))
                 if isinstance(departments,str) and '"HTTP disconnect"' in departments:
                     parts = json.loads(departments)

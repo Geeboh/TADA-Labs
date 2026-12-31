@@ -58,6 +58,27 @@ with (state/'dashboard.lock').open('a') as lock:
 """
 
 
+class HistoryLaunchBoundary(unittest.TestCase):
+    def test_startup_failure_returns_history_or_fails_closed(self):
+        scope=runpy.run_path(str(SOURCE/"athena-install"))["launch"].__globals__
+        with tempfile.TemporaryDirectory() as temp:
+            state=Path(temp)
+            (state/"ledger-backend.json").touch()
+            (state/"operational-history-ever").touch()
+            transfer=Mock()
+            startup=Mock(side_effect=ValueError("startup failed"))
+            with patch.dict(scope,dict(history_capable=lambda _:True,launch_history=transfer,
+                                       _launch_dashboard=startup)):
+                with self.assertRaisesRegex(ValueError,"startup failed"):
+                    scope["launch"](SOURCE,state,"127.0.0.1")
+                self.assertEqual([call.args[-1] for call in transfer.call_args_list],[True,False])
+                transfer.reset_mock()
+                transfer.side_effect=[None,ValueError("export failed")]
+                with self.assertRaises(scope["HistoryRecoveryRequired"]):
+                    scope["launch"](SOURCE,state,"127.0.0.1")
+                self.assertEqual([call.args[-1] for call in transfer.call_args_list],[True,False])
+
+
 class ManualLifecycleTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -101,6 +122,10 @@ class ManualLifecycleTests(unittest.TestCase):
             "launch": self.fixture_launch, "STARTUP_STOP_TIMEOUT": .3,
             "git": self.git, "check": Mock(), "qualify_stage": self.qualification,
             "runtime_python": lambda *a,**k:sys.executable,
+            # This fixture exercises legacy SQLite lifecycle and a fake HTTP
+            # service, not native-history admission. Dedicated history tests
+            # exercise the real cutover and the production launcher fence.
+            "history_capable": lambda version: False,
             "load_installer": lambda path:self.scope,
             "run_doctor": lambda command,root: subprocess.run(command,cwd=root,check=True,timeout=600),
         }))

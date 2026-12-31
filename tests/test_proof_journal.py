@@ -131,7 +131,8 @@ class ProofJournal(unittest.TestCase):
         with j.open_journal(self.root,KEY,"memo-growth","unused.db",remember=True,memory=65536) as cache:
             cache.save("trial",[(str(i),"fp") for i in range(60)])
         with j.open_journal(self.root,KEY,"memo-growth","unused.db",remember=True,memory=2048) as cache:
-            self.assertLess(cache.count("trial"),60)
+            self.assertLess(len(cache.index),60)
+            self.assertEqual(cache.count("trial"),60)
         with j.open_journal(self.root,KEY,"memo-growth","unused.db",remember=True,memory=65536) as cache:
             self.assertEqual(cache.count("trial"),60)
             self.assertTrue(cache.hit("trial","0","fp"))
@@ -146,6 +147,23 @@ class ProofJournal(unittest.TestCase):
         with self.assertRaises(ValueError):
             with self.open():
                 pass
+
+    def test_disk_index_exact_and_corrupt_routing_is_a_miss(self):
+        from athena import proof_index
+        with self.open(memory=2048) as cache:
+            cache.save("trial",[(str(i),"fp") for i in range(100)])
+        with self.open(memory=2048,remember=True) as cache:
+            self.assertEqual(cache.count("trial"),100)
+            self.assertTrue(all(cache.hit("trial",str(i),"fp") for i in range(100)))
+            self.assertFalse(cache.hit("trial","0","other"))
+            pos,_,length=cache.disk_index._probe(proof_index.key("trial","0"))
+            os.pwrite(cache.disk_index.file.fileno(),proof_index.SLOT.pack(proof_index.key("trial","0"),2**64-1,length),pos)
+            self.assertFalse(cache.hit("trial","0","fp"))
+            self.assertTrue(cache.hit("trial","99","fp"))
+        with self.open(memory=2048) as cache:
+            self.assertTrue(cache.hit("trial","0","fp"))
+            os.ftruncate(cache.disk_index.file.fileno(),0)
+            self.assertFalse(cache.hit("trial","0","fp"))
 
 if __name__=="__main__":
     unittest.main()

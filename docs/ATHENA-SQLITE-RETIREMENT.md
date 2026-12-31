@@ -67,20 +67,33 @@ memo reuse subject to current budget, with corresponding tests. Exact-head draft
 compaction scratch, reopen retention ordering, and memo regrowth issues; the
 follow-up candidate adds private scratch cleanup, chronological compaction,
 recency ordering, and reloading when memory materially recovers.
-A warm-cache coverage blocker remains for a very large individual
-hot-payload corpus under constrained memory: evicted valid proofs safely
-fall back to actual verification but may cause major throughput
-regression. A bounded disk-backed lookup/index and repeated-learning
-pressure comparison are still required. The compacted-pointer census
-does not establish that behavior. Do not merge solely on this fixture.
+The follow-up uses a bounded, unlinked disk hash index rather than
+evicting all proofs beyond the memory budget. The index is derived and
+non-authoritative; a lookup still verifies the actual authenticated journal
+record. The production-cardinality test requires all 1,713,321 individual
+receipt hits within a 64 MiB memory budget and 512 MiB scratch cap.
+A prior local full-cardinality run achieved 100% hit coverage (versus
+6.45% with the preceding memory-only candidate), 66.85s warm including
+index construction, 24.68s cold, 117,440,512 scratch bytes. These are
+synthetic-host measurements, not production ZFS timings.
 
-Other outstanding durable history requirements: fence old writers,
-copy every Engineering job ID/stage/update/JSON event, atomically publish
-and verify new records, preserve rollback authority and reverse export;
-for telemetry preserve chronological samples/notices/scans, UTC daily
-counts and retry idempotency, with independent readers and no synchronous
-observer I/O in producers. Explicit migration/recovery compatibility
-must not be mistaken for live active SQLite retirement.
+Operational history is now transferred into a separate PostgreSQL catalog,
+with exact rowid and row-fingerprint readback, preserved source files and
+sidecars, private checkpoints and a durable phase marker. Old database
+names are physically fenced during native authority, and reverse transfer
+readback must pass before admitting older code. Forward cutover occurs
+only after the capable executable is selected and with installation,
+dashboard, director, engineering and scientific authority ownership.
+A prepared migration is resumable and the prepared native rows are
+reverified before completing it. History is not silently recreated if
+authority is absent or inconsistent. The architectural CI inventory and
+native integration test cover live history access without SQLite calls;
+explicit offline recovery, compatibility and retained source evidence
+remain distinct from production operation.
 
+Qualification is conditional: dedicated PostgreSQL integration, the
+production-cardinality fixture, independent exact-head review, and all
+required checks must pass before merge. The local hosted workspace cannot
+establish production-device timing or conduct actual host migration.
 No production host writes, deletion, service changes or cross-project
 deployment; GitGuard exception is connector-only for this isolated draft.

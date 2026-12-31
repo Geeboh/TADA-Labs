@@ -296,11 +296,10 @@ def pressure(base, now):
     for name in ("instrument.db","director.db"):
         path = base/name
         try:
-            from . import ledger
+            from . import ledger, intelligence
             connection=(ledger.connect(base,read_only=True,timeout=.05) if name=="director.db" else
-                        sqlite3.connect(path.as_uri()+"?mode=ro",uri=True,timeout=.05))
+                        intelligence.readonly(base,"instrument.db"))
             with closing(connection) as db:
-                db.execute("PRAGMA query_only=ON")
                 if name=="instrument.db":
                     rows = db.execute("SELECT time,sample FROM measurements ORDER BY rowid DESC LIMIT 120")
                     result["samples"] = sum(1 for stamp,sample in rows

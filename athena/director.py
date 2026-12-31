@@ -363,9 +363,14 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
         if operations is not None:
             operations.mark(stage)
 
+    def initialize_production():
+        from . import history_native
+        history_native.require_production(base,w.ROOT)
+        return l.initialize(base)
+
     startup("Opening ledger authority")
     with (w.admitted_owner(base, "director", inherited=dashboard_owned),
-          closing(l.initialize(base)) as db, flow_events.recording(base)):
+          closing(initialize_production()) as db, flow_events.recording(base)):
         if hasattr(db,"own_director"): db.own_director()
         if getattr(db,"cold_payloads",False):
             startup("Verifying archived evidence")

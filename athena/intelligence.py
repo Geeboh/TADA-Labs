@@ -28,6 +28,17 @@ def readonly(base, name="director.db"):
         db=ledger.connect(base,read_only=True,timeout=.25)
         db.execute("BEGIN")
         return db
+    from . import backend, history_native, history_authority
+    if backend.name(base)=="postgresql":
+        db=history_native.HistorySession(base,read_only=True,timeout=.25)
+        try:
+            db.raw.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        except BaseException:
+            db.close()
+            raise
+        return db
+    if history_authority.read(base)["phase"]!="legacy":
+        raise ValueError("Legacy history is not authoritative")
     path = base / name
     if path.is_symlink():
         raise ValueError("Linked state")
@@ -207,6 +218,11 @@ def _metrics(base):
 
 
 def _store(base, sample, departments, events, scan):
+    from . import backend, history_native, history_authority
+    if backend.name(base)=="postgresql":
+        return history_native.store(base,sample,departments,events,scan)
+    if history_authority.read(base)["phase"]!="legacy":
+        raise ValueError("Legacy history is not authoritative")
     path = base/"instrument.db"
     if path.is_symlink():
         raise ValueError("Linked telemetry")
