@@ -35,6 +35,8 @@ Institutional register: see [next-phase research](ATHENA-NEXT-PHASE.md) for CE, 
 
 [Universal Representational Optimisation](ATHENA-URO.md) coordinates [140 approved URO directions](URO-REGISTER.md) through ATHENA-RESEARCH and existing laboratories. Twenty executable comparisons join FRA-01's representation queue. Registration is separate from execution, independent qualification and admission.
 
+[Furl external research ingestion](ATHENA-FURL-RESEARCH.md) enriches the existing ATHENA-RESEARCH and cross-project knowledge inventory with source-pinned algorithm descriptions, historical successes, negative findings, defects and prospective research. External leads are advisory, not local trials or added laboratory IDs. No production adoption is authorised.
+
 ## Adaptive Mathematical Geometry
 
 Owner-approved coordination programme within FRA-01, LAB-F01, LAB-001–004,

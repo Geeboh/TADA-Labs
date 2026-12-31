@@ -1,6 +1,6 @@
 {
   "historical_evidence_sha256": "4a929f567c85d06167d43a9667f892aa05e3eb55b554b907be88b8f94a632ab5",
-  "scope": "Exact AMG and POLYMORPH dispatch/registry extension; frozen FRA and URO comparison rows unchanged.",
+  "scope": "Exact AMG and POLYMORPH dispatch/registry extension and advisory Furl knowledge inventory; frozen FRA and URO comparison rows unchanged.",
   "software": {
     "athena/atlas_algebra.py": {
       "bytes": 13029,
@@ -43,8 +43,8 @@
       "sha256": "5af1d4dd8a8d9c34d2978a28951dcece8c15bfc9b6933f07d6196d3993a4b760"
     },
     "athena/phase_knowledge.py": {
-      "bytes": 29941,
-      "sha256": "3d7bc41f52b470fd6d9a55155d5674226eb080a40b525d64abec63456107ae5f"
+      "bytes": 30886,
+      "sha256": "86de4fad41a0ad000ca3dc14640bc0d9e3650b82ec3ca84aab8ea6fa3a879aef"
     },
     "athena/phase_polymorph.py": {
       "bytes": 25161,

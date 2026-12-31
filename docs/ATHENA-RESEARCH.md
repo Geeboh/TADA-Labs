@@ -110,3 +110,14 @@ A durable semantic signature collapses reversed comparisons, objective relabelin
 There is no fixed lifetime generation limit or per-topic descendant quota. The original parameter investigations still terminate at their natural grid resolution. The new search stops expanding an expression when its wire description or recipe cannot fit within the declared bounded contract, and skips known equivalent comparisons. The independent enumerator is finite within each admitted grammar, but has a much larger combinatorial domain than the initial register. Exhaustion of that grammar, or exhaustion of resource-admissible useful work, remains a legitimate reason to idle. This implementation does not invent arbitrary executable code, perform literature ingestion or establish arbitrary new scientific disciplines. Future grammar extensions can use the retained evidence and the same scheduler.
 
 Resource limits, FRA-01 pause, managed session ownership, isolated timing comparisons, evidence integrity, GitGuard and receiving-project qualification remain mandatory. No model calls or public publication of raw local measurements are introduced. STD-KTR-01 transfer candidates remain hypotheses for a receiving project's own qualification; STD-BDL-01 and STD-MFE-01 remain unchanged.
+
+### Source-pinned external research knowledge
+
+The [Furl intake](ATHENA-FURL-RESEARCH.md) records upstream compression methods,
+research history, failed approaches and decision-changing test proposals.
+The existing private institutional inventory captures this committed source as
+advisory external research leads, preserving distinct provenance and unknown
+local review/admission fields. External reports are not scientific receipts,
+automatic frontier seed tasks or public qualifications. Use existing lab
+owners and applicability contracts to reconsider historical evidence and
+propose matched independent comparisons; do not duplicate established trials.

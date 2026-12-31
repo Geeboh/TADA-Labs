@@ -50,6 +50,62 @@ class PhaseKnowledge(unittest.TestCase):
         self.assertIn("unavailable",[x["status"] for x in result["source_status"]])
         self.assertIn("LAB-001",{r["id"] for r in result["programmes"]})
 
+    def test_furl_external_knowledge_is_advisory_and_source_scoped(self):
+        path = "docs/ATHENA-FURL-RESEARCH.md"
+        key = ("main", path)
+        data = {
+            key: (
+                b"| FURL-H01 | Historical adverse case | immutable source | Negative reported | observation | limitation | LAB-004 | replay |\n"
+                b"| FURL-C01 | Documented algorithm | immutable source | description | boundary | FRA-01 |\n"
+                b"| FURL-P01 | Future hypothesis | immutable source | proposal | boundary | METHODS |\n"
+                b"| FURL-H02 | incomplete row | source |\n"
+                b"| FURL-H03 | wrong row shape | source | x | y | z |\n"
+                b"| FURL-P00 | invalid ID | source | proposal | boundary | recipient |\n"
+                b"| URO-01 | not an original direction source | source | x | y | z |\n"
+            ),
+            ("main", "docs/URO-REGISTER.md"): b"| FURL-H99 | wrong source | ignored |\n",
+            ("pages", "research.json"): b'{"directions":[{"id":"FURL-H01","status":"qualified"}]}',
+        }
+        sources = {k: dict(path=k[1], ref=k[0], revision="a"*40,
+                           sha256="b"*64, status="captured") for k in data}
+        result = knowledge.inventory(self.base, captured=(sources, data))
+        by_id = {row["id"]: row for row in result["directions"]}
+        self.assertIn(path, knowledge._SOURCES["main"])
+        self.assertEqual(set(by_id), {"FURL-H01", "FURL-C01", "FURL-P01"})
+        for row in by_id.values():
+            self.assertEqual(row["kind"], "external research lead")
+            self.assertIsNone(row["production_admitted"])
+            self.assertIsNone(row["review"])
+            self.assertIsNone(row["recipient_status"])
+            self.assertNotIn("public", row)
+            self.assertEqual(row["records"][0]["source"]["path"], path)
+            self.assertEqual(row["records"][0]["source"]["revision"], "a"*40)
+        self.assertIn("Negative reported", by_id["FURL-H01"]["records"][0]["recorded"])
+        self.assertIsNone(result["public_coverage"])
+
+    def test_furl_committed_intake_covers_pinned_source(self):
+        path = "docs/ATHENA-FURL-RESEARCH.md"
+        key = ("main", path)
+        blob = (Path(__file__).resolve().parents[1] / path).read_bytes()
+        source = {key: dict(path=path, ref="main", revision="a"*40,
+                            sha256="b"*64, status="captured")}
+        result = knowledge.inventory(self.base, captured=(source, {key: blob}))
+        records = result["directions"]
+        expected = ({f"FURL-H{i:02}" for i in range(1, 48)} |
+                    {f"FURL-C{i:02}" for i in range(1, 18)} |
+                    {f"FURL-P{i:02}" for i in range(1, 4)})
+        self.assertEqual({row["id"] for row in records}, expected)
+        for row in records:
+            self.assertEqual(len(row["records"]), 1)
+            self.assertEqual(row["kind"], "external research lead")
+            self.assertIn(
+                "https://github.com/rockenrooster/Furl/blob/ccdde1a5e79e46f7cffcaecd95cb73b588989427/",
+                row["records"][0]["recorded"][0])
+            self.assertIsNone(row["review"])
+            self.assertIsNone(row["recipient_status"])
+            self.assertIsNone(row["production_admitted"])
+        self.assertIsNone(result["public_coverage"])
+
     def test_installed_git_snapshot_or_explicit_unavailable(self):
         result=knowledge.inventory(self.base,root=self.base)
         self.assertTrue(result["programmes"])
