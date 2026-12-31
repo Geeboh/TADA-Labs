@@ -137,6 +137,16 @@ class NativeHistory(unittest.TestCase):
             try:
                 operational_storage.migrate(base,dsn,backup_confirmed=True)
                 cfg=backend.configuration(base)
+                with patch.object(history_authority,"finish_native",side_effect=RuntimeError("fixture interrupted")):
+                    with self.assertRaisesRegex(RuntimeError,"fixture interrupted"):
+                        history_native.migrate(base,backup_confirmed=True)
+                prepared=history_authority.read(base)
+                catalogs.append(prepared["schema"])
+                with psycopg.connect(dsn,autocommit=True) as conn:
+                    conn.execute("UPDATE "+storage_transition.quote(prepared["schema"])+".sample_receipts SET digest='tampered'")
+                with self.assertRaisesRegex(ValueError,"receipt identities differ"):
+                    history_native.migrate(base,backup_confirmed=True)
+                history_native.transition(base,False)
                 manifest=history_native.migrate(base,backup_confirmed=True)
                 catalogs.append(history_authority.read(base)["schema"])
                 self.assertEqual(manifest["jobs"]["rows"],1)
@@ -161,11 +171,36 @@ class NativeHistory(unittest.TestCase):
                 with closing(sqlite3.connect(Path(result["directory"])/"engineering.db")) as db:
                     self.assertEqual(db.execute("SELECT stage FROM jobs").fetchone()[0],"merged")
                 history_native.transition(base,False)
+                # Actual candidate subprocess transfer under inherited lock
+                # OFDs, with a pre-history caller's Exception recovery boundary.
+                import runpy,sys
+                from athena import workspace
+                scope=runpy.run_path(str(workspace.ROOT/"athena-install"))["launch"].__globals__
+                home=base/"fixture-home"
+                chosen=home/".local/bin/athena"
+                chosen.parent.mkdir(parents=True)
+                chosen.symlink_to(workspace.ROOT/"athena-install")
+                def failed_start(*args,**kwargs):
+                    self.assertEqual(history_authority.read(base)["phase"],"native")
+                    with closing(engineering.journal(base)) as db,db:
+                        db.execute("INSERT OR REPLACE INTO jobs VALUES(?,?,?,?)",
+                                   ("a",102.0,"merged",json.dumps({"id":"a","events":[1,2,3]})))
+                    raise ValueError("fixture startup failure")
+                with patch.dict(os.environ,{"HOME":str(home)}),patch.dict(scope,{
+                    "runtime_python":lambda *args:sys.executable,"_launch_dashboard":failed_start,
+                }),workspace.exclusive(base,"installation"):
+                    with self.assertRaisesRegex(ValueError,"fixture startup failure"):
+                        scope["launch"](workspace.ROOT,base,"127.0.0.1")
+                rollback=history_authority.read(base)
+                self.assertEqual(rollback["phase"],"legacy")
+                catalogs.append(rollback["schema"])
+                with closing(sqlite3.connect(base/"engineering.db")) as db:
+                    self.assertEqual(json.loads(db.execute("SELECT record FROM jobs WHERE id='a'").fetchone()[0])["events"],[1,2,3])
                 with closing(sqlite3.connect(base/"engineering.db")) as db,db:
                     db.execute("INSERT INTO jobs VALUES(?,?,?,?)",("b",102.5,"approved",'{"id":"b"}'))
                 history_native.transition(base,True)
                 catalogs.append(history_authority.read(base)["schema"])
-                self.assertNotEqual(*catalogs)
+                self.assertEqual(len(catalogs),len(set(catalogs)))
                 with closing(intelligence.readonly(base,"engineering.db")) as db:
                     self.assertEqual([r["id"] for r in engineering.records(db)],["b","a"])
             finally:

@@ -138,6 +138,14 @@ def transition_locked(base, db, cfg, native):
                 for table,columns in tables.items():
                     if storage_transition.fingerprint(sink.read(table,columns))!=expected.get(table):
                         raise ValueError("Prepared native history rows differ: "+table)
+            q=storage_transition.quote(state["schema"])
+            seed_diff=db.raw.execute(f"""SELECT EXISTS (
+                SELECT 1 FROM (SELECT DISTINCT time FROM {q}.measurements WHERE time IS NOT NULL) m
+                FULL JOIN {q}.sample_receipts r USING(time)
+                WHERE m.time IS NULL OR r.time IS NULL OR r.digest <> 'legacy'
+            )""").fetchone()[0]
+            if seed_diff:
+                raise ValueError("Prepared native history receipt identities differ")
         state=history_authority.finish_native(base,state)
     if state["phase"]=="legacy-prepared":
         state=history_authority.install_legacy(base,state)
