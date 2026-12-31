@@ -4,7 +4,6 @@ import json
 import os
 from pathlib import Path
 import resource
-import sqlite3
 import sys
 import tempfile
 import time
@@ -12,7 +11,7 @@ from types import SimpleNamespace
 import uuid
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from athena import cold_qualification as cq, cold_storage as cold, doctor_verify as v
+from athena import cold_qualification as cq, cold_storage as cold, doctor_verify as v, proof_journal
 
 TRIALS=134458
 RECEIPTS=1713321
@@ -112,11 +111,7 @@ def main():
             reader=SimpleNamespace(db=db,key=KEY,validator=VALIDATOR,manifests=lambda:{FILE:(4096,1,4096)})
             ctx=cq.context(reader,"scale-epoch")
             inventory=cq._fingerprint(sorted(reader.manifests().items()))
-            with tempfile.TemporaryDirectory() as directory,closing(sqlite3.connect(Path(directory)/"proofs")) as store:
-                store.execute("PRAGMA journal_mode=DELETE")
-                store.execute("PRAGMA synchronous=FULL")
-                store.execute("CREATE TABLE proofs(authority TEXT,kind TEXT,identity TEXT,fingerprint TEXT,checked INT,mac TEXT,PRIMARY KEY(authority,kind,identity)) WITHOUT ROWID")
-                cache=v.Proofs(store,KEY,"scale-authority")
+            with tempfile.TemporaryDirectory() as directory:
                 raw.execute("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY")
                 try:
                     for kind in LIMITS:plan(db,kind)
@@ -124,14 +119,16 @@ def main():
                     expected=(TRIALS,TRIALS,RECEIPTS-RECEIPTS//97,RECEIPTS)
                     for label in ("baseline","candidate-cold","candidate-warm","baseline"):
                         begin=time.monotonic();counts=[]
-                        for kind in LIMITS:
-                            if label=="baseline":
+                        if label=="baseline":
+                            for kind in LIMITS:
                                 counts.extend(walk_baseline(db,reader,kind))
-                            else:
-                                counts.extend(cq._scan(db,reader,cache,ctx,inventory,kind,None))
+                        else:
+                            with proof_journal.open_journal(Path(directory),KEY,"scale-authority","unused.db") as cache:
+                                for kind in LIMITS:
+                                    counts.extend(cq._scan(db,reader,cache,ctx,inventory,kind,None))
+                            assert not cache.disabled
                         elapsed=time.monotonic()-begin
                         assert tuple(counts)==expected,(label,counts,expected)
-                        assert not cache.disabled
                         times.append(elapsed)
                         print(json.dumps(dict(label=label,seconds=elapsed,counts=counts,rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)),flush=True)
                     assert times[1]<=times[0]*1.05,(times,"cold census regression")

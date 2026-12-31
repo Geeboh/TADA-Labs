@@ -173,3 +173,4 @@ jobs:
           ATHENA_SCALE_FIXTURE: '1'
         run: |
           "$RUNNER_TEMP/athena-scale/bin/python" -B scripts/qualify-parquet-scale.py
+          "$RUNNER_TEMP/athena-scale/bin/python" -B scripts/qualify-proof-journal.py

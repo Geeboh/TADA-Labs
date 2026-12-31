@@ -108,25 +108,11 @@ def proofs(base, db):
             result_journal.sync_directory(directory)
         if len(secret) != 32:
             raise ValueError("Invalid doctor proof key")
-        path = directory / "proofs.db"
-        os.close(_safe_fd(path, os.O_CREAT | os.O_RDWR))
-        # The private directory also protects SQLite's recovery journal.
-        # Reject unexpected sidecar links before opening/recovering it.
-        for name in ("proofs.db-journal", "proofs.db-wal", "proofs.db-shm"):
-            p = directory / name
-            if p.exists() or p.is_symlink():
-                os.close(_safe_fd(p, os.O_RDONLY))
-        with closing(sqlite3.connect(path, timeout=1)) as cache:
-            cache.execute("PRAGMA journal_mode=DELETE")
-            cache.execute("PRAGMA synchronous=FULL")
-            with cache:
-                cache.execute("""CREATE TABLE IF NOT EXISTS proofs(
-                    authority TEXT NOT NULL,kind TEXT NOT NULL,identity TEXT NOT NULL,
-                    fingerprint TEXT NOT NULL,checked INTEGER NOT NULL,mac TEXT NOT NULL,
-                    PRIMARY KEY(authority,kind,identity)) WITHOUT ROWID""")
-            authority = hashlib.sha256(packed([db.schema, db.authority_id,
-                                             db.source_sha256, contract()])).hexdigest()
-            yield Proofs(cache, secret, authority)
+        authority = hashlib.sha256(packed([db.schema, db.authority_id,
+                                         db.source_sha256, contract()])).hexdigest()
+        from . import proof_journal
+        with proof_journal.open_journal(directory,secret,authority,"proofs.db") as cache:
+            yield cache
     finally:
         os.close(lock)
 
