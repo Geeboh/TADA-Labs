@@ -115,6 +115,27 @@ class ProofJournal(unittest.TestCase):
         with self.open(remember=True) as cache:
             self.assertFalse(cache.hit("trial","a","fp"))
 
+    def test_reopen_compaction_order_and_memory_recovery(self):
+        with patch.object(j,"BATCH",5):
+            with self.open(disk=4096) as cache:
+                for cycle in range(8):
+                    cache.save("trial",[(str(i),"fp"+str(cycle)) for i in range(15)])
+            with self.open(memory=4096,disk=4096) as cache:
+                self.assertTrue(cache.hit("trial","14","fp7"))
+        # Abandoned temp file belongs to this private cache only.
+        temp=self.root/".proof-compaction-abcd1234"
+        temp.write_bytes(b"partial")
+        temp.chmod(0o600)
+        with self.open(disk=4096):
+            self.assertFalse(temp.exists())
+        with j.open_journal(self.root,KEY,"memo-growth","unused.db",remember=True,memory=65536) as cache:
+            cache.save("trial",[(str(i),"fp") for i in range(60)])
+        with j.open_journal(self.root,KEY,"memo-growth","unused.db",remember=True,memory=2048) as cache:
+            self.assertLess(cache.count("trial"),60)
+        with j.open_journal(self.root,KEY,"memo-growth","unused.db",remember=True,memory=65536) as cache:
+            self.assertEqual(cache.count("trial"),60)
+            self.assertTrue(cache.hit("trial","0","fp"))
+
     def test_memory_eviction_and_unsafe_path(self):
         with self.open(memory=2048) as cache:
             cache.save("trial",[(str(i),"fp") for i in range(100)])

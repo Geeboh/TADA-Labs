@@ -63,7 +63,10 @@ including cold flush and warm reopen. Local native fixtures unavailable.
 Pre-publication independent review identified capacity/compaction,
 count dictionary memory, and dynamic memo budget concerns; addressed
 with bounded compaction/namespace retention, zero-category deletion and
-memo reuse subject to current budget, with corresponding tests.
+memo reuse subject to current budget, with corresponding tests. Exact-head draft review additionally found orphan
+compaction scratch, reopen retention ordering, and memo regrowth issues; the
+follow-up candidate adds private scratch cleanup, chronological compaction,
+recency ordering, and reloading when memory materially recovers.
 A warm-cache coverage blocker remains for a very large individual
 hot-payload corpus under constrained memory: evicted valid proofs safely
 fall back to actual verification but may cause major throughput

@@ -39,6 +39,7 @@ class JournalProofs:
         self.index = OrderedDict()
         self.counts = {}
         self.used = self.pending_bytes = 0
+        self.evicted = 0
         self.pending = []
         self.last = time.monotonic()
         self.metrics = dict(load_seconds=0., import_seconds=0., lookup_seconds=0.,
@@ -49,7 +50,7 @@ class JournalProofs:
         if size>disk:
             raise ValueError("Proof journal exceeds bounded disk budget")
         if memo is not None:
-            self.index,self.counts,self.used=memo
+            self.index,self.counts,self.used,self.evicted=memo
             self._evict()
             self.metrics["load_seconds"]=time.monotonic()-t
             return
@@ -91,6 +92,7 @@ class JournalProofs:
         else:
             self.counts[kind]=self.counts.get(kind,0)+1
         self.index[key]=record
+        self.index.move_to_end(key)
         self.used+=cost
         self._evict()
 
@@ -98,6 +100,7 @@ class JournalProofs:
         while self.used>self.memory and self.index:
             # Eviction can only cause revalidation, never a new hit.
             k,value=self.index.popitem(last=False)
+            self.evicted+=1
             self.used-=256+sum(sys.getsizeof(x) for x in (*k,*value))
             self.counts[k[0]]-=1
             if not self.counts[k[0]]:
@@ -169,16 +172,23 @@ class JournalProofs:
         try:
             started=time.monotonic()
             size=0
-            # Newest entries first; ensure ample space for future deltas.
+            # Select newest entries, then write them in chronological
+            # order so a future smaller memory budget evicts oldest first.
+            selected=[]
+            for key in reversed(self.index):
+                kind,identity=key
+                fp,checked,mac=self.index[key]
+                if not self.valid(kind,identity,fp,checked,mac):
+                    continue
+                line=v.packed([kind,identity,fp,checked,mac])+b"\n"
+                if size+len(line)>self.disk//2:
+                    break
+                selected.append(key)
+                size+=len(line)
             with os.fdopen(os.dup(fd),"wb") as stream:
-                for (kind,identity),(fp,checked,mac) in reversed(self.index.items()):
-                    if not self.valid(kind,identity,fp,checked,mac):
-                        continue
-                    line=v.packed([kind,identity,fp,checked,mac])+b"\n"
-                    if size+len(line)>self.disk//2:
-                        break
-                    stream.write(line)
-                    size+=len(line)
+                for kind,identity in reversed(selected):
+                    fp,checked,mac=self.index[(kind,identity)]
+                    stream.write(v.packed([kind,identity,fp,checked,mac])+b"\n")
                 stream.flush()
                 self.metrics["write_seconds"]+=time.monotonic()-started
                 syncing=time.monotonic()
@@ -263,26 +273,36 @@ def open_journal(directory,secret,authority,legacy,*,memory=MAX_MEMORY,disk=MAX_
         memo=None
         if remember and _memo is not None:
             if _memo[0]==stamp:
-                memo=_memo[1]
+                prior=_memo[1]
+                # If the index evicted entries at a smaller budget, recover
+                # them when headroom materially returns; don't reread on jitter.
+                if not (prior[3] and memory>_memo[2]*1.25):
+                    memo=prior
             _memo=None
         cache=JournalProofs(fd,secret,authority,memory=memory,disk=disk,memo=memo,path=path)
-        if created:
+        # Bound disposable namespace retention and abandoned compaction
+        # scratch under the existing exclusive lock, including after death.
+        siblings=[]
+        removed=False
+        for temp in directory.glob(".proof-compaction-*"):
+            if re.fullmatch(r"\.proof-compaction-[a-z0-9_]{8}",temp.name):
+                os.close(v._safe_fd(temp,os.O_RDONLY))
+                temp.unlink()
+                removed=True
+        for sibling in directory.glob("journal-*.proofs"):
+            if sibling==path or not re.fullmatch(r"journal-[0-9a-f]{64}\.proofs",sibling.name):
+                continue
+            other=v._safe_fd(sibling,os.O_RDONLY)
+            try:
+                siblings.append((os.fstat(other).st_mtime_ns,sibling))
+            finally:
+                os.close(other)
+        for _,stale in sorted(siblings,reverse=True)[MAX_NAMESPACES-1:]:
+            stale.unlink()
+            removed=True
+        if created or removed:
             result_journal.sync_directory(directory)
-            # Bound disposable namespace retention under the same lock. Do
-            # not traverse or alter any path outside the exact journal format.
-            siblings=[]
-            for sibling in directory.glob("journal-*.proofs"):
-                if sibling==path or not re.fullmatch(r"journal-[0-9a-f]{64}\.proofs",sibling.name):
-                    continue
-                other=v._safe_fd(sibling,os.O_RDONLY)
-                try:
-                    siblings.append((os.fstat(other).st_mtime_ns,sibling))
-                finally:
-                    os.close(other)
-            for _,stale in sorted(siblings,reverse=True)[MAX_NAMESPACES-1:]:
-                stale.unlink()
-            if len(siblings)>=MAX_NAMESPACES:
-                result_journal.sync_directory(directory)
+        if created:
             # Migration is opportunistic and non-destructive: a crash may
             # leave a partial new journal, but all absent proofs are rechecked.
             # Never open legacy SQLite unless it exists and has no sidecars.
@@ -311,7 +331,7 @@ def open_journal(directory,secret,authority,legacy,*,memory=MAX_MEMORY,disk=MAX_
             cache.flush()
             if remember and not cache.disabled:
                 _memo=((str(path),_version(cache.fd),authority,secret,disk),
-                       (cache.index,cache.counts,cache.used))
+                       (cache.index,cache.counts,cache.used,cache.evicted),memory)
             if profile:
                 v.report("Proof journal profile: "+", ".join(
                     f"{k}={x:.3f}" if isinstance(x,float) else f"{k}={x}" for k,x in cache.metrics.items()))
