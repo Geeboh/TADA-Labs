@@ -12,6 +12,23 @@ from athena import ledger, storage_transition, postgres_ledger, result_journal, 
 
 @unittest.skipUnless(os.environ.get("ATHENA_TEST_POSTGRES_DSN"),"dedicated PostgreSQL fixture required")
 class NativePostgres(unittest.TestCase):
+    def test_connectivity_preflight_on_real_postgresql(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from athena import backend, storage_preflight
+        with TemporaryDirectory() as tmp:
+            base=Path(tmp)
+            marker=base/backend.MARKER
+            marker.write_text(json.dumps(dict(contract=1,backend="postgresql",
+                dsn=os.environ["ATHENA_TEST_POSTGRES_DSN"],schema="absent_"+uuid4().hex,
+                authority_id="fixture",source_sha256="fixture",phase="active")))
+            marker.chmod(0o600)
+            original=marker.read_bytes()
+            with redirect_stdout(StringIO()) as output:
+                self.assertEqual(storage_preflight.report(base),0)
+            self.assertIn("full doctor still required",output.getvalue())
+            self.assertEqual(marker.read_bytes(),original)
+
     def test_native_migration_and_operational_contract(self):
         import psycopg
         dsn=os.environ["ATHENA_TEST_POSTGRES_DSN"]

@@ -508,6 +508,9 @@ class Session:
         error=sqlite3.OperationalError(message)
         state=getattr(exc,"sqlstate",None)
         error.sqlstate=state if isinstance(state,str) and re.fullmatch(r"[A-Z0-9]{5}",state) else None
+        if message=="PostgreSQL connection unavailable":
+            from .storage_preflight import describe
+            error.postgres_diagnostic=describe(exc)
         return error
 
     @staticmethod

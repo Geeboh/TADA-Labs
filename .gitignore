@@ -13,3 +13,6 @@ projects/LAB-001/lab001-lerc-controls-*
 .env
 .env.*
 !.env.example
+
+# Operator-owned PostgreSQL cluster data (never commit).
+/athena-data/
