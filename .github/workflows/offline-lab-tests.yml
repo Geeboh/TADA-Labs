@@ -84,6 +84,11 @@ jobs:
           print("Real ACL timing:", phases)
           PYTHON
 
+      - name: Qualify native Linux archive immutability and exact scrubs
+        run: |
+          sudo env ATHENA_REQUIRE_IMMUTABLE=1 python3 -B -S -m unittest discover -s tests -p test_archive_integrity.py -v
+          sudo python3 -B -S scripts/qualify-archive-integrity.py
+
       - name: Run LAB-001 unit tests
         shell: bash -el {0}
         run: (cd projects/LAB-001 && python -B -m unittest discover -v)

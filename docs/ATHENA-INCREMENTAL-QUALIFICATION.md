@@ -116,3 +116,12 @@ result may inform all projects; receiving-project qualification is mandatory.
 No cross-repository deployment or frozen TADA release change is authorised.
 Stop optimisation iteration at this evidence boundary: production-volume
 measurement is the next dependency before any further performance claims.
+
+## Owner-approved successor for compacted archive physical reads
+
+The 31 December owner-approved [independent archive integrity contract](ATHENA-ARCHIVE-INTEGRITY.md)
+supersedes only the earlier requirement to hash every cold segment during
+every routine release and startup admission. The exact immutable kernel seal,
+authenticated byte receipt, periodic full scrubs, fail-closed fallback and
+full on-access verification are required together. All hot-byte, canonical
+and metadata gates above remain in force.

@@ -73,3 +73,11 @@ A blocked scientific status request and 20 independent HTTP operational
 requests observed sub-500 ms fixture latency (see test output for the maximum).
 No production saturation or OS scheduling benchmark was available. Because
 mixed steady-state write cost is not yet quantified, the extra index is opt-in.
+
+The owner subsequently approved [separate immutable archive admission and
+physical scrubbing](ATHENA-ARCHIVE-INTEGRITY.md): the director still performs
+archive integrity admission before science, reusing only authenticated current
+kernel-immutable segment proofs and otherwise hashing actual bytes. Periodic
+full scrubs, retrieval-time byte validation, and failure/expiry drain are
+distinct from software and control-plane availability. Explicit full checks
+remain full checks.
