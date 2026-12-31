@@ -253,11 +253,19 @@ class Archive:
                 journal.sync_directory(self.state)
             raise
 
+    def policy_token(self):
+        info=self.directory.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid!=os.getuid() or info.st_mode&0o077:
+            raise ValueError("Unsafe archive directory for immutable policy")
+        # Requalify after a kernel or physical archive placement change;
+        # a path string alone does not establish enforcement capability.
+        return ["kernel-immutable-v1",os.uname().release,info.st_dev,info.st_ino]
+
     def enabled(self):
         try:
             _private(self.parent,create=False)
             _private(self.state,create=False)
-            return self.read("policy") == "kernel-immutable-v1"
+            return self.read("policy") == self.policy_token()
         except (OSError,ValueError):
             return False
 
@@ -271,7 +279,7 @@ class Archive:
         finally:
             os.close(fd)
 
-    def _scan(self, *, full, seal, cancel, observe, operation, store, paced):
+    def _scan(self, *, full, seal, cancel, observe, operation, store, paced, seal_context=None):
         started = time.time()
         generation = self.generation()
         previous = self.read("receipt") if store else None
@@ -349,7 +357,11 @@ class Archive:
             if invalidated or not previous or set(entries) != set(old):
                 self.write("receipt", {"generation": generation, "entries": entries})
             if seal and sealed == len(self.inventory):
-                self.write("policy", "kernel-immutable-v1")
+                if seal_context!=self.policy_token():
+                    raise ValueError("Archive immutable capability context changed")
+                self.write("policy", seal_context)
+            elif allow_reuse and not seal and not self.enabled():
+                raise ValueError("Archive immutable policy changed during verification")
         # Fence AFTER publication as well: a failure concurrent with the
         # final atomic write must not be reported as successful admission.
         self.check_fence(generation)
@@ -394,10 +406,18 @@ class Archive:
                     self.fail()
                     raise
             try:
-                if seal and not probe(self.directory):
-                    raise RuntimeError("Archive filesystem or service privileges cannot enforce immutable files; full verification retained")
+                seal_context=None
+                if seal:
+                    # Requalification is explicit and offline. Revoke any old
+                    # policy *before* probing so a failed enforcement test
+                    # cannot be followed by reuse under an earlier policy.
+                    self.write("policy","disabled")
+                    seal_context=self.policy_token()
+                    if not probe(self.directory):
+                        raise RuntimeError("Archive filesystem or service privileges cannot enforce immutable files; full verification retained")
                 return self._scan(full=full or seal, seal=seal, cancel=cancel,
-                                  observe=observe, operation=operation, store=True, paced=paced)
+                                  observe=observe, operation=operation, store=True, paced=paced,
+                                  seal_context=seal_context)
             except InterruptedError:
                 raise
             except StoreUnavailable:

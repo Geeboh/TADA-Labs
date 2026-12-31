@@ -209,6 +209,24 @@ class ArchiveIntegrity(unittest.TestCase):
         overdue=replace(again,next_scrub=time.monotonic()-1)
         self.assertEqual(self.archive.poll(overdue,lambda:False).bytes_read,3072)
 
+    def test_reseal_failure_revokes_previous_policy(self):
+        self.simulated_seal()
+        self.archive.scan(seal=True)
+        self.assertTrue(self.archive.enabled())
+        with patch.object(a,"probe",return_value=False):
+            with self.assertRaisesRegex(RuntimeError,"cannot enforce"):
+                self.archive.scan(seal=True)
+        self.assertFalse(self.archive.enabled())
+        self.assertEqual(self.archive.scan().bytes_read,3072)
+
+    def test_kernel_or_archive_placement_change_requires_requalification(self):
+        self.simulated_seal()
+        self.archive.scan(seal=True)
+        token=self.archive.policy_token()
+        with patch.object(self.archive,"policy_token",return_value=[*token,"changed"]):
+            self.assertFalse(self.archive.enabled())
+            self.assertEqual(self.archive.scan().bytes_read,3072)
+
     def test_no_capability_leaves_strict_fallback(self):
         with patch.object(a,"probe",return_value=False):
             with self.assertRaisesRegex(RuntimeError,"cannot enforce"):

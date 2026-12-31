@@ -25,7 +25,7 @@ Linux OpenZFS implements immutable inode flags, but actual pool features
 and service privileges (particularly inside containers) must be tested.
 The archive tier must pass a scratch-inode probe: flag readback, rejected
 new and pre-existing writable handles, and changed sealed identity after
-unseal/rewrite/reseal with mtime restored. No pool, dataset, kernel or
+unseal/rewrite/reseal with mtime restored. The capability policy is bound to the kernel release and actual private archive directory device/inode; a change requires requalification. A failed explicit re-sealing probe revokes the previous policy. No pool, dataset, kernel or
 machine-wide setting is changed. No capability or flag setting is bypassed.
 
 After installing the qualified release, in a maintenance window with
