@@ -24,7 +24,7 @@ _DIGEST = re.compile(r"[0-9a-f]{64}\Z")
 _DIRECTION = re.compile(r"(?:IDEA-059[A-P]|IDEA-034[A-P]|IDEA-042(?:[A-Z]|-A[A-P])|FRA-01[A-Z]|F01-(?:[A-Z]|A[A-V])|(?:CE|ASI|ER)-0[1-8]|(?:BIT|RAD|NUM)-(?:0[1-9]|1[0-5])|CON-(?:0[1-9]|1[0-6])|URO-(?:0[1-9]|[1-9][0-9]|1[0-3][0-9]|140))\Z")
 _BRANCHES = {"fra": "research/fra-01", "tessera": "research/lab-002-tessera", "pages": "gh-pages"}
 _SOURCES = {
-    "main": ("docs/PROJECT-REGISTRY.md", "athena/portfolio.json",
+    "main": ("docs/PROJECT-REGISTRY.md", "athena/portfolio.json", "docs/ATHENA-FURL-RESEARCH.md",
              "docs/ATHENA-NEXT-PHASE.md", "docs/IDEA-059-POLYMORPH.md", "docs/ATHENA-RESEARCH.md", "docs/ATHENA-REPRESENTATION.md", "docs/URO-REGISTER.md",
              "projects/LAB-001/ROADMAP.md", "projects/LAB-002/ROADMAP.md",
              "projects/LAB-003/ROADMAP.md", "projects/LAB-004/ROADMAP.md",
@@ -238,6 +238,21 @@ def inventory(base, db=None, *, root=None, captured=None):
             # The exact authored wording remains the evidence and next-action
             # description. It cannot by itself prove implementation or acceptance.
             entry["records"].append(dict(title=parts[1],recorded=parts[2:],source=_source(sources[key])))
+    # Advisory external research is namespaced and captured only from the
+    # committed intake register. It never enters the trial/public coverage
+    # readers or the original direction-ID parser.
+    external_key = ("main", "docs/ATHENA-FURL-RESEARCH.md")
+    for parts in _table(data.get(external_key, b"")):
+        if not parts or not re.fullmatch(r"FURL-[HCP](?:0[1-9]|[1-9][0-9])", parts[0]):
+            continue
+        if len(parts) != (8 if parts[0].startswith("FURL-H") else 6):
+            continue
+        identity = parts[0]
+        entry = directions.setdefault(identity, dict(id=identity, owner="ATHENA-RESEARCH",
+            kind="external research lead", production_admitted=None, review=None,
+            recipient_status=None, records=[]))
+        entry["records"].append(dict(title=parts[1], recorded=parts[2:],
+                                     source=_source(sources[external_key])))
     public = {}
     coverage = None
     for key,blob in data.items():
