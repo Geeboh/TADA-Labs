@@ -11,7 +11,7 @@ from pathlib import Path
 from multiprocessing import get_context
 import time
 
-from . import cold_storage as cold, doctor_verify as v, result_journal as journal
+from . import cold_storage as cold, doctor_verify as v, result_journal as journal, proof_compat
 
 # Fixed bounded page. A changed/deleted early row may shift later pages; hot
 # proofs remain identity-bound and reusable even then.
@@ -28,7 +28,7 @@ def _fingerprint(*parts):
 def context(reader,epoch):
     # Conservative invalidation for any change to this verifier, Parquet
     # reference decoding, reconstruction or source metadata checks.
-    code=[sha256(Path(p).read_bytes()).hexdigest() for p in (__file__,cold.__file__)]
+    code=[proof_compat.source_digest(p) for p in (__file__,cold.__file__)]
     return _fingerprint("parquet-qualification-v1",reader.db.authority_id,epoch,
                         reader.validator,bool(reader.db.cold_payloads),sha256(reader.key).hexdigest(),code)
 
@@ -295,7 +295,7 @@ def hot_context(reader,epoch,current):
         "_page":"3a8411916feb61a30ced9b3d9d058e8d184702bd56f35fa9bc01f5e118910efc",
         "_scan":"7faa74cdf826b6e9e43c8dc370f4f34461ad096648e180bedf460c3e538256a5",
     }
-    if (sha256(Path(cold.__file__).read_bytes()).hexdigest()!=
+    if (proof_compat.source_digest(cold.__file__)!=
             "cd8ced901fd4920c96339c0f0fb38e8f87e682beccaa9b4790bee32695dd6d80"):
         return current
     try:

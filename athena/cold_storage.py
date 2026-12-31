@@ -243,15 +243,19 @@ class Reader:
                 raise ValueError("Parquet segment hash differs")
         return path,info
 
-    def check_inventory(self,*,full=False,operation=None):
+    def check_inventory(self,*,full=False,operation=None,observe=False):
+        if observe:
+            v.report("Reading Parquet segment registry")
         self.manifests(refresh=True)
-        progress=v.Progress("Parquet startup segments",len(self.inventory)) if operation else None
+        progress=v.Progress("Parquet startup segments",len(self.inventory)) if operation or observe else None
         for file in self.inventory:
             if operation: operation.mark("readback")
             _,info=self.check_file(file,hash_file=full)
             if operation:
                 operation.batch(1,info[0],1)
-                progress.advance(payload_bytes=info[0])
+            if progress:
+                # Advance only after the actual size/hash check succeeds.
+                progress.advance(payload_bytes=info[0] if full else 0)
         if progress: progress.emit()
         return len(self.inventory)
 
@@ -737,8 +741,9 @@ def prepare(base):
 
 def verify(base,db,*,full=False):
     """Fast seal verification on routine startup; explicit scrub reads bytes."""
+    v.report("Opening Parquet evidence inventory")
     with closing(Reader(base,db)) as reader:
-        reader.check_inventory(full=full or db.cold_payloads)
+        reader.check_inventory(full=full or db.cold_payloads,observe=True)
         if full:
             return v._check(db,None,full=True)
         epoch=tracking.generation(db)

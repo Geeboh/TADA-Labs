@@ -300,7 +300,7 @@ class Model:
         self.action.sample(count,total,now,**kwargs)
 
     def feed(self,line):
-        if line.strip():
+        if line.strip() and not line.startswith("ATHENA · Waiting for evidence progress ·"):
             self.diagnostic_tail.append(line[:240])
             if line.startswith(("FAIL: ","ERROR: ","ATHENA · Failed check: ")):
                 self.failure_headers.append(line[:240])

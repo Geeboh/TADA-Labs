@@ -1,6 +1,16 @@
 import unittest
 from athena import update_display as ui
 class Forecast(unittest.TestCase):
+    def test_wait_notices_do_not_displace_failure_context(self):
+        m=ui.Model()
+        m.feed("ATHENA · Doctor · Opening Parquet evidence inventory")
+        for elapsed in range(2,180,2):
+            m.feed(f"ATHENA · Waiting for evidence progress · {elapsed}s since last reported progress · ETA unknown")
+        m.feed("ATHENA · RuntimeError: Evidence verification made no progress")
+        self.assertIn("ATHENA · Doctor · Opening Parquet evidence inventory",m.diagnostic_tail)
+        self.assertFalse(any("Waiting for evidence progress" in line for line in m.diagnostic_tail))
+        self.assertTrue(any("RuntimeError" in line for line in m.diagnostic_tail))
+
     def test_initial_single_record_not_extrapolated(self):
         a=ui.Action("Parquet qualification trials",0)
         prior=dict(total=134458,reuse_rows=100000,reuse_seconds=10,new_rows=100,new_seconds=5,new_mib=1)

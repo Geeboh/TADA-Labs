@@ -416,6 +416,7 @@ def closing_cache(base, db):
     from contextlib import ExitStack
     with ExitStack() as stack:
         try:
+            report("Opening authenticated proof journal")
             cache = stack.enter_context(proofs(base, db))
         except (OSError, ValueError, sqlite3.Error):
             report("Proof cache unavailable; using full verification")
