@@ -272,7 +272,10 @@ class BatchStagingTests(unittest.TestCase):
         self.versions = self.root/"versions"
         self.versions.mkdir()
         self.content = {"athena-install":b"mock launcher","tests/test_director.py":b"# mock test",
-                        "athena/qualification.py":b"# mock suite", "docs/athena-library/sample":b"x\n\x00\x81\n"}
+                        "athena/qualification.py":b"# mock suite", "docs/athena-library/sample":b"x\n\x00\x81\n",
+                        "docs/ATHENA-FURL-RESEARCH.md":b"pinned science",
+                        "docs/representation/replay-engine-v1.zip":b"\x00\xff",
+                        "docs/future-research.md":b"future source"}
         self.link = self.root/"current"
         self.previous = self.root/"prior"
         self.previous.write_text("kept")
@@ -287,7 +290,9 @@ class BatchStagingTests(unittest.TestCase):
             batch.extend(f"{oid} blob {len(data)}\n".encode()+data+b"\n")
         def git(root,*args):
             self.assertEqual(root,self.root)
-            return {"rev-parse":REVISION,"ls-tree":"\n".join(listing)}[args[0]]
+            if args[0]=="ls-tree":
+                self.assertEqual(args,("ls-tree","-r","-z",REVISION,"--","athena","athena-install","docs","tests"))
+            return {"rev-parse":REVISION,"ls-tree":"\0".join(listing)+"\0"}[args[0]]
         def run(args,**kwargs):
             self.assertTrue(kwargs["check"])
             if args[0]=="git":
@@ -320,7 +325,8 @@ class BatchStagingTests(unittest.TestCase):
 
     def test_reject_wrong_object_partial_output_and_failed_suite(self):
         for corrupt in (lambda b:b[:-1], lambda b:b+b"extra",lambda b:b"x"+b[1:],
-                        lambda b:b.replace(b" blob ",b" tree ",1)):
+                        lambda b:b.replace(b" blob ",b" tree ",1),
+                        lambda b:b.replace(b"mock launcher",b"fake launcher",1)):
             with self.subTest(corrupt=corrupt),self.assertRaises(ValueError):
                 self.exercise(corrupt)
             self.assertEqual(list(self.versions.iterdir()),[])

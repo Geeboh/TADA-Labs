@@ -149,10 +149,10 @@ class ManualLifecycleTests(unittest.TestCase):
             ref = args[-1].removesuffix("^{commit}")
             return self.ref if ref == "refs/remotes/origin/main" else ref
         if args[0] == "ls-tree":
-            entries = self.entries[args[2] if args[1] == "-r" else args[1]]
+            entries = self.entries[args[3] if args[1:3] == ("-r","-z") else args[2] if args[1] == "-r" else args[1]]
             if args[-2:] == ("--","athena-install"):
                 return next(line for line in entries.splitlines() if line.endswith("\tathena-install"))
-            return entries
+            return "\0".join(entries.splitlines())+"\0" if "-z" in args else entries
         raise AssertionError(args)
 
     def command(self, command, **kwargs):

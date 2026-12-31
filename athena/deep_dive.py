@@ -178,7 +178,7 @@ def _rows(base):
 
 
 def tracked_questions(base):
-    return {r["scope"]["question"] for r in _rows(base) if r["status"] in ("Proposed", *dc.REOPENABLE)}
+    return {r["scope"]["question"] for r in _rows(base) if r["status"] in ("Proposed", *dc.REOPENABLE) and not r.get("submission")}
 
 
 def proposals(snapshot, *, all_topics=False):
@@ -239,6 +239,8 @@ def refresh(base,snapshot,now=None):
         # Retrospective assessment uses the full tracked question supplements,
         # not the top-12 admission list. It never changes a disposition.
         for identity,row in existing.items():
+            if row.get("submission"):
+                continue  # intake has no historical screening evidence to refresh
             if row["status"] not in ("Proposed", *dc.REOPENABLE):
                 continue
             if generated<=max(row.get("snapshot",0),row.get("assessment",{}).get("snapshot",0)):
@@ -356,6 +358,34 @@ def report(base,identity):
     return dict(id=identity,report=content["report"],unconfirmed=row["status"]!="Completed")
 
 
+@instrument.measured("Science inbox nomination")
+def nominate(base, submission_id, now=None):
+    """Operator nomination of immutable text, not of a qualified experiment."""
+    from . import science_intake
+    submission = science_intake.get(base, submission_id)
+    now = time.time() if now is None else now
+    key = sha256(("science-intake-v1:" + submission_id).encode()).hexdigest()[:24]
+    scope = dict(lab="ATHENA-RESEARCH", question=submission["text"],
+                 done=0, positive=0, negative=0, findings=0,
+                 submitted_sha256=submission["text_sha256"], submission_id=submission_id)
+    folder = _folder(base)
+    with w.exclusive(base, "deep-dive-state"):
+        path = folder / (key + ".json")
+        if path.exists() or path.is_symlink():
+            row = _load(folder, key)
+            if not _valid_record(row,key) or row.get("submission") != submission_id or row["scope"] != scope:
+                raise ValueError("Science nomination identity conflict")
+            return _summary(row,base)
+        settings = defaults(scope)
+        row = dict(id=key, scope=scope, submission=submission_id, status="Proposed",
+                   reason="New science submission; no historical evidence asserted. Owner review required.",
+                   score=0, defaults=settings, settings=settings, mode="auto", revision=1,
+                   created=now, updated=now, snapshot=0, decision_history=[])
+        dc.transition(row,"Science submission nominated",now)
+        _save(folder,row)
+        return _summary(row,base)
+
+
 def control(base,change,now=None):
     now=time.time() if now is None else now
     if not isinstance(change,dict) or not set(change)<= {"id","revision","action","settings","mode","reason"}:
@@ -394,11 +424,19 @@ def control(base,change,now=None):
             report_path=folder/("report-"+row["id"]+".json")
             if report_path.exists() or report_path.is_symlink():
                 raise ValueError("A prior report is retained; preserve and reconcile it before another approval")
-            if not 0<=now-row["updated"]<=TTL:
-                raise ValueError("Opportunity is stale; wait for ATHENA to refresh its evidence")
-            a=row.get("assessment",{})
-            if not a.get("eligible") or not 0<=now-a.get("snapshot",0)<=3600 or (a.get("current") or {}).get("scope")!=row["scope"]:
-                raise ValueError("Proposal needs a fresh exact-scope evidence assessment")
+            if row.get("submission"):
+                from . import science_intake
+                submission = science_intake.get(base,row["submission"])
+                if (row["scope"].get("submission_id") != submission["id"]
+                        or row["scope"].get("submitted_sha256") != submission["text_sha256"]
+                        or row["scope"]["question"] != submission["text"]):
+                    raise ValueError("Nominated science differs from immutable submission")
+            else:
+                if not 0<=now-row["updated"]<=TTL:
+                    raise ValueError("Opportunity is stale; wait for ATHENA to refresh its evidence")
+                a=row.get("assessment",{})
+                if not a.get("eligible") or not 0<=now-a.get("snapshot",0)<=3600 or (a.get("current") or {}).get("scope")!=row["scope"]:
+                    raise ValueError("Proposal needs a fresh exact-scope evidence assessment")
         if action in ("save","approve"):
             mode=change.get("mode")
             if mode not in ("auto","manual"):

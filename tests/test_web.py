@@ -55,6 +55,25 @@ class DashboardTests(unittest.TestCase):
     def post(self, change, code=200):
         return json.loads(self.request("/api/control", code, json.dumps(change), self.headers))
 
+    def test_science_submission_controls_and_no_ledger_mutation(self):
+        from athena import deep_dive
+        before=json.loads(self.request("/api/status"))["labs"]
+        self.request("/api/science",403,json.dumps({"text":"topology"}),{})
+        created=json.loads(self.request("/api/science",200,json.dumps({"text":"topology"}),self.headers))["result"]
+        duplicate=json.loads(self.request("/api/science",200,json.dumps({"text":"topology"}),self.headers))["result"]
+        self.assertTrue(created["created"])
+        self.assertFalse(duplicate["created"])
+        self.assertEqual(created["id"],duplicate["id"])
+        self.assertEqual(json.loads(self.request("/api/science"))["items"][0]["text"],"topology")
+        self.request("/api/science",400,json.dumps({"text":"topology","approve":True}),self.headers)
+        with workspace.exclusive(self.base,"installation"):
+            self.request("/api/science",503,json.dumps({"text":"blocked"}),self.headers)
+        proposal=json.loads(self.request("/api/science",200,json.dumps({"nominate":created["id"]}),self.headers))["result"]
+        self.assertEqual(proposal["status"],"Proposed")
+        self.assertEqual(len(deep_dive.dashboard(self.base)["active"]),1)
+        self.assertEqual(before,json.loads(self.request("/api/status"))["labs"])
+        self.start.assert_not_called()
+
     def test_research_diagram_is_self_contained_and_shares_existing_polls(self):
         from athena import flow_events
         html = self.request("/").decode()
