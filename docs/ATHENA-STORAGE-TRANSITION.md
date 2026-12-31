@@ -470,3 +470,43 @@ update and startup can then reuse authenticated current immutable segment
 proofs; actual reads and scheduled full scrubs remain cryptographically
 checked. Unsupported storage, unavailable capability, and unsealed files
 retain full hashing. See the [integrity contract and one-time procedure](ATHENA-ARCHIVE-INTEGRITY.md).
+
+### Local PostgreSQL filesystem placement and connectivity
+
+Keep the live PostgreSQL cluster on a capacity-qualified filesystem, rather
+than assuming the distribution's root-volume default has room. For a dedicated
+ATHENA cluster, the operator may use the repository-root `athena-data/postgresql/`
+directory (ignored by Git). The existing private `.runtime/athena/` tree remains
+unchanged. PostgreSQL must be able to traverse the dedicated data path without
+relaxing permissions on the private runtime tree. The database directory itself
+must remain owned by postgres with restrictive permissions. Do not put it under
+an immutable release directory.
+
+The distribution cluster may contain other applications: inspect its ownership,
+tablespaces, WAL links, backups, mount availability and space before relocating.
+An offline physical copy must be verified before changing the cluster's data
+directory, and rollback must remain possible. Do not initialize a new cluster,
+delete the original, change DSN/authority markers, or automatically move a
+shared server. Host relocation remains an explicit operator operation; updates
+never change PostgreSQL service settings. A backup on the same filesystem is
+not an independent backup.
+
+For an installed release supporting it, `athena storage preflight` checks the
+existing authority marker, available root/state filesystem space, and a bounded
+read-only PostgreSQL readiness query without scanning evidence. A fresh native
+candidate performs the same probe before expensive release qualification;
+failure prevents qualification/publication or draining. The probe neither
+selects an authority nor replaces the existing compatibility and doctor gates.
+It never starts the service or falls back to SQLite. Errors use fixed diagnostic
+categories rather than raw libpq messages, which may contain credentials.
+Under STD-CSE-01 the nonblocking shared authority lock fences the observation
+against storage transitions; installation ownership and later activation
+checks remain unchanged. The existing authority-lock helper may create its
+private coordination lock if missing on a native state; it never changes the
+database or authority marker. Fresh state creates no lock. Under STD-ORS-01 and STD-KTR-01, record connection
+readiness separately from scientific/evidence integrity and never treat a
+successful probe as approval. The standalone and update probe subprocesses have a 25-second deadline (the
+installer may need to prepare its pinned driver environment first);
+individual connection and query limits are five and three seconds respectively.
+Root/state capacity is observational and does not locate a remote PostgreSQL
+server's actual data volume.

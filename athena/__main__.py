@@ -29,7 +29,7 @@ def cli():
     diagnostics.add_argument("--seconds", type=int, choices=range(121), default=30, metavar="0-120",
                              help="sample every five seconds for this long, or 0 for a snapshot")
     storage=subs.add_parser("storage",help="inspect or transfer the stopped ledger authority")
-    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts","indexes","profile","archive-convert","archive-audit","cold-prepare","cold-reclaim","cold-restore","cold-audit","cold-relocate","cold-plan","cold-seal","history-migrate","history-export"])
+    storage.add_argument("action",choices=["status","preflight","setup","migrate","rollback","receipts","indexes","profile","archive-convert","archive-audit","cold-prepare","cold-reclaim","cold-restore","cold-audit","cold-relocate","cold-plan","cold-seal","history-migrate","history-export"])
     storage.add_argument("--sample",type=int,choices=range(1,4097),default=None,metavar="1-4096",
                          help="profile only: maximum completed trial rows (default 512)")
     storage.add_argument("--backup-confirmed",action="store_true")
@@ -119,7 +119,7 @@ def cli():
         p.error("--without-status-projection requires storage indexes")
     if args.command=="storage" and args.sample is not None and args.action!="profile":
         p.error("--sample requires storage profile")
-    if args.command=="storage" and args.action in ("profile","archive-audit","archive-convert","cold-prepare","cold-audit","cold-plan") and (args.start or args.backup_confirmed):
+    if args.command=="storage" and args.action in ("preflight","profile","archive-audit","archive-convert","cold-prepare","cold-audit","cold-plan") and (args.start or args.backup_confirmed):
         p.error("storage profile is read-only")
     return args
 
@@ -291,6 +291,9 @@ def main():
         print(json.dumps(diagnose.series(diagnose.existing_home(), args.seconds),
                          allow_nan=False, separators=(",", ":")))
         return
+    if cmd=="storage" and args.action=="preflight":
+        from . import diagnose, storage_preflight
+        return storage_preflight.bounded_report(diagnose.existing_home())
     base = workspace.home()
     if cmd=="research":
         from . import science_intake, deep_dive
@@ -632,6 +635,9 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except (ValueError, OSError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as exc:
+        hint=getattr(exc,"postgres_diagnostic",None)
+        if hint:
+            print(f"ATHENA · {hint}",file=sys.stderr,flush=True)
         sys.exit(f"ATHENA · {exc}")
     finally:
         terminal_progress.end_direct()

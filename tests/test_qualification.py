@@ -281,7 +281,7 @@ class BatchStagingTests(unittest.TestCase):
         self.previous.write_text("kept")
         self.link.symlink_to(self.previous)
 
-    def exercise(self, corrupt=lambda batch:batch, fail=False):
+    def exercise(self, corrupt=lambda batch:batch, fail=False, preflight_failure=False):
         listing, ids, batch = [],[],bytearray()
         for name,data in self.content.items():
             oid = sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()
@@ -299,6 +299,11 @@ class BatchStagingTests(unittest.TestCase):
                 self.assertEqual(args,["git","cat-file","--batch"])
                 self.assertEqual(kwargs["input"],("\n".join(ids)+"\n").encode())
                 return subprocess.CompletedProcess(args,0,stdout=corrupt(bytes(batch)))
+            if preflight_failure:
+                self.assertEqual(args[:5],[sys.executable,"-E","-B","-S","-m"])
+                self.assertEqual(args[5],"athena.storage_preflight")
+                self.assertEqual(kwargs["timeout"],25)
+                raise subprocess.CalledProcessError(1,args)
             self.assertEqual(args[:4],[sys.executable,"-B","-S","-m"])
             self.assertEqual(args[4],"athena.qualification" if "athena/qualification.py" in self.content else "unittest")
             self.assertEqual(kwargs["env"]["TMPDIR"],str(kwargs["cwd"]))
@@ -317,6 +322,14 @@ class BatchStagingTests(unittest.TestCase):
         target = self.exercise()
         self.assertEqual(target,self.versions/REVISION/"athena-install")
         self.assertEqual(target.stat().st_mode & 0o777,0o700)
+        self.assertEqual(self.link.resolve(),self.previous)
+
+    def test_native_preflight_failure_precedes_qualification_and_publication(self):
+        self.content["athena/storage_preflight.py"]=b"# native connectivity probe"
+        (self.root/"ledger-backend.json").write_text("{}")
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.exercise(preflight_failure=True)
+        self.assertEqual(list(self.versions.iterdir()),[])
         self.assertEqual(self.link.resolve(),self.previous)
 
     def test_previous_release_uses_unittest_discovery(self):

@@ -261,6 +261,23 @@ def qualify_stage(root, versions, stage, checks):
                 print("Qualification telemetry not retained",type(exc).__name__,flush=True)
 
 
+
+def storage_preflight(state, stage):
+    """Observe the configured authority before expensive release qualification."""
+    # Explicit legacy rollback retains its existing doctor gate.
+    if not (stage/"athena/storage_preflight.py").is_file():
+        return
+    if not any(os.path.lexists(state/name) for name in ("ledger-backend.json","ledger-native-history")):
+        return
+    with ui_wait("Checking PostgreSQL connectivity"):
+        interpreter=runtime_python(state,stage,storage=True)
+        try:
+            subprocess.run([interpreter,"-E","-B","-S","-m","athena.storage_preflight",str(state)],
+                           cwd=stage,env=ENV,check=True,timeout=25)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError("PostgreSQL preflight timed out; check server readiness, network and logs") from None
+
+
 def materialize(root, versions, ref):
     sha = git(root, "rev-parse", "--verify", ref + "^{commit}")
     path = versions / sha
@@ -309,6 +326,7 @@ def materialize(root, versions, ref):
                 raise ValueError("Missing director tests")
         checks = (["athena.qualification"] if (stage/"athena/qualification.py").is_file()
                   else ["unittest", "discover", "-s", "tests", "-v"])
+        storage_preflight(versions.parent, stage)
         qualify_stage(root, versions, stage, checks)
         with ui_wait("Comparing and publishing immutable candidate"):
             if path.is_symlink():
@@ -1190,7 +1208,7 @@ def _main(args):
     root = Path(git(cwd, "worktree", "list", "--porcelain", "-z").split("\0", 1)[0][9:])
     if not installed or cmd in ("install", "update", "rollback"):
         check_origin(root)
-    if cmd == "diagnose":
+    if cmd == "diagnose" or args == ["storage", "preflight"]:
         # Never build/repair a virtual environment or wait on installation
         # locks for diagnostics. The reader validates existing storage only.
         os.chdir(cwd)
