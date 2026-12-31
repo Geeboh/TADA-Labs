@@ -229,6 +229,15 @@ class Reader:
                 "SELECT sha,bytes,objects,logical_bytes FROM "+aux(self.db.schema)+".segments")}
         return self.inventory
 
+    def integrity(self, *, refresh=True):
+        from .archive_integrity import Archive
+        return Archive(self.base,self.directory,self.db.authority_id,self.key,self.manifests(refresh=refresh))
+
+    def integrity_failure(self):
+        # Staged, uncommitted publication artifacts have no admitted proof.
+        if getattr(self,"pending",None) is None and hasattr(self,"base"):
+            self.integrity(refresh=False).fail()
+
     def check_file(self,file,*,hash_file=False):
         if not isinstance(file,str) or not HEX.fullmatch(file):
             raise ValueError("Invalid Parquet segment identity")
@@ -236,11 +245,15 @@ class Reader:
         if info is None:
             raise ValueError("Unregistered Parquet segment")
         path=self.pending.path(file) if self.pending is not None else self.directory/(file+".parquet")
-        with os.fdopen(v._safe_fd(path,os.O_RDONLY),"rb") as f:
-            if os.fstat(f.fileno()).st_size!=info[0]:
-                raise ValueError("Parquet segment size differs")
-            if hash_file and __import__("hashlib").file_digest(f,"sha256").hexdigest()!=file:
-                raise ValueError("Parquet segment hash differs")
+        try:
+            with os.fdopen(v._safe_fd(path,os.O_RDONLY),"rb") as f:
+                if os.fstat(f.fileno()).st_size!=info[0]:
+                    raise ValueError("Parquet segment size differs")
+                if hash_file and __import__("hashlib").file_digest(f,"sha256").hexdigest()!=file:
+                    raise ValueError("Parquet segment hash differs")
+        except (OSError,ValueError):
+            self.integrity_failure()
+            raise
         return path,info
 
     def check_inventory(self,*,full=False,operation=None,observe=False):
@@ -261,10 +274,24 @@ class Reader:
 
     def read(self,text):
         f=decode_pointer(self.key,self.db.authority_id,text)
-        return reconstruct(f,self._object(f))
+        try:
+            return reconstruct(f,self._object(f))
+        except (ValueError,OSError):
+            if f["file"] in self.manifests():
+                self.integrity_failure()
+            raise
 
     def _object(self,f):
-        """Resolve already authenticated/internal fields; verify segment and object bytes."""
+        """Resolve authenticated fields, invalidate admission on known read failure."""
+        try:
+            return Reader._read_object(self,f)
+        except Exception:
+            if f.get("file") in self.manifests():
+                Reader.integrity_failure(self)
+            raise
+
+    def _read_object(self,f):
+        """Verify segment and object bytes; preserve the bounded verified cache."""
         global _CACHE_SIZE
         file=f["file"]
         info=self.manifests().get(file)
@@ -674,6 +701,8 @@ def prepare_locked(base,db,operation=None):
                     # file and its directory entry are durable. An error or
                     # interrupt aborts the entire transaction; source retained.
                     sync_seconds=pending.flush(operation)
+                    if pending.files:
+                        reader.integrity(refresh=False).publish(pending.files)
                     reader.pending=None
                     mark("commit")
                 if operation:
@@ -739,13 +768,35 @@ def prepare(base):
         return prepare_locked(base,db,operation)
 
 
+def seal_archive(base, *, backup_confirmed=False):
+    """Offline, explicit one-time seal migration; all bytes and names retained."""
+    with workspace.exclusive(base,"installation"),exclusive(base,backup_confirmed=backup_confirmed) as db:
+        if not db.parquet_ready:
+            raise ValueError("Prepare the Parquet archive before sealing")
+        with closing(Reader(base,db)) as reader:
+            result=reader.integrity().scan(seal=True,observe=True)
+            if result.sealed!=result.segments:
+                raise RuntimeError("Some archive segments could not be sealed; full hashes retained")
+            return dict(sealed=result.sealed,bytes_verified=result.bytes_read,source_retained=True)
+
+
 def verify(base,db,*,full=False):
     """Fast seal verification on routine startup; explicit scrub reads bytes."""
     v.report("Opening Parquet evidence inventory")
     with closing(Reader(base,db)) as reader:
-        reader.check_inventory(full=full or db.cold_payloads,observe=True)
+        archive=admitted=None
+        if full or db.cold_payloads:
+            v.report("Reading Parquet segment registry")
+            archive=reader.integrity()
+            admitted=archive.scan(full=full,observe=True)
+        else:
+            reader.check_inventory(observe=True)
+        def finished(result):
+            if archive is not None:
+                archive.check_fence(admitted.generation)
+            return result
         if full:
-            return v._check(db,None,full=True)
+            return finished(v._check(db,None,full=True))
         epoch=tracking.generation(db)
         if not epoch:
             raise ValueError("Missing mutation tracking for Parquet evidence")
@@ -753,7 +804,7 @@ def verify(base,db,*,full=False):
             from . import cold_qualification
             with v.closing_cache(base,db) as cache:
                 if cache is not None:
-                    return cold_qualification.verify(db,reader,cache,epoch)
+                    return finished(cold_qualification.verify(db,reader,cache,epoch))
         counts=[]; reused=0
         for kind,(table,_,_) in SPECS.items():
             total=db.raw.execute("SELECT count(*) FROM "+table+
@@ -795,7 +846,7 @@ def verify(base,db,*,full=False):
             if progress.count!=total:
                 raise ValueError("Cold evidence inventory changed")
             counts.append(unique); reused+=progress.reused
-        return *counts,reused
+        return finished((*counts,reused))
 
 
 @contextmanager
@@ -1054,9 +1105,15 @@ def tier_status(base,db):
     path=db.parquet_tier or Path(base)/NAME
     if db.parquet_tier is not None:
         key_for(root(base,db.authority_id,tier=path))
+    policy=False
+    if db.parquet_ready:
+        from .archive_integrity import Archive
+        directory=root(base,db.authority_id,tier=db.parquet_tier)
+        policy=Archive(base,directory,db.authority_id,key_for(directory),{}).enabled()
     return dict(archive_root=str(path),external=db.parquet_tier is not None,
                 filesystem=publication.filesystem(path),free_bytes=shutil.disk_usage(path if path.exists() else base).free,
-                parquet_prepared=db.parquet_ready,cold_payloads=db.cold_payloads)
+                parquet_prepared=db.parquet_ready,cold_payloads=db.cold_payloads,
+                immutable_seal_policy=policy)
 
 
 def relocate(base,destination,*,backup_confirmed=False):
@@ -1090,7 +1147,11 @@ def relocate(base,destination,*,backup_confirmed=False):
             _copy_verified(reader.directory/"key",target/"key",digest(reader.key),32,operation)
             for file,info in inventory.items():
                 source,_=reader.check_file(file)
-                _copy_verified(source,target/(file+".parquet"),file,info[0],operation)
+                try:
+                    _copy_verified(source,target/(file+".parquet"),file,info[0],operation)
+                except (OSError,ValueError):
+                    reader.integrity_failure()
+                    raise
             operation.mark("directory sync")
             journal.sync_directory(target)
             journal.sync_directory(target_parent)

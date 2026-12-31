@@ -295,8 +295,12 @@ def hot_context(reader,epoch,current):
         "_page":"3a8411916feb61a30ced9b3d9d058e8d184702bd56f35fa9bc01f5e118910efc",
         "_scan":"7faa74cdf826b6e9e43c8dc370f4f34461ad096648e180bedf460c3e538256a5",
     }
-    if (proof_compat.source_digest(cold.__file__)!=
-            "cd8ced901fd4920c96339c0f0fb38e8f87e682beccaa9b4790bee32695dd6d80"):
+    # The second exact source identity separates sealed cold admission from
+    # physical scrubs; hot-byte validation and metadata extraction are unchanged.
+    # Never alias its partition context, only the independent hot proofs.
+    if proof_compat.source_digest(cold.__file__) not in (
+            "cd8ced901fd4920c96339c0f0fb38e8f87e682beccaa9b4790bee32695dd6d80",
+            "73cab694c6b48b4d8519719d8ed4d3bc7e0d1e42e42cacdb183e762e23de5a93"):
         return current
     try:
         if any(sha256(inspect.getsource(globals()[name]).encode()).hexdigest()!=digest

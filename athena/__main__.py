@@ -29,7 +29,7 @@ def cli():
     diagnostics.add_argument("--seconds", type=int, choices=range(121), default=30, metavar="0-120",
                              help="sample every five seconds for this long, or 0 for a snapshot")
     storage=subs.add_parser("storage",help="inspect or transfer the stopped ledger authority")
-    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts","indexes","profile","archive-convert","archive-audit","cold-prepare","cold-reclaim","cold-restore","cold-audit","cold-relocate","cold-plan","history-migrate","history-export"])
+    storage.add_argument("action",choices=["status","setup","migrate","rollback","receipts","indexes","profile","archive-convert","archive-audit","cold-prepare","cold-reclaim","cold-restore","cold-audit","cold-relocate","cold-plan","cold-seal","history-migrate","history-export"])
     storage.add_argument("--sample",type=int,choices=range(1,4097),default=None,metavar="1-4096",
                          help="profile only: maximum completed trial rows (default 512)")
     storage.add_argument("--backup-confirmed",action="store_true")
@@ -304,6 +304,11 @@ def main():
                     show(cold_storage.reclamation_plan(base,db))
             elif args.action=="cold-relocate":
                 show(cold_storage.relocate(base,args.destination,backup_confirmed=args.backup_confirmed))
+                if args.start:
+                    subprocess.run([sys.executable,str(workspace.ROOT/"athena-install"),"launch"],
+                                   cwd=workspace.ROOT,check=True,timeout=180)
+            elif args.action=="cold-seal":
+                show(cold_storage.seal_archive(base,backup_confirmed=args.backup_confirmed))
                 if args.start:
                     subprocess.run([sys.executable,str(workspace.ROOT/"athena-install"),"launch"],
                                    cwd=workspace.ROOT,check=True,timeout=180)

@@ -483,6 +483,23 @@ else:
                 if cold:
                     from athena import cold_storage
                     self.assertTrue(cold_storage.reclaim(base,backup_confirmed=True)["cold_payloads"])
+                    # Real independent subprocess and native authority;
+                    # no file-flag privilege assumed in this fixture.
+                    from athena import archive_integrity
+                    from dataclasses import replace
+                    with closing(ledger.connect(base,read_only=True)) as source:
+                        with closing(cold_storage.Reader(base,source)) as reader:
+                            archive=reader.integrity()
+                            admission=archive.scan()
+                    with archive_integrity.Monitor(archive) as monitor:
+                        overdue=replace(admission,next_scrub=0)
+                        monitor.tick(overdue)
+                        monitor.child.wait(timeout=30)
+                        monitor.scrub_child.wait(timeout=30)
+                        renewed=monitor.tick(overdue)
+                    self.assertEqual(renewed.bytes_read,sum(info[0] for info in archive.inventory.values()))
+                    self.assertEqual(renewed.segments,admission.segments)
+                    self.assertGreater(renewed.next_scrub,__import__("time").monotonic())
                 engine=research.engine()
                 journal=result_journal.Journal(base)
                 def measurement(job):

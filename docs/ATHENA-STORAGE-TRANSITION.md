@@ -461,3 +461,12 @@ not acceptance authority or proof of scientific benefit. Missing observations
 are not zero throughput. Diagnostic exports contain no archive paths, evidence
 payloads or decision text. Live qualification requires repeated comparable
 workloads and observation windows.
+
+## Independent immutable archive integrity
+
+An explicitly confirmed offline `athena storage cold-seal --backup-confirmed`
+qualifies the actual archive tier for independent archive integrity. Routine
+update and startup can then reuse authenticated current immutable segment
+proofs; actual reads and scheduled full scrubs remain cryptographically
+checked. Unsupported storage, unavailable capability, and unsealed files
+retain full hashing. See the [integrity contract and one-time procedure](ATHENA-ARCHIVE-INTEGRITY.md).

@@ -372,12 +372,14 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
     with (w.admitted_owner(base, "director", inherited=dashboard_owned),
           closing(initialize_production()) as db, flow_events.recording(base)):
         if hasattr(db,"own_director"): db.own_director()
+        archive = archive_admitted = None
         if getattr(db,"cold_payloads",False):
-            startup("Verifying archived evidence")
+            startup("Checking archive integrity (seals or full hashes)")
             from . import cold_storage, operation_telemetry
             with (closing(cold_storage.Reader(base,db)) as reader,
                   operation_telemetry.observe(base,db,"startup archive") as operation):
-                reader.check_inventory(full=True,operation=operation)
+                archive=reader.integrity()
+                archive_admitted=archive.scan(operation=operation)
         startup("Checking pinned engines")
         db.execute("PRAGMA busy_timeout=150")
         db.admission_seconds=.15
@@ -691,6 +693,12 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
             reservoir=enter(service("historical learning"))
             publisher=enter(service("publisher"))
             diagnostics=enter(service("diagnostics"))
+            if archive is not None:
+                from .archive_integrity import Monitor
+                archive_monitor=enter(Monitor(archive))
+            else:
+                archive_monitor=None
+            archive_hold=False
             observer=enter(intelligence.Observer(base, continuous))
             supervisor=adaptive.Supervisor(base)
             if parallel:
@@ -698,6 +706,8 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                 window.split_budget=True
                 comparisons.maintenance_pool=reservoir
                 comparisons.native_projector=parallel
+            if archive is not None:
+                archive.check_fence(archive_admitted.generation)
             if operations is not None:
                 operations.mark("Scheduler ready", "ready")
             if ready is not None:
@@ -715,6 +725,20 @@ def run(base, limit=None, continuous=False, start=True, shutdown=None, ready=Non
                     collect([future for future in running if future.done()],running)
                 config = l.settings(db)
                 mode = config["mode"]
+                if archive_monitor is not None:
+                    if not stopping() and not archive_hold:
+                        try:
+                            archive_admitted=archive_monitor.tick(archive_admitted)
+                            if time.monotonic()>=archive_admitted.deadline:
+                                raise RuntimeError("Archive physical scrub overdue")
+                        except Exception as exc:
+                            archive_hold=True
+                            resilience.incident(base,"Archive integrity scrub",exc)
+                    if stopping() or archive_hold:
+                        archive_monitor.close()
+                    if archive_hold and mode!="stopped":
+                        l.control(db,{"mode":"stopped"})
+                        mode="stopped"
                 if stopping() and mode!="stopped":
                     report("stop admission")
                     l.control(db, {"mode": "stopped"})

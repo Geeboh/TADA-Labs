@@ -207,8 +207,10 @@ class Checkpoints(unittest.TestCase):
                                validator="b",key=b"x"*32)
         old=["66c6c4153e6f5245428424d787d1fbd2b4ae9e7c8354471b5444c5e706f8e908",
              "cd8ced901fd4920c96339c0f0fb38e8f87e682beccaa9b4790bee32695dd6d80"]
-        self.assertEqual(q.context(reader,"epoch"),q._fingerprint("parquet-qualification-v1",
+        # A real cold admission policy change must invalidate partition seals.
+        self.assertNotEqual(q.context(reader,"epoch"),q._fingerprint("parquet-qualification-v1",
             "a","epoch","b",True,sha256(reader.key).hexdigest(),old))
+        self.assertEqual(proof_compat.source_digest(cold.__file__),sha256(Path(cold.__file__).read_bytes()).hexdigest())
         path=self.base/"cold_storage.py"
         changed=Path(cold.__file__).read_bytes()+b"\n# changed after review"
         path.write_bytes(changed)
