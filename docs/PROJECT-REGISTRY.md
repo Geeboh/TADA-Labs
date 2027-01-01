@@ -44,3 +44,7 @@ URO, CE and ER (no new laboratory ID). See
 [the research register and executable pilot controls](ATHENA-ADAPTIVE-GEOMETRY.md).
 All original identifiers, evidence, sequencing and receiving qualification
 remain intact.
+
+## TABULA — proposed (owner decision pending)
+
+[TABULA](ATHENA-TABULA.md) coordinates a bounded allocation/metadata/recovery pilot within LAB-004 and ATHENA-RESEARCH. [Proposal issue #104](https://github.com/Geeboh/TADA-Labs/issues/104). No new lab, IDEA number, scheduler topics or production admission. Independent review and owner decision pending.

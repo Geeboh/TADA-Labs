@@ -1,0 +1,542 @@
+{
+  "cases": [
+    {
+      "bytes": {
+        "allocation_table": 16,
+        "labels": 0,
+        "manifest": 521,
+        "parity": 0,
+        "payload": 1024,
+        "total": 1561
+      },
+      "faults": {
+        "double_erasure": {
+          "complete": 0,
+          "max_verified": 14,
+          "min_verified": 14,
+          "trials": 480
+        },
+        "healthy": {
+          "complete": 4,
+          "max_verified": 16,
+          "min_verified": 16,
+          "trials": 4
+        },
+        "single_corruption": {
+          "complete": 0,
+          "max_verified": 15,
+          "min_verified": 15,
+          "trials": 64
+        },
+        "single_erasure": {
+          "complete": 0,
+          "max_verified": 15,
+          "min_verified": 15,
+          "trials": 64
+        },
+        "swapped": {
+          "complete": 0,
+          "max_verified": 14,
+          "min_verified": 14,
+          "trials": 4
+        },
+        "table_missing": {
+          "complete": 0,
+          "max_verified": 0,
+          "min_verified": 0,
+          "trials": 4
+        }
+      },
+      "mode": "table",
+      "progression_verified_blocks": [
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ],
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ],
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ],
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ]
+      ]
+    },
+    {
+      "bytes": {
+        "allocation_table": 0,
+        "labels": 0,
+        "manifest": 521,
+        "parity": 0,
+        "payload": 1024,
+        "total": 1545
+      },
+      "faults": {
+        "double_erasure": {
+          "complete": 0,
+          "max_verified": 14,
+          "min_verified": 14,
+          "trials": 480
+        },
+        "healthy": {
+          "complete": 4,
+          "max_verified": 16,
+          "min_verified": 16,
+          "trials": 4
+        },
+        "single_corruption": {
+          "complete": 0,
+          "max_verified": 15,
+          "min_verified": 15,
+          "trials": 64
+        },
+        "single_erasure": {
+          "complete": 0,
+          "max_verified": 15,
+          "min_verified": 15,
+          "trials": 64
+        },
+        "swapped": {
+          "complete": 0,
+          "max_verified": 14,
+          "min_verified": 14,
+          "trials": 4
+        },
+        "table_missing": {
+          "complete": 4,
+          "max_verified": 16,
+          "min_verified": 16,
+          "trials": 4
+        }
+      },
+      "mode": "formula",
+      "progression_verified_blocks": [
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ],
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ],
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ],
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ]
+      ]
+    },
+    {
+      "bytes": {
+        "allocation_table": 0,
+        "labels": 16,
+        "manifest": 521,
+        "parity": 0,
+        "payload": 1024,
+        "total": 1561
+      },
+      "faults": {
+        "double_erasure": {
+          "complete": 0,
+          "max_verified": 14,
+          "min_verified": 14,
+          "trials": 480
+        },
+        "healthy": {
+          "complete": 4,
+          "max_verified": 16,
+          "min_verified": 16,
+          "trials": 4
+        },
+        "single_corruption": {
+          "complete": 0,
+          "max_verified": 15,
+          "min_verified": 15,
+          "trials": 64
+        },
+        "single_erasure": {
+          "complete": 0,
+          "max_verified": 15,
+          "min_verified": 15,
+          "trials": 64
+        },
+        "swapped": {
+          "complete": 4,
+          "max_verified": 16,
+          "min_verified": 16,
+          "trials": 4
+        },
+        "table_missing": {
+          "complete": 4,
+          "max_verified": 16,
+          "min_verified": 16,
+          "trials": 4
+        }
+      },
+      "mode": "label",
+      "progression_verified_blocks": [
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ],
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ],
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ],
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16
+        ]
+      ]
+    },
+    {
+      "bytes": {
+        "allocation_table": 0,
+        "labels": 16,
+        "manifest": 521,
+        "parity": 64,
+        "payload": 1024,
+        "total": 1625
+      },
+      "faults": {
+        "double_erasure": {
+          "complete": 0,
+          "max_verified": 14,
+          "min_verified": 14,
+          "trials": 480
+        },
+        "healthy": {
+          "complete": 4,
+          "max_verified": 16,
+          "min_verified": 16,
+          "trials": 4
+        },
+        "parity_corrupt_with_data_erasure": {
+          "complete": 0,
+          "max_verified": 15,
+          "min_verified": 15,
+          "trials": 4
+        },
+        "parity_erasure": {
+          "complete": 4,
+          "max_verified": 16,
+          "min_verified": 16,
+          "trials": 4
+        },
+        "single_corruption": {
+          "complete": 64,
+          "max_verified": 16,
+          "min_verified": 16,
+          "trials": 64
+        },
+        "single_erasure": {
+          "complete": 64,
+          "max_verified": 16,
+          "min_verified": 16,
+          "trials": 64
+        },
+        "swapped": {
+          "complete": 4,
+          "max_verified": 16,
+          "min_verified": 16,
+          "trials": 4
+        },
+        "table_missing": {
+          "complete": 4,
+          "max_verified": 16,
+          "min_verified": 16,
+          "trials": 4
+        }
+      },
+      "mode": "label-parity",
+      "progression_verified_blocks": [
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          16
+        ],
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          16
+        ],
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          16
+        ],
+        [
+          0,
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7,
+          8,
+          9,
+          10,
+          11,
+          12,
+          13,
+          14,
+          15,
+          16,
+          16
+        ]
+      ]
+    }
+  ],
+  "cost_scope": "serialized manifest + table + frames; profile code and trust external, not priced",
+  "energy": null,
+  "physical_io": null,
+  "profile": {
+    "block_bytes": 64,
+    "blocks": 16,
+    "seeds": [
+      11,
+      29,
+      47,
+      83
+    ]
+  },
+  "schema": 1
+}
