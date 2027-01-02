@@ -183,6 +183,49 @@ class Native(unittest.TestCase):
         self.assertEqual(self.db.execute("SELECT state FROM trials WHERE id=?",(job["id"],)).fetchone()[0],"done")
         self.assertEqual(backend.verify_archive(self.base,self.db),1)
 
+    def test_pinned_installer_recovers_native_and_hidden_receipts(self):
+        import runpy, shutil, sys
+        from athena import workspace
+        source=Path(__file__).resolve().parents[1]
+        current=self.base/"versions"/("a"*40)/"athena-install"
+        current.parent.mkdir(parents=True)
+        current.touch()
+        shutil.copytree(source/"athena",current.parent/"athena",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        bin_dir=self.base/"fixture-bin"
+        bin_dir.mkdir()
+        omp=bin_dir/"omp"
+        omp.write_text("#!/bin/sh\nprintf 'true\\n'\n")
+        omp.chmod(0o700)
+        ledger.control(self.db,{"mode":"stopped"})
+        self.db.close()
+        operational_storage.activate_indexes(self.base,receipt_queue=True)
+        self.db=self.enterContext(closing(ledger.connect(self.base)))
+        ledger.control(self.db,{"mode":"running"})
+        one,result=self.claim()
+        two,result2=self.claim()
+        with patch.object(workspace,"ROOT",current.parent), self.journal.direct_pool():
+            first=self.stage(one,result)
+            second=self.stage(two,result2)
+            self.assertTrue(first.record and second.record)
+            j.project_many(self.journal,self.db,[first],self.engine,defer_analysis=True)
+        # Ensure one obligation is missing from the derived worklist.
+        key=j.decode_record(second.record)["key"]
+        with self.db:
+            self.db.raw.execute("DELETE FROM "+pg_receipt_queue.table(self.schema)+" WHERE key=%s",(key,))
+        self.db.close()
+        app=runpy.run_path(str(source/"athena-install"))
+        with patch.dict(app["recover_pinned_journal"].__globals__,dict(
+            runtime_python=lambda *_:sys.executable,
+            ENV=dict(os.environ,PATH=str(bin_dir)+":"+os.environ.get("PATH","")))):
+            app["recover_pinned_journal"](self.base,current,force=True)
+        with closing(ledger.connect(self.base)) as db:
+            j.require_analysis_drained(db)
+            for job,answer in ((one,result),(two,result2)):
+                row=db.execute("SELECT state,digest FROM trials WHERE id=?",(job["id"],)).fetchone()
+                self.assertEqual(tuple(row),("done",research.digest(answer)))
+            self.assertEqual(backend.verify_archive(self.base,db),2)
+
     def test_ambiguous_commit_fallback_reconciles_exactly_once(self):
         job,result=self.claim()
         with self.journal.direct_pool():

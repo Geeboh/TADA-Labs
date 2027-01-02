@@ -72,6 +72,28 @@ class MaintenanceTests(unittest.TestCase):
         candidate["launch"].assert_called_once_with(self.target.parent,self.base,IP,supervised=True)
         self.assertEqual(self.link.resolve(),self.target)
 
+    def test_managed_recovery_after_drain_before_selection(self):
+        events=[]
+        original_drain=self.app["drain"].side_effect
+        guard=self.app["guarded_switch"]
+        self.app["drain"].side_effect=lambda *a,**kw:(original_drain(*a,**kw),events.append("drain"))
+        self.app["recover_pinned_journal"]=Mock(side_effect=lambda *_:events.append("recover"))
+        self.enterContext(patch.dict(self.app["switch_with_recovery"].__globals__,recover_pinned_journal=self.app["recover_pinned_journal"]))
+        self.app["guarded_switch"]=Mock(side_effect=lambda *a,**kw:(events.append("switch"),guard(*a,**kw)))
+        m.upgrade(self.base,self.session)
+        self.assertEqual(events,["drain","recover","switch"])
+        self.app["recover_pinned_journal"].assert_called_once_with(self.base,self.current)
+        self.assertEqual(self.link.resolve(),self.target)
+
+    def test_managed_recovery_failure_restarts_old_runtime_without_switch(self):
+        self.app["recover_pinned_journal"]=Mock(side_effect=RuntimeError("recovery failed"))
+        self.enterContext(patch.dict(self.app["switch_with_recovery"].__globals__,recover_pinned_journal=self.app["recover_pinned_journal"]))
+        self.app["guarded_switch"]=Mock()
+        m.upgrade(self.base,self.session)
+        self.app["guarded_switch"].assert_not_called()
+        self.app["launch"].assert_called_once_with(self.current.parent,self.base,IP,supervised=True)
+        self.assertEqual(self.link.resolve(),self.current)
+
     def test_previous_guard_blocks_permissive_legacy_candidate(self):
         candidate=dict(self.app,compatible=Mock())
         self.app["compatible"]=Mock(side_effect=ValueError("native backend incompatible"))

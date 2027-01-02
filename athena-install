@@ -641,6 +641,10 @@ def candidate_doctor(state,target,*,explicit_legacy=False,cancel=None):
 
 def _candidate_doctor(state, target, *, explicit_legacy=False, cancel=None):
     """Never run a legacy write-mode doctor against an active director."""
+    if cancel is None and LINK.is_symlink():
+        current=LINK.resolve()
+        if current.parent.parent==state/"versions" and current!=target:
+            recover_pinned_journal(state,current,early=True)
     kwargs={"cancel":cancel} if cancel is not None else {}
     command = [runtime_python(state,target.parent), "-B", "-S", "-m", "athena", "doctor"]
     if not (state / "director.db").is_file() and not (state/"ledger-backend.json").exists():
@@ -1046,6 +1050,113 @@ def running_dashboard(state):
             return True
 
 
+def recover_pinned_journal(state, current, *, early=False, force=False):
+    """Replay only the selected runtime, while excluding both producer owners.
+
+    Caller owns installation. Early offline recovery defers if a live owner
+    exists; after drain, contention is a failure. The original switch guard
+    still independently verifies every acknowledgement under its own locks.
+    """
+    if current is None:
+        return
+    if (current.name!="athena-install" or current.parent.parent!=state/"versions"
+            or not re.fullmatch(r"[0-9a-f]{40}",current.parent.name)
+            or current.is_symlink() or current.parent.is_symlink() or not current.is_file()):
+        raise ValueError("Invalid pinned recovery runtime")
+    root=state/"result-journal-v1"
+    native=any(os.path.lexists(state/name) for name in ("ledger-backend.json","ledger-native-history"))
+    if native and not os.path.lexists(state/"ledger-backend.json"):
+        raise ValueError("Missing native ledger authority marker; restore from verified backup")
+    if not native and not (root.is_symlink() or (root.exists() and any(root.glob("*/*.json")))):
+        return
+    if not native and not (state/"director.db").is_file():
+        raise RuntimeError("No existing authority for pending journal recovery")
+    with (state/"dashboard.lock").open("a") as dashboard, (state/"director.lock").open("a") as director:
+        try:
+            fcntl.flock(dashboard,fcntl.LOCK_EX|fcntl.LOCK_NB)
+            fcntl.flock(director,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            if early:
+                print("ATHENA · Live runtime owns journal recovery; defer until drain",flush=True)
+                return
+            raise RuntimeError("Pinned journal recovery requires a drained dashboard and director") from exc
+        # The child does not acquire the director file lock again. It does
+        # acquire the native session's advisory producer ownership and
+        # ordinary authority lock before projecting any receipt.
+        script="""from contextlib import closing
+from pathlib import Path
+import sys,time
+from athena import backend, ledger, result_journal, research, workspace, native_receipts, frontier, exchange
+base=Path(sys.argv[1])
+start=time.monotonic()
+try:
+    workspace.guard(workspace.ROOT)
+    if sys.argv[2]=="native" and backend.configuration(base)["backend"]!="postgresql":
+        raise ValueError("Native authority missing")
+    with closing(ledger.connect(base,timeout=5,statement_timeout=120)) as db:
+        if hasattr(db,"own_director"):
+            db.own_director()
+        cfg=ledger.settings(db)
+        if cfg["engine"]!=research.engine():
+            raise ValueError("Pinned recovery engine mismatch")
+        frontier.check_runtime(db)
+        exchange.check_runtime(db)
+        root=base/result_journal.DIRECTORY
+        files=root.is_symlink() or (root.exists() and any(root.glob("*/*.json")))
+        # A derived worklist is only an admission hint. The final guard
+        # checks the canonical relation, independently of this hint.
+        pending=files or sys.argv[3]=="force" or (
+            getattr(db,"receipt_queue",False) and bool(native_receipts.pending(db,limit=1)))
+        # Do not scan the canonical corpus twice in the no-obligation case.
+        # The original paginated guard will detect a lost/absent worklist;
+        # its explicit drain failure triggers one authoritative replay.
+        if pending:
+            # Match pinned director's archive admission before evidence writes.
+            if getattr(db,"cold_payloads",False):
+                from athena import cold_storage
+                with closing(cold_storage.Reader(base,db)) as reader:
+                    archive=reader.integrity()
+                    admitted=archive.scan()
+                    archive.check_fence(admitted.generation)
+            journal=result_journal.Journal(base)
+            count=result_journal.replay(journal,db,cfg["engine"])
+            if any(journal.pending()):
+                raise result_journal.JournalError("Journal recovery incomplete")
+            print(f"ATHENA · Pinned journal recovery projected {count:,} receipts · {time.monotonic()-start:.1f}s",flush=True)
+        else:
+            print(f"ATHENA · No outstanding journal recovery · {time.monotonic()-start:.1f}s",flush=True)
+except Exception as exc:
+    print("ATHENA · Pinned journal recovery failed: "+type(exc).__name__+"; receipts retained unless durably acknowledged",file=sys.stderr,flush=True)
+    sys.exit(1)
+"""
+        with ui_wait("Recovering pinned result journal"):
+            try:
+                subprocess.run([runtime_python(state,current.parent),"-E","-B","-S","-c",script,str(state),"native" if native else "legacy","force" if force else "hint"],
+                               cwd=current.parent,env=ENV,check=True,timeout=900,
+                               pass_fds=(dashboard.fileno(),director.fileno()))
+            except subprocess.TimeoutExpired:
+                raise RuntimeError("Pinned journal recovery timed out; retry the current runtime before updating") from None
+            except subprocess.CalledProcessError:
+                raise RuntimeError("Pinned journal recovery failed; inspect current runtime diagnostics before updating") from None
+
+
+def switch_with_recovery(state, link, selection, current, guard):
+    """One bounded retry for a receipt-gate failure; never waive the guard."""
+    recover_pinned_journal(state,current)
+    try:
+        guard(state,link,selection)
+    except RuntimeError as exc:
+        if (current is None or not link.is_symlink() or link.resolve()!=current
+                or not str(exc).startswith(("Native receipt drain could not be verified",
+                                             "Pending result journal receipts:"))):
+            raise
+        # The guard independently detected unresolved obligations or a
+        # failed native check. Replay may still fail closed; never infer
+        # that a retry proves authority without the original gate.
+        recover_pinned_journal(state,current,force=True)
+        guard(state,link,selection)
+
+
 def require_drained_journal(state, *, authority_version=None):
     """An exact-runtime receipt must not be orphaned by activation/rollback."""
     root = state / "result-journal-v1"
@@ -1148,7 +1259,7 @@ def activate(link, previous, current, target, state, options, mode, address,
         if link is not None:
             link.parent.mkdir(parents=True, exist_ok=True)
             if current!=target:
-                switch_guard(state,link,target)
+                switch_with_recovery(state,link,target,current,switch_guard)
                 changed=True
             else:
                 switch(link,target)
@@ -1164,7 +1275,7 @@ def activate(link, previous, current, target, state, options, mode, address,
         try:
             if link is not None and changed:
                 if current:
-                    switch_guard(state,link,current)
+                    switch_with_recovery(state,link,current,target,switch_guard)
                 else:
                     require_drained_journal(state,authority_version=target.parent)
                     link.unlink(missing_ok=True)

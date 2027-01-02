@@ -269,6 +269,7 @@ def upgrade(base, session, *, progress=None):
         phase("Draining workers","Compatibility and doctor",sha)
         (app if rollback else candidate_app)["drain"](base, address, managed=True)
         (base / "shutdown").unlink(missing_ok=True)
+        recovery=candidate_app.get("switch_with_recovery",app.get("switch_with_recovery"))
         try:
             # Current runtime owns the authoritative compatibility boundary;
             # older rollback candidates may not know about newer backends.
@@ -276,12 +277,20 @@ def upgrade(base, session, *, progress=None):
             candidate_app["compatible"](base,target)
             phase("Starting verified release","Drain",sha)
             write(base,"engineering.activation",json.dumps(dict(revision=sha,time=time.time())))
-            app["guarded_switch"](base,link,target)
+            # Current code owns the receipts; candidate helper can also
+            # drive a pinned legacy runtime during a forward handoff.
+            if recovery is not None:
+                recovery(base,link,target,current,app["guarded_switch"])
+            else:
+                app["guarded_switch"](base,link,target)
             candidate_app["launch"](target.parent, base, address, supervised=True)
         except Exception:
             # Restore service before recording diagnostics, even on a full disk.
             if link.resolve() != current:
-                app["guarded_switch"](base,link,current)
+                if recovery is not None:
+                    recovery(base,link,current,target,app["guarded_switch"])
+                else:
+                    app["guarded_switch"](base,link,current)
             app["launch"](current.parent, base, address, supervised=True)
             write(base, "updates.failed", sha)
             if not rollback:
