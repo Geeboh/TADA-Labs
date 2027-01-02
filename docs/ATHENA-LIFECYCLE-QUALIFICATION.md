@@ -219,3 +219,50 @@ This scoped repair does not constitute a whole-repository concurrency
 audit; prioritize identity-bound startup/rollback and the evidence,
 scheduler, publication and analysis boundaries in subsequent STD-CSE-01
 assessments.
+
+### Pinned journal recovery on update
+
+A stopped installation may have acknowledged-but-not-retired files,
+unprojected native receipts or deferred analysis following an outage.
+A manual candidate's doctor first attempts offline recovery with the selected
+runtime; live producers retain ownership and recovery is deferred to drain.
+Before any forward selection, manual activation and the managed supervisor
+replay outstanding obligations in the pinned runtime after drain. Recovery
+does not initialize a ledger, change the selected engine, reset claims, render
+the library, or discard a malformed receipt. Native pending worklists are hints; the pinned canonical acknowledgement/analysis
+relation remains authoritative. No-work hints avoid a redundant canonical
+anti-join: a receipt-gate failure triggers one bounded authoritative replay
+and a fresh guarded check; other gate failures never get this retry.
+The final existing guarded selection still verifies every obligation under
+dashboard and director ownership. A recovered receipt is retired only by the
+existing exact identity, transaction and durable acknowledgement contract.
+Failure, timeout or incompatible runtime keeps the old selection (or reports
+blocked recovery if a failed candidate has its own unresolved receipts).
+
+STD-CSE-01: installation ownership precedes dashboard and director locks;
+recovery passes both held file descriptors to the child (even parent death
+cannot release ownership while it is writing) while the child obtains the normal authority and native
+director advisory session lock. Early recovery never waits for an active owner.
+The independent guarded switch re-acquires both locks and validates again;
+there is no check-then-act admission based on the recovery observation.
+Automatic qualification outside installation ownership does not mutate the
+journal; automatic recovery occurs only after the session's drain under
+installation ownership. The failed candidate is itself the pinned authority
+for recovery before a reverse switch. No cross-version replay is permitted.
+An already-installed older automatic supervisor has its existing fail-closed
+guard; the first manual update invokes the qualified candidate's activation
+and recovery helper even from the older launcher.
+
+STD-ORS-01/STD-KTR-01: recovery reports the stage, projected receipt count and
+elapsed time, uses a bounded 900-second child deadline, and never compares or
+renders the full research corpus. Existing software, compatibility, branch,
+GitGuard and evidence qualification gates remain. Existing content proofs
+and archive partition seals stay in the same authenticated namespaces; do not
+invalidate them merely because the launcher or journal lifecycle changes.
+There is one candidate evidence scan per update attempt, not another after
+recovery. A retry still checks the actual current content/identity, expiry,
+authority, archive generation and validator contract; unchanged valid proofs
+are reused, while altered or expired content is verified. No blanket reuse
+of the previous doctor's successful process exit is safe. Production elapsed
+time depends on native identity reconciliation, pending work and storage I/O;
+the hosted fixture does not reproduce the owner's million-receipt corpus.
