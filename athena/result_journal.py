@@ -843,6 +843,7 @@ def project(journal,db,path,engine):
     project_many(journal,db,[path],engine)
 
 
+@instrument.measured("Durable receipt reconciliation")
 def replay(journal,db,engine):
     """Project every acknowledged receipt before resetting interrupted claims."""
     count=0
@@ -895,6 +896,7 @@ def _replay_native(journal,db,engine,*,authoritative=False):
         after=rows[-1][0]
     return count
 
+@instrument.measured("Canonical receipt drain proof")
 def require_analysis_drained(db):
     if db.execute("SELECT 1 FROM projected_receipts WHERE key LIKE 'analysis-pending:%' LIMIT 1").fetchone():
         raise JournalError("Missing deferred analysis receipt")

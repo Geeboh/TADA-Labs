@@ -393,6 +393,7 @@ def _secondary(job,control,candidate):
                    "Challenge substantial secondary objective", [receipt],job["id"])
 
 
+@instrument.measured("Discovery frontier history")
 @resilience.transaction
 def history_step(db):
     """Durable bounded learning independently of queue demand, including history."""
@@ -472,6 +473,10 @@ def learn_many(db,observations):
 
 def learn_original(db,job,values,report):
     """Map actual measured atlas/legacy results to transferable synthetic tests."""
+    _leads(db, _original_proposals(job,values,report))
+
+
+def _original_proposals(job,values,report):
     topic=job["topic"]
     if topic==d.TOPIC or not report or not values or any(v is None for v in values):
         return
@@ -509,9 +514,10 @@ def learn_original(db,job,values,report):
     else:
         motive="Reconsider adverse atlas result" if values[1]>=values[0] else "Transfer measured atlas result"
     receipt=dict(source(job),report=report,values=values)
-    _leads(db,((d.recipe(family,512,2 if values[1]>=values[0] else 6,metric,
-                         [128,[op]],[64,[op,"planes" if op!="planes" else "delta"]]),
-                motive,[receipt],job["id"]) for metric in d.OBJECTIVES))
+    for metric in d.OBJECTIVES:
+        yield (d.recipe(family,512,2 if values[1]>=values[0] else 6,metric,
+                        [128,[op]],[64,[op,"planes" if op!="planes" else "delta"]]),
+               motive,[receipt],job["id"])
 
 
 def _scan(db,name,sql,args):
@@ -523,6 +529,7 @@ def _scan(db,name,sql,args):
     return rows
 
 
+@instrument.measured("Cross-lab historical mining")
 def _cross_labs(db):
     """Mine bounded verified legacy results for an independently testable lead.
 
@@ -531,8 +538,13 @@ def _cross_labs(db):
     outcomes. Select a synthetic family and challenge the shared assumption.
     """
     labs=("LAB-001","FRA-01","LAB-003")
-    rows=_scan(db,"trials","""SELECT rowid seq,* FROM trials WHERE rowid>? AND
-                 state='done' AND review!='rejected' AND lab IN (?,?,?) ORDER BY rowid LIMIT 64""",labs)
+    # Retrieve only the fields used by validation and provenance. Retain
+    # the backend's planner: a forced rowid scan regresses sparse histories.
+    instrument.stage("Cross-lab history selection")
+    rows=_scan(db,"trials","""SELECT rowid seq,id,lab,number,revision,result,digest FROM trials
+                 WHERE rowid>? AND state='done' AND review!='rejected'
+                 AND lab IN (?,?,?) ORDER BY rowid LIMIT 64""",labs)
+    instrument.stage("Cross-lab evidence and peers")
     families={"LAB-001":"terrain","FRA-01":"periodic","LAB-003":"multichannel"}
     def checked(row):
         r=json.loads(row["result"])
@@ -728,6 +740,7 @@ def meta(db,slots,queued):
     return min(8*slots,max(4*slots,recent+slots))
 
 
+@instrument.measured("Historical context mining")
 def mine_context(db):
     # History has its own bounded maintenance turn; do not make replenishing
     # an empty ready queue wait for cross-lab or historical scans.
@@ -735,12 +748,20 @@ def mine_context(db):
     # Reconsider historical measured atlas results, including adverse
     # results from previous revisions. The ledger commits these only after
     # verification. Source identity is retained; each new contract is tested.
-    for old_result in _scan(db,"original","""SELECT rowid seq,* FROM research_jobs WHERE rowid>?
+    instrument.stage("Historical original selection")
+    rows=_scan(db,"original","""SELECT rowid seq,* FROM research_jobs WHERE rowid>?
                   AND topic<>? AND kind='phase' AND state='done' AND report IS NOT NULL
-                  ORDER BY rowid LIMIT 128""",(d.TOPIC,)):
-        old_result=q.unpack(old_result)
-        learn_original(db,old_result,[old_result["a"],old_result["b"]],old_result["report"])
+                  ORDER BY rowid LIMIT 128""",(d.TOPIC,))
+    def proposals():
+        for row in rows:
+            old_result=q.unpack(row)
+            yield from _original_proposals(old_result,[old_result["a"],old_result["b"]],old_result["report"])
+    # Same enclosing transaction, cursor and first-seen order; retain every
+    # source link but amortise lead inserts across the whole bounded turn.
+    instrument.stage("Historical original derivation")
+    _leads(db,proposals())
     _cross_labs(db)
+    instrument.stage("Cross-geometry evidence")
     cross_geometry(db)
 
 
