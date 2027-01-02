@@ -1,0 +1,76 @@
+{
+  "runs": [
+    {
+      "arm": "A",
+      "implementation": "e9b4c6cbaac753846bb97a0b86779120b5d401ee3b80c52f2c1671b28b3aa615",
+      "workload": "57cefc0c633e2bbd6f88b3e7812bf68fa6c9153b5364846a99f27a0b90fa5311",
+      "environment": "4edcbae9d0db8f18553fe58441fdcb6e097daa8462b4a195becdb6f574ab77f6",
+      "output": "ae1801a5df1f2d107778601f973cfe01327f034849fb4bd247599f7179026637",
+      "rows": 116805,
+      "bytes": 119382016,
+      "elapsed_seconds": 1.3424182310000106,
+      "cpu_seconds": 1.3309575310000001,
+      "peak_bytes": 100245504,
+      "passed": true,
+      "failures": 0,
+      "links": 1660
+    },
+    {
+      "arm": "B",
+      "implementation": "c5041122acbf0e0084f4daf11db201f6f0ec5ec50b179cae034b3dd548c1ad59",
+      "workload": "57cefc0c633e2bbd6f88b3e7812bf68fa6c9153b5364846a99f27a0b90fa5311",
+      "environment": "4edcbae9d0db8f18553fe58441fdcb6e097daa8462b4a195becdb6f574ab77f6",
+      "output": "ae1801a5df1f2d107778601f973cfe01327f034849fb4bd247599f7179026637",
+      "rows": 116805,
+      "bytes": 119382016,
+      "elapsed_seconds": 1.051476260999948,
+      "cpu_seconds": 1.051333254,
+      "peak_bytes": 100245504,
+      "passed": true,
+      "failures": 0,
+      "links": 1660
+    },
+    {
+      "arm": "B",
+      "implementation": "c5041122acbf0e0084f4daf11db201f6f0ec5ec50b179cae034b3dd548c1ad59",
+      "workload": "57cefc0c633e2bbd6f88b3e7812bf68fa6c9153b5364846a99f27a0b90fa5311",
+      "environment": "4edcbae9d0db8f18553fe58441fdcb6e097daa8462b4a195becdb6f574ab77f6",
+      "output": "ae1801a5df1f2d107778601f973cfe01327f034849fb4bd247599f7179026637",
+      "rows": 116805,
+      "bytes": 119382016,
+      "elapsed_seconds": 0.9860546419999991,
+      "cpu_seconds": 0.985985144,
+      "peak_bytes": 100245504,
+      "passed": true,
+      "failures": 0,
+      "links": 1660
+    },
+    {
+      "arm": "A",
+      "implementation": "e9b4c6cbaac753846bb97a0b86779120b5d401ee3b80c52f2c1671b28b3aa615",
+      "workload": "57cefc0c633e2bbd6f88b3e7812bf68fa6c9153b5364846a99f27a0b90fa5311",
+      "environment": "4edcbae9d0db8f18553fe58441fdcb6e097daa8462b4a195becdb6f574ab77f6",
+      "output": "ae1801a5df1f2d107778601f973cfe01327f034849fb4bd247599f7179026637",
+      "rows": 116805,
+      "bytes": 119382016,
+      "elapsed_seconds": 1.2053905660000055,
+      "cpu_seconds": 1.20511633,
+      "peak_bytes": 100245504,
+      "passed": true,
+      "failures": 0,
+      "links": 1660
+    }
+  ],
+  "qualification": {
+    "standard": "STD-POC-01",
+    "supported": true,
+    "reason": "Both pairs met elapsed-time threshold",
+    "min_elapsed_gain": 0.181963,
+    "baseline_seconds": 1.273904398500008,
+    "candidate_seconds": 1.0187654514999736,
+    "baseline_cpu_seconds": 1.2680369305,
+    "candidate_cpu_seconds": 1.018659199,
+    "peak_bytes": 100245504,
+    "threshold": 0.05
+  }
+}

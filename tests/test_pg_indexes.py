@@ -238,6 +238,11 @@ class QualifiedIndexes(unittest.TestCase):
                 f.refill(db,64,{},history=False,target_hint=256,recover=False,prepared=prepared)
             self.assertGreater(int(db.execute("SELECT position FROM discovery_cursor WHERE profile=?",(f.PROFILE,)).fetchone()[0]),1000)
 
+    def test_native_turbo_original_batch_parity_and_rollback(self):
+        from test_turbo import original_turn_parity
+        with closing(ledger.connect(self.base)) as db:
+            original_turn_parity(self,db)
+
     def test_native_recovery_preserves_old_jobs_and_questions(self):
         from unittest.mock import patch
         with closing(ledger.connect(self.base)) as db:

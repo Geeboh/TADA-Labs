@@ -350,7 +350,9 @@ def _observer_intervals(base, since):
                          "Historical learning","Discovery lead batch","Discovery reservoir refill",
                          "Reservoir speculative grammar","Research admission","Historical learning scheduler",
                          "Receipt decode and validate","Receipt insert","Receipt exact readback","Receipt durable commit",
-                         "Batch discovery merit")]
+                         "Batch discovery merit","Durable receipt reconciliation","Canonical receipt drain proof",
+                         "Native receipt recovery lookup","Discovery frontier history","Historical context mining",
+                         "Cross-lab historical mining")]
         out.append(data)
     return out
 

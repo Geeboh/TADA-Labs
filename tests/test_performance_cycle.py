@@ -35,6 +35,17 @@ class PerformanceCycle(unittest.TestCase):
         self.assertEqual(report["candidates"][0]["measured_share"],.636)
         self.assertEqual(cycle.observations([])["status"],"Awaiting measured profile")
 
+    def test_department_priority_uses_total_observed_work_and_rejects_invalid(self):
+        rows=[dict(name="rare",calls=1,ms=100,p95=100),
+              dict(name="frequent",calls=100,ms=2,p95=3),
+              dict(name="invalid",calls=1,ms=float("nan"),p95=1),
+              dict(name="invalid count",calls=-1,ms=2,p95=2),
+              dict(name="overflow",calls=16384,ms=10**1000,p95=1),
+              dict(name="large",calls=16384,ms=10**308,p95=1)]
+        self.assertEqual([row["name"] for row in cycle.department_priorities(rows)],["frequent","rare"])
+        self.assertEqual(cycle.department_priorities(rows)[0]["estimated_elapsed_ms"],200)
+        self.assertEqual(cycle.department_priorities(None),[])
+
     def test_return_only_changes_preserve_exact_old_validator_sources(self):
         for fn,expected in ((v.verify_trial,"1849ee2ded975c6681db2891d52f4b39d8d9d9ab437647213f0d4c403870e2cf"),
                             (v.verify_receipt,"e6e7c7a9b33f304ca2c758f25eb72dde2dba00a12e10a41db3429bd5ab51f3bb"),

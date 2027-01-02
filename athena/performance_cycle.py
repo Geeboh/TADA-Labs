@@ -88,3 +88,27 @@ def observations(operations):
     return dict(standard=STANDARD, status="Profile available; comparison required" if candidates
                 else "Awaiting measured profile", candidates=candidates,
                 material_gain_threshold=MIN_GAIN, authority="advisory only")
+
+
+def department_priorities(departments):
+    """Rank the latest bounded observer interval by measured elapsed work.
+
+    Nested and concurrent operations overlap: do not sum these estimates
+    into host utilisation or treat them as demonstrated causal bottlenecks.
+    No new sampling, database access, or automatic change authority.
+    """
+    ranked=[]
+    for row in departments[:8192] if isinstance(departments,list) else ():
+        if not isinstance(row,dict):
+            continue
+        name,calls,mean,p95=(row.get(k) for k in ("name","calls","ms","p95"))
+        if (not isinstance(name,str) or not 0<len(name)<=128 or
+                type(calls) is not int or not 0<calls<=16384 or
+                type(mean) not in (int,float) or not 0<=mean<=1e15 or
+                type(p95) not in (int,float) or not 0<=p95<=1e15):
+            continue
+        total=calls*mean
+        if not math.isfinite(total):
+            continue
+        ranked.append(dict(name=name,calls=calls,estimated_elapsed_ms=round(total,3),p95_ms=p95))
+    return sorted(ranked,key=lambda row:(-row["estimated_elapsed_ms"],-row["p95_ms"],row["name"]))[:12]

@@ -269,6 +269,7 @@ def dashboard(base):
         pass
     data["operations"] = operation_telemetry.history(base)
     data["performance_cycle"] = performance_cycle.observations(data["operations"])
+    data["performance_cycle"]["department_priorities"] = performance_cycle.department_priorities(data["departments"])
     sample = data["samples"][-1] if data["samples"] else {}
     stale = time.time()-sample.get("time",0) > 3*data["period"]+10
     health["metaStatus"] = (health["state"] if health["state"] != "Running" else
